@@ -1,8 +1,20 @@
 import { useEffect, useRef } from 'react';
+import { Check } from 'lucide-react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { FieldDef } from '../types/ticket.types';
 import { filterDependentOptions, isValidOption } from '../utils/aircraftAutofill';
-import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import {
+  airportOptionLabel,
+  emptyFor,
+  filterAircraftByRegime,
+  orderAirportsByReach,
+  isEmptyValue,
+  whenGateKey,
+  isTruthyGate,
+} from '../utils/operationRules';
+import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { StopsField } from './StopsField';
+import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { FormInput } from '@/shared/components/form/FormInput';
 import { FormTextarea } from '@/shared/components/form/FormTextarea';
 import { FormSelect } from '@/shared/components/form/FormSelect';
@@ -12,45 +24,153 @@ import { useT } from '@/shared/hooks/useT';
 import { useCan } from '@/shared/hooks/useCan';
 import { cn } from '@/shared/utils/cn';
 
+/** Caja chica, del mismo tono que los campos. La fila sigue siendo el área de toque. */
+function ChoiceBox({
+  checked,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="peer sr-only"
+      />
+      <span
+        aria-hidden
+        className={cn(
+          'grid h-[18px] w-[18px] place-items-center rounded-[5px] border border-input bg-secondary text-primary-foreground transition-colors',
+          'peer-checked:border-primary peer-checked:bg-primary peer-checked:[&>svg]:opacity-100',
+          'peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background',
+          'peer-disabled:opacity-50',
+        )}
+      >
+        <Check className="h-3 w-3 opacity-0" strokeWidth={2.75} />
+      </span>
+    </span>
+  );
+}
+
 /**
  * Renderiza un campo cuya definición viene de la base de datos.
  * Nada aquí conoce los campos de antemano: todo sale de FieldDef.
  */
-export function DynamicField({ field, locked }: { field: FieldDef; locked?: boolean }) {
+export function DynamicField({
+  field,
+  locked,
+  comfortable,
+}: {
+  field: FieldDef;
+  locked?: boolean;
+  /** Operación en el teléfono: texto y controles más grandes. */
+  comfortable?: boolean;
+}) {
   const t = useT();
   const { can } = useCan();
   const { control, getValues, setValue } = useFormContext();
+  const controlClass = comfortable ? 'h-11 min-h-11 text-base' : undefined;
+  const labelClass = comfortable ? 'text-base' : undefined;
 
   const allCatalogOptions = useCatalogOptions(field.catalog);
   const ownValue = useWatch({ control, name: field.key });
-  // Las opciones de un campo dependiente salen del valor de su padre.
-  const parentValue = useWatch({ control, name: field.depends_on ?? field.key, disabled: !field.depends_on });
-  const catalogOptions = field.depends_on
+  const gateKey = whenGateKey(field.depends_on);
+  const filtersByParent = Boolean(field.depends_on) && !gateKey;
+  const parentValue = useWatch({
+    control,
+    name: filtersByParent ? field.depends_on! : field.key,
+    disabled: !filtersByParent,
+  });
+  const gateValue = useWatch({
+    control,
+    name: gateKey ?? field.key,
+    disabled: !gateKey,
+  });
+  const visibleByWhen = !gateKey || isTruthyGate(gateValue);
+  const watchesRegime = field.key === 'aircraft';
+  const regimeValue = useWatch({ control, name: 'regime', disabled: !watchesRegime });
+  const sheets = useCatalogLoad(watchesRegime ? 'aircraft_sheets' : undefined);
+  let catalogOptions = filtersByParent
     ? filterDependentOptions(allCatalogOptions, parentValue)
     : allCatalogOptions;
+  if (field.catalog === 'airports') {
+    catalogOptions = orderAirportsByReach(
+      catalogOptions.map((option) => ({
+        ...option,
+        label: airportOptionLabel(option.label, option.extra),
+      })),
+    );
+  }
+  if (watchesRegime) {
+    catalogOptions = filterAircraftByRegime(catalogOptions, regimeValue, sheets.options);
+  }
 
   // Si la persona cambia el padre y lo ya elegido deja de corresponder, se limpia.
   // Al abrir un expediente existente no se toca: solo reacciona a un cambio real.
   const lastParent = useRef(parentValue);
   useEffect(() => {
-    if (!field.depends_on || lastParent.current === parentValue) return;
+    if (!filtersByParent || lastParent.current === parentValue) return;
     lastParent.current = parentValue;
     const current = getValues(field.key);
     if (current && catalogOptions.length > 0 && !isValidOption(catalogOptions, current)) {
       setValue(field.key, '', { shouldDirty: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parentValue, catalogOptions.length]);
+  }, [parentValue, catalogOptions.length, filtersByParent]);
+
+  const lastRegime = useRef(regimeValue);
+  const regimePending = useRef(false);
+  useEffect(() => {
+    if (!watchesRegime) return;
+    if (lastRegime.current !== regimeValue) {
+      lastRegime.current = regimeValue;
+      regimePending.current = true;
+    }
+    if (!regimePending.current || !sheets.loaded) return;
+    regimePending.current = false;
+    const current = getValues(field.key);
+    if (current && !isValidOption(catalogOptions, current)) {
+      setValue(field.key, '', { shouldDirty: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regimeValue, sheets.loaded, catalogOptions]);
+
+  useEffect(() => {
+    if (!gateKey || visibleByWhen) return;
+    const current = getValues(field.key);
+    if (isEmptyValue(current, field.type)) return;
+    setValue(field.key, emptyFor(field.type), { shouldDirty: true, shouldValidate: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gateKey, visibleByWhen]);
+
   const className = cn(field.width === 'half' ? 'sm:col-span-1' : 'sm:col-span-2');
 
   // Permisos por campo: sin el de ver, el campo no existe para este usuario;
   // sin el de editar, se muestra pero no se toca. La decisión va después de
   // los hooks para no romper su orden entre renders.
   const hidden = Boolean(field.view_permission) && !can(field.view_permission!);
-  const readOnly = locked || field.read_only === true || (Boolean(field.edit_permission) && !can(field.edit_permission!));
-  if (hidden) return null;
+  const readOnly =
+    locked ||
+    field.read_only === true ||
+    field.key === 'scope' ||
+    (Boolean(field.edit_permission) && !can(field.edit_permission!));
+  if (hidden || !visibleByWhen) return null;
 
   const label = field.required ? `${field.label} *` : field.label;
+
+  if (field.key === 'stops') {
+    return (
+      <div className={className}>
+        <StopsField name={field.key} label={label} readOnly={readOnly} comfortable={comfortable} />
+      </div>
+    );
+  }
 
   if (field.type === 'checkbox') {
     return (
@@ -59,13 +179,17 @@ export function DynamicField({ field, locked }: { field: FieldDef; locked?: bool
           control={control}
           name={field.key}
           render={({ field: rhf }) => (
-            <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2.5 text-sm">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-[hsl(var(--primary))]"
+            <label
+              className={cn(
+                'flex items-center gap-2.5 rounded-md border border-border px-3 py-2',
+                readOnly ? 'cursor-not-allowed' : 'cursor-pointer',
+                comfortable ? 'min-h-11 text-base' : 'text-sm',
+              )}
+            >
+              <ChoiceBox
                 checked={Boolean(rhf.value)}
                 disabled={readOnly}
-                onChange={(e) => rhf.onChange(e.target.checked)}
+                onChange={(value) => rhf.onChange(value)}
               />
               {label}
             </label>
@@ -79,25 +203,30 @@ export function DynamicField({ field, locked }: { field: FieldDef; locked?: bool
   if (field.type === 'checkbox_group') {
     return (
       <div className={className}>
-        <Label className="mb-1.5 block">{label}</Label>
+        <Label className={cn('mb-1.5 block', labelClass)}>{label}</Label>
         <Controller
           control={control}
           name={field.key}
           render={({ field: rhf }) => {
             const selected = Array.isArray(rhf.value) ? (rhf.value as string[]) : [];
             return (
-              <div className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2">
+              <div className="grid gap-1 rounded-md border border-border p-2 sm:grid-cols-2">
                 {(field.options ?? []).map((option) => (
-                  <label key={option.value} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 accent-[hsl(var(--primary))]"
+                  <label
+                    key={option.value}
+                    className={cn(
+                      'flex items-center gap-2.5 rounded-md px-1.5 py-1',
+                      readOnly ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-muted/60',
+                      comfortable ? 'min-h-10 text-base' : 'text-sm',
+                    )}
+                  >
+                    <ChoiceBox
                       checked={selected.includes(option.value)}
                       disabled={readOnly}
-                      onChange={(event) => rhf.onChange(
-                        event.target.checked
+                      onChange={(value) => rhf.onChange(
+                        value
                           ? [...selected, option.value]
-                          : selected.filter((value) => value !== option.value),
+                          : selected.filter((item) => item !== option.value),
                       )}
                     />
                     {option.label}
@@ -127,6 +256,8 @@ export function DynamicField({ field, locked }: { field: FieldDef; locked?: bool
           name={field.key}
           label={label}
           disabled={readOnly}
+          controlClassName={controlClass}
+          labelClassName={labelClass}
           options={[
             { value: '', label: field.required ? t('common.selectRequired') : t('common.optional') },
             ...options,
@@ -140,7 +271,13 @@ export function DynamicField({ field, locked }: { field: FieldDef; locked?: bool
   if (field.type === 'textarea') {
     return (
       <div className={className}>
-        <FormTextarea name={field.key} label={label} readOnly={readOnly} />
+        <FormTextarea
+          name={field.key}
+          label={label}
+          readOnly={readOnly}
+          controlClassName={comfortable ? 'min-h-11 text-base' : undefined}
+          labelClassName={labelClass}
+        />
         {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
       </div>
     );
@@ -149,7 +286,7 @@ export function DynamicField({ field, locked }: { field: FieldDef; locked?: bool
   if (field.type === 'file') {
     return (
       <div className={className}>
-        <Label className="mb-1.5 block">{label}</Label>
+        <Label className={cn('mb-1.5 block', labelClass)}>{label}</Label>
         {readOnly ? (
           <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
             {t('tickets.readOnlyField')}
@@ -162,14 +299,37 @@ export function DynamicField({ field, locked }: { field: FieldDef; locked?: bool
     );
   }
 
+  if (field.type === 'date' || field.type === 'time') {
+    return (
+      <div className={className}>
+        <Label className={cn('mb-1.5 block', labelClass)}>{label}</Label>
+        <Controller
+          name={field.key}
+          control={control}
+          render={({ field: controlField, fieldState }) => (
+            <>
+              <DateTimeField
+                kind={field.type === 'time' ? 'time' : 'date'}
+                value={typeof controlField.value === 'string' ? controlField.value : ''}
+                onChange={controlField.onChange}
+                disabled={readOnly}
+                className={controlClass}
+              />
+              {fieldState.error && (
+                <small className="mt-1 block text-destructive">
+                  {t(fieldState.error.message ?? 'errors.invalid')}
+                </small>
+              )}
+            </>
+          )}
+        />
+        {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
+      </div>
+    );
+  }
+
   const inputType =
-    field.type === 'number' || field.type === 'integer' || field.type === 'money'
-      ? 'number'
-      : field.type === 'date'
-        ? 'date'
-        : field.type === 'time'
-          ? 'time'
-          : 'text';
+    field.type === 'number' || field.type === 'integer' || field.type === 'money' ? 'number' : 'text';
 
   return (
     <div className={className}>
@@ -178,13 +338,13 @@ export function DynamicField({ field, locked }: { field: FieldDef; locked?: bool
         label={label}
         type={inputType}
         readOnly={readOnly}
+        inputClassName={cn(
+          field.type === 'money' || field.type === 'number' || field.type === 'integer' ? 'data' : undefined,
+          controlClass,
+        )}
+        labelClassName={labelClass}
         min={inputType === 'number' ? 0 : undefined}
         step={field.type === 'integer' ? 1 : inputType === 'number' ? 'any' : undefined}
-        inputClassName={
-          field.type === 'money' || field.type === 'number' || field.type === 'integer'
-            ? 'data'
-            : undefined
-        }
       />
       {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
     </div>

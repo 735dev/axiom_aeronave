@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Database, Lock, Plus, Trash2 } from 'lucide-react';
+import { Database, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCatalogDefinitions, useCatalogItems } from '../hooks/useCatalog';
 import { CatalogItemForm } from '../components/CatalogItemForm';
+import { DailyRateForm } from '../components/DailyRateForm';
+import { formatQuote, parseDailyRate } from '../utils/dailyRate';
 import { deleteCatalogItem, getCatalogItems, importCatalogItems, updateCatalogItem } from '../api/catalogsApi';
 import { CatalogItem, CatalogKey } from '../types/catalog.types';
 import { Badge } from '@/shared/components/ui/badge';
@@ -25,15 +27,53 @@ import { cn } from '@/shared/utils/cn';
 
 const IMPORT_COLUMNS = ['code', 'name', 'extra'];
 const IMPORT_REQUIRED = ['code', 'name'];
+const FOLDED = new Set(['aircraft_brands', 'aircraft_models', 'aircraft_sheets']);
+
+function reachLabel(extra: string | undefined, t: (key: string) => string) {
+  if (extra === 'domestic') return t('catalogs.domestic');
+  if (extra === 'international') return t('catalogs.international');
+  return extra || '—';
+}
 
 export function CatalogListPanel() {
   const t = useT();
   const { definitions, reload: reloadDefinitions } = useCatalogDefinitions();
-  const [params] = useSearchParams();
-  const active = (params.get('tipo') as CatalogKey) ?? 'expense_concepts';
+  const [params, setParams] = useSearchParams();
+  const requested = (params.get('tipo') as CatalogKey) ?? 'expense_concepts';
+  const active = (FOLDED.has(requested) ? 'aircrafts' : requested) as CatalogKey;
+  const [links, setLinks] = useState<{ models: CatalogItem[]; brands: CatalogItem[] }>({
+    models: [],
+    brands: [],
+  });
+  useEffect(() => {
+    if (active !== 'aircrafts') return;
+    let alive = true;
+    void Promise.all([
+      getCatalogItems({ catalog: 'aircraft_models', limit: 100 }),
+      getCatalogItems({ catalog: 'aircraft_brands', limit: 100 }),
+    ]).then(([modelsRes, brandsRes]) => {
+      if (!alive) return;
+      setLinks({
+        models: modelsRes.ok ? modelsRes.data.data : [],
+        brands: brandsRes.ok ? brandsRes.data.data : [],
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [active]);
+  useEffect(() => {
+    if (FOLDED.has(requested)) setParams({ tipo: 'aircrafts' }, { replace: true });
+  }, [requested, setParams]);
   const items = useCatalogItems(active);
   const { can } = useCan();
-  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState<{ item: CatalogItem | null } | null>(null);
+  const isDailyRate = active === 'daily_rates';
+  useEffect(() => {
+    if (isDailyRate && !can(PERMISSIONS.catalogsManage)) {
+      setParams({ tipo: 'expense_concepts' }, { replace: true });
+    }
+  }, [isDailyRate, can, setParams]);
 
   const refresh = () => {
     void items.reload();
@@ -62,11 +102,30 @@ export function CatalogListPanel() {
   };
 
   const current = definitions.find((d) => d.key === active);
+  const heading =
+    active === 'aircraft_statuses' && current?.name
+      ? current.name.replace(/\bEstados\b/g, 'Condición').replace(/\bEstado\b/g, 'Condición')
+      : current?.name;
+  const statusHeader = active === 'aircraft_statuses' ? 'catalogs.condition' : 'list.col.status';
+  const extraHeader =
+    active === 'airports' ? 'catalogs.reach' : active === 'aircrafts' ? 'catalogs.fields.brand' : 'list.col.extra';
+  const codeHeader = active === 'aircrafts' ? 'catalogs.fields.tail' : active === 'airports' ? 'catalogs.fields.icao' : 'list.col.code';
+  const nameHeader = isDailyRate ? 'catalogs.rateDate' : active === 'aircrafts' ? 'catalogs.fields.model' : 'list.col.name';
+  const quoteText = (item: CatalogItem, side: 'usd' | 'eur') => {
+    const quotes = parseDailyRate(item.extra);
+    return quotes ? formatQuote(quotes[side]) : '—';
+  };
+  const brandName = (item: CatalogItem) => {
+    const model = links.models.find((row) => row.code === item.extra);
+    return links.brands.find((row) => row.code === model?.extra)?.name || '—';
+  };
+  const modelName = (item: CatalogItem) =>
+    links.models.find((row) => row.code === item.extra)?.name || item.name;
 
   const filterDefs: FilterDef[] = [
     {
       key: 'is_active',
-      label: t('list.filter.status'),
+      label: t(statusHeader),
       type: 'select',
       options: [
         { value: 'true', label: t('list.filter.active') },
@@ -75,35 +134,61 @@ export function CatalogListPanel() {
     },
   ];
 
-  const exportColumns: CsvColumn<CatalogItem>[] = [
-    { header: t('list.col.name'), value: (i) => i.name },
-    { header: t('list.col.code'), value: (i) => i.code },
-    { header: t('list.col.extra'), value: (i) => i.extra },
+  const exportColumns: CsvColumn<CatalogItem>[] = isDailyRate
+    ? [
+        { header: t('catalogs.rateDate'), value: (i) => i.name },
+        { header: t('catalogs.rateUsd'), value: (i) => quoteText(i, 'usd') },
+        { header: t('catalogs.rateEur'), value: (i) => quoteText(i, 'eur') },
+        {
+          header: t(statusHeader),
+          value: (i) => (i.is_active ? t('list.filter.active') : t('list.filter.inactive')),
+        },
+      ]
+    : [
+    { header: t(nameHeader), value: (i) => (active === 'aircrafts' ? modelName(i) : i.name) },
+    { header: t(codeHeader), value: (i) => i.code },
     {
-      header: t('list.col.status'),
+      header: t(extraHeader),
+      value: (i) => (active === 'aircrafts' ? brandName(i) : active === 'airports' ? reachLabel(i.extra, t) : i.extra),
+    },
+    {
+      header: t(statusHeader),
       value: (i) => (i.is_active ? t('list.filter.active') : t('list.filter.inactive')),
     },
     { header: t('list.col.system'), value: (i) => (i.is_system ? t('common.yes') : t('common.no')) },
-  ];
+    ];
 
   const columns: Column<CatalogItem>[] = [
     {
       key: 'name',
-      header: 'list.col.name',
+      header: nameHeader,
       primary: true,
       cell: (item) => (
-        <span className={cn(!item.is_active && 'text-muted-foreground line-through')}>{item.name}</span>
+        <span className={cn(!item.is_active && 'text-muted-foreground line-through')}>
+          {active === 'aircrafts' ? modelName(item) : item.name}
+        </span>
       ),
     },
-    { key: 'code', header: 'list.col.code', cell: (item) => <code className="text-xs">{item.code}</code> },
-    {
-      key: 'extra',
-      header: 'list.col.extra',
-      cell: (item) => <span className="text-muted-foreground">{item.extra || '—'}</span>,
-    },
+    ...(isDailyRate
+      ? ([
+          { key: 'usd', header: 'catalogs.rateUsd', cell: (item: CatalogItem) => quoteText(item, 'usd') },
+          { key: 'eur', header: 'catalogs.rateEur', cell: (item: CatalogItem) => quoteText(item, 'eur') },
+        ] satisfies Column<CatalogItem>[])
+      : [
+          { key: 'code', header: codeHeader, cell: (item: CatalogItem) => <code className="text-xs">{item.code}</code> },
+          {
+            key: 'extra',
+            header: extraHeader,
+            cell: (item: CatalogItem) => (
+              <span className="text-muted-foreground">
+                {active === 'aircrafts' ? brandName(item) : active === 'airports' ? reachLabel(item.extra, t) : item.extra || '—'}
+              </span>
+            ),
+          },
+        ]),
     {
       key: 'status',
-      header: 'list.col.status',
+      header: statusHeader,
       cell: (item) => (
         <span className="flex flex-wrap items-center gap-2 md:justify-start">
           <Badge variant={item.is_active ? 'success' : 'default'}>
@@ -122,6 +207,10 @@ export function CatalogListPanel() {
 
   const renderActions = (item: CatalogItem) => (
     <>
+      <Button size="sm" variant="ghost" onClick={() => setForm({ item })}>
+        <Pencil className="h-4 w-4" />
+        {t('common.edit')}
+      </Button>
       <Button size="sm" variant="ghost" onClick={() => void onToggle(item)}>
         {item.is_active ? t('catalogs.disable') : t('catalogs.enable')}
       </Button>
@@ -139,14 +228,14 @@ export function CatalogListPanel() {
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-medium">
             <Database className="h-4 w-4 text-muted-foreground" />
-            {current?.name}
+            {heading}
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">{current?.description}</p>
         </div>
         <Can permission={PERMISSIONS.catalogsManage}>
-          <Button size="sm" onClick={() => setCreating(true)}>
+          <Button size="sm" onClick={() => setForm({ item: null })}>
             <Plus className="h-4 w-4" />
-            {t('catalogs.new')}
+            {t(isDailyRate ? 'catalogs.newRate' : 'catalogs.new')}
           </Button>
         </Can>
       </div>
@@ -172,14 +261,14 @@ export function CatalogListPanel() {
                 load={() => fetchAllPages(getCatalogItems, items.query)}
               />
               <Can permission={PERMISSIONS.catalogsManage}>
-                <ImportDialog
+                {!isDailyRate && <ImportDialog
                   title={`${t('catalogs.import')}: ${current?.name ?? active}`}
                   columns={IMPORT_COLUMNS}
                   required={IMPORT_REQUIRED}
                   templateName={`plantilla-${active}`}
                   run={(rows, dryRun) => importCatalogItems(active, rows, dryRun)}
                   onDone={refresh}
-                />
+                />}
               </Can>
             </>
           }
@@ -214,17 +303,29 @@ export function CatalogListPanel() {
         <Badge variant="info">{t('catalogs.system')}</Badge> {t('catalogs.systemHint')}
       </p>
 
-      <Dialog open={creating} onOpenChange={setCreating}>
+      <Dialog open={form !== null} onOpenChange={(open) => !open && setForm(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{current?.name}</DialogTitle>
+            <DialogTitle>{form?.item ? t('common.edit') : heading}</DialogTitle>
           </DialogHeader>
           <div className="pt-4">
-            <CatalogItemForm
-              catalog={active}
-              onSuccess={refresh}
-              onClose={() => setCreating(false)}
-            />
+            {form &&
+              (isDailyRate ? (
+                <DailyRateForm
+                  key={form.item?.id ?? 'new'}
+                  item={form.item}
+                  onSuccess={refresh}
+                  onClose={() => setForm(null)}
+                />
+              ) : (
+                <CatalogItemForm
+                  key={form.item?.id ?? 'new'}
+                  catalog={active}
+                  item={form.item}
+                  onSuccess={refresh}
+                  onClose={() => setForm(null)}
+                />
+              ))}
           </div>
         </DialogContent>
       </Dialog>

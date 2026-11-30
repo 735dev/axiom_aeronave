@@ -132,40 +132,34 @@ export function PassengersSearchPage() {
       <p className="text-sm text-muted-foreground">
         {q ? t('passengerSearch.hint') : t('passengerSearch.recent')}
       </p>
-      {results?.length === 0 && !isLoading && (
-        <p className="text-sm text-muted-foreground" data-testid="passenger-no-results">
-          {t('passengerSearch.none')}
-        </p>
-      )}
 
-      {results && results.length > 0 && (
-        <ListToolbar
-          filters={filters}
-          values={list.values}
-          onFilter={list.setFilter}
-          onClear={list.clear}
-          actions={
-            <ExportButton
-              filename={t('passengerSearch.title')}
-              title={t('passengerSearch.title')}
-              columns={csvColumns}
-              figures={[
-                { label: t('list.exportPick.people'), value: list.filtered.length },
-                { label: t('list.exportPick.operations'), value: tripRows.length },
-              ]}
-              load={loadRows(tripRows)}
-              disabled={tripRows.length === 0}
-            />
-          }
-        />
-      )}
-      {results && results.length > 0 && (
-        <DataTable
-          columns={personColumns}
-          rows={list.rows}
-          rowKey={(person) => person.document}
-          emptyMessage="list.noResults"
-          renderExpanded={(person) => (
+      <ListToolbar
+        filters={filters}
+        values={list.values}
+        onFilter={list.setFilter}
+        onClear={list.clear}
+        actions={
+          <ExportButton
+            filename={t('passengerSearch.title')}
+            title={t('passengerSearch.title')}
+            columns={csvColumns}
+            figures={[
+              { label: t('list.exportPick.people'), value: list.filtered.length },
+              { label: t('list.exportPick.operations'), value: tripRows.length },
+            ]}
+            load={loadRows(tripRows)}
+            disabled={tripRows.length === 0}
+          />
+        }
+      />
+      <DataTable
+        columns={personColumns}
+        rows={list.rows}
+        rowKey={(person) => person.document}
+        isLoading={isLoading && results === null}
+        emptyMessage="passengers.empty"
+        showHeaderWhenEmpty
+        renderExpanded={(person) => (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {person.operations.map((op) => (
                 <li key={op.id}>
@@ -182,8 +176,7 @@ export function PassengersSearchPage() {
               ))}
             </ul>
           )}
-        />
-      )}
+      />
 
       <ClientPagination list={list} />
     </div>

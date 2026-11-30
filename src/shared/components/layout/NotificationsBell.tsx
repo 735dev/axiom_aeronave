@@ -23,6 +23,7 @@ const BORDER_BY_KIND: Record<string, string> = {
   navaid_pending: 'border-l-destructive',
   technical_report: 'border-l-primary',
   operation_closed: 'border-l-success',
+  aircraft_available: 'border-l-success',
 };
 
 export function NotificationsBell() {

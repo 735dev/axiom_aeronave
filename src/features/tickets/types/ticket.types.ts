@@ -285,7 +285,7 @@ export interface Ticket {
   children_count: number;
 }
 
-export type RuleField = 'amount_base' | 'concept' | 'attachments' | 'amount_vs_route';
+export type RuleField = 'amount_base' | 'concept' | 'attachments' | 'amount_vs_route' | 'passengers' | 'checkbox';
 export type RuleOperator = 'gt' | 'lt' | 'eq' | 'missing';
 export type RuleAction = 'require_authorization' | 'require_support' | 'warn';
 
@@ -336,6 +336,10 @@ export interface Passenger {
   nationality?: string;
   /** Id del soporte (imagen del pasaporte) entre los archivos de la operación. */
   passport_file_id?: string;
+  is_minor?: boolean;
+  has_disability?: boolean;
+  needs_wheelchair?: boolean;
+  has_minor_permit?: boolean;
 }
 
 /** Total por moneda. El desglose se conserva además del total en base. */
@@ -358,6 +362,23 @@ export interface ExpenseTotals {
   excluded_base: number;
   by_currency: MoneyTotal[];
   by_concept: { key: string; label: string; amount_base: number; count: number }[];
+}
+
+/** Un grupo del informe de conteo (aeronave, estado o tipo). */
+export interface ActivityBucket {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** Cuántos tickets hay en el período. No suma dinero. */
+export interface TicketActivity {
+  total: number;
+  open_count: number;
+  closed_count: number;
+  by_aircraft: ActivityBucket[];
+  by_status: ActivityBucket[];
+  by_type: ActivityBucket[];
 }
 
 /**

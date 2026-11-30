@@ -34,6 +34,8 @@ interface Props<T> {
   rowClassName?: (row: T) => string | undefined;
   /** Contenido bajo la fila (detalle expandido, por ejemplo). */
   renderExpanded?: (row: T) => ReactNode;
+  /** Con cero filas conserva la tabla y sus columnas. Si no, muestra solo el aviso. */
+  showHeaderWhenEmpty?: boolean;
 }
 
 const ALIGN = { left: 'text-left', right: 'text-right', center: 'text-center' } as const;
@@ -55,6 +57,7 @@ export function DataTable<T>({
   onRowClick,
   rowClassName,
   renderExpanded,
+  showHeaderWhenEmpty = false,
 }: Props<T>) {
   const t = useT();
   const navigate = useNavigate();
@@ -63,7 +66,7 @@ export function DataTable<T>({
   if (isLoading && rows.length === 0) {
     return <p className="py-10 text-center text-sm text-muted-foreground">{t('common.loading')}</p>;
   }
-  if (rows.length === 0) {
+  if (rows.length === 0 && (!showHeaderWhenEmpty || !isDesktop)) {
     return (
       <div className="rounded-lg border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
         {t(emptyMessage)}
@@ -139,6 +142,16 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
+          {rows.length === 0 && (
+            <tr>
+              <td
+                colSpan={columns.length + (actions ? 1 : 0)}
+                className="px-4 py-10 text-center text-muted-foreground"
+              >
+                {t(emptyMessage)}
+              </td>
+            </tr>
+          )}
           {rows.map((row) => {
             const href = rowHref?.(row);
             const expanded = renderExpanded?.(row);

@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { Search, X } from 'lucide-react';
+import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { Input } from '@/shared/components/ui/input';
 import { Select } from '@/shared/components/ui/select';
 import { Button } from '@/shared/components/ui/button';
@@ -24,6 +25,8 @@ interface Props {
   onClear?: () => void;
   /** Exportar, importar y demás acciones de la lista. */
   actions?: ReactNode;
+  /** Control extra al inicio de la fila de filtros (mismo estilo que un select). */
+  leading?: ReactNode;
 }
 
 /** Search + filtros + acciones de una lista. No sabe de dónde salen los datos. */
@@ -36,6 +39,7 @@ export function ListToolbar({
   onFilter,
   onClear,
   actions,
+  leading,
 }: Props) {
   const t = useT();
   const active = filters.some((f) => (values[f.key] ?? '') !== '') || Boolean(search);
@@ -59,8 +63,9 @@ export function ListToolbar({
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
-      {filters.length > 0 && (
+      {(filters.length > 0 || leading) && (
         <div className="flex flex-wrap items-end gap-3">
+          {leading}
           {filters.map((f) => (
             <label key={f.key} className="flex min-w-36 flex-col gap-1 text-xs font-medium text-muted-foreground">
               {f.label}
@@ -78,11 +83,11 @@ export function ListToolbar({
                   ))}
                 </Select>
               ) : (
-                <Input
+                <DateTimeField
+                  kind="date"
                   className="h-9"
-                  type="date"
                   value={values[f.key] ?? ''}
-                  onChange={(e) => onFilter?.(f.key, e.target.value)}
+                  onChange={(next) => onFilter?.(f.key, next)}
                 />
               )}
             </label>

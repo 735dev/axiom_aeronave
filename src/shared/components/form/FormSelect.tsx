@@ -13,6 +13,9 @@ interface FormSelectProps<T extends FieldValues> {
   label?: string;
   options: SelectOption[];
   className?: string;
+  /** Clases del control, no del contenedor. */
+  controlClassName?: string;
+  labelClassName?: string;
   numeric?: boolean;
   disabled?: boolean;
 }
@@ -22,6 +25,8 @@ export function FormSelect<T extends FieldValues>({
   label,
   options,
   className,
+  controlClassName,
+  labelClassName,
   numeric,
   disabled,
 }: FormSelectProps<T>) {
@@ -33,9 +38,12 @@ export function FormSelect<T extends FieldValues>({
       name={name}
       render={({ field, fieldState }) => (
         <div className={className}>
-          {label && <Label className="mb-1.5 block">{t(label)}</Label>}
+          {label && (
+            <Label className={['mb-1.5 block', labelClassName].filter(Boolean).join(' ')}>{t(label)}</Label>
+          )}
           <Select
             {...field}
+            className={controlClassName}
             disabled={disabled}
             value={field.value ?? ''}
             onChange={(e) => field.onChange(numeric ? Number(e.target.value) : e.target.value)}

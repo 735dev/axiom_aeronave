@@ -76,18 +76,21 @@ describe('blockedByEarlierRoleStep', () => {
 
   it('deja abrir el primer paso de otro rol aunque el anterior siga pendiente', () => {
     const diagnosis = flow[1];
+    if (!diagnosis) throw new Error('fixture');
     expect(blockedByEarlierRoleStep(diagnosis, flow, new Set(), anyone)).toBe(false);
   });
 
   it('espera al paso anterior del mismo rol', () => {
     const verification = flow[2];
+    if (!verification) throw new Error('fixture');
     expect(blockedByEarlierRoleStep(verification, flow, new Set(), anyone)).toBe(true);
     expect(blockedByEarlierRoleStep(verification, flow, new Set(['diagnosis']), anyone)).toBe(false);
   });
 
   it('no cuenta un paso anterior que esta persona no puede registrar', () => {
     const verification = flow[2];
-    const onlyPilot = (step: (typeof flow)[number]) => step.role_id === 'pilot';
+    if (!verification) throw new Error('fixture');
+    const onlyPilot = (step: { role_id?: string }) => step.role_id === 'pilot';
     expect(blockedByEarlierRoleStep(verification, flow, new Set(), onlyPilot)).toBe(false);
   });
 });

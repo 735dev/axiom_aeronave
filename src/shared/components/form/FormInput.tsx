@@ -13,6 +13,7 @@ interface FormInputProps<T extends FieldValues> {
   className?: string;
   /** Clases para el control, no para el contenedor. */
   inputClassName?: string;
+  labelClassName?: string;
   readOnly?: boolean;
   autoComplete?: string;
   /** Solo para `type="number"`: límite inferior y paso del control. */
@@ -27,6 +28,7 @@ export function FormInput<T extends FieldValues>({
   placeholder,
   className,
   inputClassName,
+  labelClassName,
   readOnly,
   autoComplete,
   min,
@@ -42,7 +44,9 @@ export function FormInput<T extends FieldValues>({
       name={name}
       render={({ field, fieldState }) => (
         <div className={className}>
-          {label && <Label className="mb-1.5 block">{t(label)}</Label>}
+          {label && (
+            <Label className={['mb-1.5 block', labelClassName].filter(Boolean).join(' ')}>{t(label)}</Label>
+          )}
           <div className="relative">
             <Input
               className={isPassword ? `${inputClassName ?? ''} pr-10` : inputClassName}

@@ -5,8 +5,16 @@ import { buildDynamicSchema, DynamicValues } from '../schemas/dynamicSchema';
 import { Extraction, FieldDef } from '../types/ticket.types';
 import { DynamicField } from './DynamicField';
 import { resolveAircraftAutofill } from '../utils/aircraftAutofill';
+import {
+  aircraftConditionLabel,
+  emptyFor,
+  isEmptyValue,
+  isWhenFieldVisible,
+  resolveOperationScope,
+} from '../utils/operationRules';
+import { sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
 import { ExchangeRate, getExchangeRate } from '../api/exchangeRateApi';
-import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { Button } from '@/shared/components/ui/button';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
@@ -26,6 +34,10 @@ interface Props {
   proposal?: Extraction;
   /** Errores por campo que devolvió el servidor al guardar (clave del campo → mensaje). */
   serverErrors?: Record<string, string>;
+  /** Solo la operación: controles más altos, para leerlos en el teléfono. */
+  comfortable?: boolean;
+  /** Avisos de la operación (alta y Datos). No bloquean el guardado. */
+  operationHints?: boolean;
 }
 
 /**
@@ -49,9 +61,12 @@ export function DynamicForm({
   readOnly,
   proposal,
   serverErrors,
+  comfortable,
+  operationHints,
 }: Props) {
   const t = useT();
-  const schema = useMemo(() => buildDynamicSchema(fields.filter(isFormField)), [fields]);
+  const fieldsRef = useRef(fields);
+  fieldsRef.current = fields;
 
   const initial = useMemo(() => {
     const base: DynamicValues = {};
@@ -67,15 +82,28 @@ export function DynamicForm({
   }, [fields, defaultValues]);
 
   const methods = useForm<DynamicValues>({
-    resolver: zodResolver(schema),
+    resolver: (values, context, options) => {
+      const active = fieldsRef.current.filter(isFormField).map((field) =>
+        isWhenFieldVisible(field.depends_on, values) ? field : { ...field, required: false },
+      );
+      return zodResolver(buildDynamicSchema(active))(values, context, options);
+    },
     defaultValues: initial,
   });
 
   // Marca y modelo siguen a la matrícula (por rol de campo, sin claves a mano),
   // pero solo cuando la persona la cambia: un expediente abierto no se reescribe.
   const aircraftField = fields.find((f) => f.role === 'aircraft');
+  const brandField = fields.find((f) => f.role === 'aircraft_brand');
+  const modelField = fields.find((f) => f.role === 'aircraft_model');
+  const regimeField = fields.find((f) => f.catalog === 'flight_regimes');
+  const captainField = fields.find((f) => f.catalog === 'users:pilot');
+  const copilotField = fields.find((f) => f.catalog === 'users:copilot');
   const aircrafts = useCatalogOptions(aircraftField?.catalog);
-  const models = useCatalogOptions(fields.find((f) => f.role === 'aircraft_model')?.catalog);
+  const models = useCatalogOptions(modelField?.catalog);
+  const tailSheets = useCatalogLoad(aircraftField ? 'aircraft_sheets' : undefined);
+  const pilots = useCatalogLoad(captainField ? 'users:pilot' : undefined);
+  const copilots = useCatalogLoad(copilotField ? 'users:copilot' : undefined);
   const aircraftValue = useWatch({
     control: methods.control,
     name: aircraftField?.key ?? '',
@@ -89,16 +117,69 @@ export function DynamicForm({
       pendingAircraft.current = Boolean(aircraftValue);
     }
     if (!pendingAircraft.current) return;
+    if (!aircraftValue) {
+      pendingAircraft.current = false;
+      for (const key of [brandField?.key, modelField?.key, captainField?.key, copilotField?.key]) {
+        if (key) methods.setValue(key, '', { shouldDirty: true, shouldValidate: false });
+      }
+      return;
+    }
     // Los catálogos pueden llegar después del clic: se reintenta cuando lleguen.
     if (aircrafts.length === 0 || models.length === 0) return;
+    if (regimeField && !tailSheets.loaded) return;
+    if (captainField && !pilots.loaded) return;
+    if (copilotField && !copilots.loaded) return;
     pendingAircraft.current = false;
     const proposal = resolveAircraftAutofill({ fields, aircraftValue, aircrafts, models });
-    if (!proposal) return;
-    Object.entries(proposal).forEach(([key, value]) =>
-      methods.setValue(key, value, { shouldDirty: true, shouldValidate: false }),
-    );
+    if (proposal) {
+      Object.entries(proposal).forEach(([key, value]) =>
+        methods.setValue(key, value, { shouldDirty: true, shouldValidate: false }),
+      );
+    }
+    const sheetExtra = tailSheets.options.find((sheet) => sheet.value === aircraftValue)?.extra;
+    if (regimeField) {
+      const regime = sheetRegime(sheetExtra);
+      if (regime) methods.setValue(regimeField.key, regime, { shouldDirty: true, shouldValidate: false });
+    }
+    const people = sheetPeople(sheetExtra);
+    const known = (options: { value: string }[], name: string) =>
+      Boolean(name) && options.some((option) => option.value === name);
+    if (captainField && known(pilots.options, people.captain)) {
+      methods.setValue(captainField.key, people.captain, { shouldDirty: true, shouldValidate: false });
+    }
+    if (copilotField && known(copilots.options, people.copilot)) {
+      methods.setValue(copilotField.key, people.copilot, { shouldDirty: true, shouldValidate: false });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aircraftValue, aircrafts, models]);
+  }, [aircraftValue, aircrafts, models, tailSheets.loaded, tailSheets.options, pilots.loaded, pilots.options, copilots.loaded, copilots.options]);
+
+  const hasScope = fields.some((field) => field.key === 'scope');
+  const airports = useCatalogOptions(hasScope ? 'airports' : undefined);
+  const origin = useWatch({ control: methods.control, name: 'origin', disabled: !hasScope });
+  const destination = useWatch({ control: methods.control, name: 'destination', disabled: !hasScope });
+  const alternate = useWatch({ control: methods.control, name: 'alternate', disabled: !hasScope });
+  const stops = useWatch({ control: methods.control, name: 'stops', disabled: !hasScope });
+  useEffect(() => {
+    if (!hasScope || airports.length === 0) return;
+    const next = resolveOperationScope({ origin, destination, alternate, stops, airports });
+    if (next == null || methods.getValues('scope') === next) return;
+    methods.setValue('scope', next, { shouldDirty: true, shouldValidate: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasScope, origin, destination, alternate, stops, airports]);
+
+  const showHints = operationHints === true;
+  const hintAircraft = useWatch({
+    control: methods.control,
+    name: 'aircraft',
+    disabled: !showHints,
+  });
+  const hintSheets = useCatalogOptions(showHints ? 'aircraft_sheets' : undefined);
+  const hintStatuses = useCatalogOptions(showHints ? 'aircraft_statuses' : undefined);
+  const conditionLabel = useMemo(() => {
+    if (!showHints || typeof hintAircraft !== 'string' || !hintAircraft) return null;
+    const sheet = hintSheets.find((item) => item.value === hintAircraft);
+    return aircraftConditionLabel(sheetStatus(sheet?.extra), hintStatuses);
+  }, [showHints, hintAircraft, hintSheets, hintStatuses]);
 
   // La tasa oficial se propone al crear. Nunca pisa lo que la persona escribió ni lo que ya
   // trae un expediente abierto, y si la fuente no responde queda el campo para escribirla.
@@ -170,17 +251,39 @@ export function DynamicForm({
       notify.toast.warning(t('tickets.confirmReadFields'));
       return;
     }
-    onSubmit(values);
+    const cleaned = { ...values };
+    for (const field of fields.filter(isFormField)) {
+      if (!isWhenFieldVisible(field.depends_on, values)) cleaned[field.key] = emptyFor(field.type);
+    }
+    onSubmit(cleaned);
   });
 
+  const watched = useWatch({ control: methods.control });
+  useEffect(() => {
+    const current = (watched ?? {}) as Record<string, unknown>;
+    for (const field of fields.filter(isFormField)) {
+      if (isWhenFieldVisible(field.depends_on, current)) continue;
+      if (isEmptyValue(methods.getValues(field.key), field.type)) continue;
+      methods.setValue(field.key, emptyFor(field.type) as never, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watched, fields]);
+
   const sorted = useMemo(
-    () => fields.filter(isFormField).sort((a, b) => a.sort_order - b.sort_order),
-    [fields],
+    () =>
+      fields
+        .filter(isFormField)
+        .filter((field) => isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>))
+        .sort((a, b) => a.sort_order - b.sort_order),
+    [fields, watched],
   );
 
   return (
     <FormProvider {...methods}>
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className={cn('space-y-4', comfortable && 'text-base')}>
         {children}
         <div className="grid gap-4 sm:grid-cols-2">
           {sorted.map((field) => {
@@ -194,7 +297,7 @@ export function DynamicForm({
                   low && 'rounded-md ring-2 ring-warning/60 ring-offset-2',
                 )}
               >
-                <DynamicField field={{ ...field, width: 'full' }} locked={readOnly} />
+                <DynamicField field={{ ...field, width: 'full' }} locked={readOnly} comfortable={comfortable} />
                 {rateEditable && field.key === rateKey && (
                   <p
                     className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"
@@ -241,6 +344,11 @@ export function DynamicForm({
             );
           })}
         </div>
+        {conditionLabel && (
+          <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm" role="status">
+            {t('tickets.aircraftCondition', { label: conditionLabel })}
+          </p>
+        )}
         {!readOnly && (
           <div className="flex gap-3 pt-1">
             {onCancel && (

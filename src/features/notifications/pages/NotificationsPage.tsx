@@ -25,6 +25,7 @@ const BORDER_BY_KIND: Record<string, string> = {
   navaid_pending: 'border-l-red-500',
   technical_report: 'border-l-amber-500',
   operation_closed: 'border-l-emerald-500',
+  aircraft_available: 'border-l-emerald-500',
 };
 
 const KINDS: NotificationKind[] = [
@@ -35,6 +36,7 @@ const KINDS: NotificationKind[] = [
   'technical_report',
   'receipt_validation',
   'operation_closed',
+  'aircraft_available',
 ];
 
 export function NotificationsPage() {

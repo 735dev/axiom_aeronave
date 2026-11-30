@@ -53,6 +53,28 @@ export const ruleState: { rules: BusinessRule[] } = {
       message: 'Sin el pago de radioayuda el INAC no autoriza el vuelo.',
       is_active: true,
     },
+    {
+      id: 'rav-seats',
+      name: 'Más de 19 pasajeros sale de la RAV 135',
+      type_code: 'operation',
+      field: 'passengers',
+      operator: 'gt',
+      value: 19,
+      action: 'warn',
+      message: 'RAV 119, sección 119.10: más de 19 asientos de pasajeros se opera según la RAV 121.',
+      is_active: true,
+    },
+    {
+      id: 'rav-dg',
+      name: 'Mercancías peligrosas exigen aprobación',
+      type_code: 'operation',
+      field: 'checkbox',
+      operator: 'eq',
+      value: 'dangerous_goods',
+      action: 'require_authorization',
+      message: 'RAV 135, capítulo L: transportar mercancías peligrosas exige una aprobación específica.',
+      is_active: true,
+    },
   ],
 };
 
@@ -63,7 +85,19 @@ function valueOf(rule: BusinessRule, ticket: Ticket, type: TicketType): number |
     const field = fieldWithRole(type, 'item');
     return field ? String(ticket.payload[field.key] ?? '') : undefined;
   }
+  if (rule.field === 'passengers') {
+    const regime = String(ticket.payload.governing_rav ?? '');
+    if (regime && regime !== 'rav_135') return undefined;
+    const count = Number(ticket.payload.passengers);
+    return Number.isFinite(count) ? count : undefined;
+  }
   return undefined;
+}
+
+/** El valor de la regla es la clave del casillero. Se dispara solo si está marcado. */
+function matchesCheckbox(rule: BusinessRule, ticket: Ticket): boolean {
+  const key = String(rule.value ?? '');
+  return key.length > 0 && ticket.payload[key] === true;
 }
 
 /**
@@ -108,9 +142,11 @@ function matches(rule: BusinessRule, actual: number | string | undefined): boole
 export function evaluateRules(ticket: Ticket, type: TicketType): RuleHit[] {
   return ruleState.rules
     .filter((r) => r.is_active && r.type_code === ticket.type_code)
-    .filter((r) =>
-      r.field === 'amount_vs_route' ? matchesRoute(r, ticket) : matches(r, valueOf(r, ticket, type)),
-    )
+    .filter((r) => {
+      if (r.field === 'amount_vs_route') return matchesRoute(r, ticket);
+      if (r.field === 'checkbox') return matchesCheckbox(r, ticket);
+      return matches(r, valueOf(r, ticket, type));
+    })
     .map((r) => ({
       rule_id: r.id,
       rule_name: r.name,

@@ -17,7 +17,7 @@ import {
   unregisterTypePermissions,
 } from './adminRoutes';
 import { normalizeFields, normalizeStatuses, normalizeSteps, slug } from './ticketSchema';
-import { aircraftIncoherence } from './aircraftCoherence';
+import { aircraftIncoherence, alignAircraftLink } from './aircraftCoherence';
 import { currentAuditActor, diffValues, recordAudit } from '../auditDb';
 import { routePassengerSearch } from '../passengers';
 import { resolveMoney } from '../money';
@@ -254,6 +254,8 @@ function createTicket(body: Record<string, unknown>): MockResponse {
     );
   }
 
+  const link = alignAircraftLink(type, payload);
+  if (link) return validation('La matrícula no cuadra con la marca, el modelo o el régimen.', link);
   const incoherent = aircraftIncoherence(type, payload);
   if (incoherent) return validation('Marca, modelo y matrícula no son coherentes.', incoherent);
 
@@ -496,12 +498,12 @@ function updateTicket(id: string, body: Record<string, unknown>): MockResponse {
   }
 
   if (body.payload !== undefined) {
-    const incoherent = aircraftIncoherence(type, {
-      ...ticket.payload,
-      ...(body.payload as Record<string, unknown>),
-    });
+    const next = { ...ticket.payload, ...(body.payload as Record<string, unknown>) };
+    const link = alignAircraftLink(type, next);
+    if (link) return validation('La matrícula no cuadra con la marca, el modelo o el régimen.', link);
+    const incoherent = aircraftIncoherence(type, next);
     if (incoherent) return validation('Marca, modelo y matrícula no son coherentes.', incoherent);
-    ticket.payload = { ...ticket.payload, ...(body.payload as Record<string, unknown>) };
+    ticket.payload = next;
 
     // El importe se recalcula con la tasa vigente del padre y se vuelve a
     // congelar: editar el monto sin revalorizar dejaría el total desfasado.
@@ -888,6 +890,45 @@ function filterTickets(query: URLSearchParams): Ticket[] {
   return items;
 }
 
+/** Misma población que la lista, contada. Abierta = estado no final. */
+function computeActivity(items: Ticket[]) {
+  const bump = (map: Map<string, { key: string; label: string; count: number }>, key: string, label: string) => {
+    const row = map.get(key) ?? { key, label, count: 0 };
+    row.count += 1;
+    map.set(key, row);
+  };
+  const aircraft = new Map<string, { key: string; label: string; count: number }>();
+  const statuses = new Map<string, { key: string; label: string; count: number }>();
+  const types = new Map<string, { key: string; label: string; count: number }>();
+  let open = 0;
+  const several = new Set(items.map((t) => t.type_code)).size > 1;
+  for (const ticket of items) {
+    if (!ticket.status_is_final) open += 1;
+    const plane = ticket.relations.find((r) => r.kind === 'aircraft');
+    bump(
+      aircraft,
+      plane?.code || '_none',
+      plane ? (plane.label && plane.label !== plane.code ? `${plane.code} · ${plane.label}` : plane.code) : 'Sin aeronave',
+    );
+    bump(
+      statuses,
+      `${ticket.type_code}:${ticket.status_code}`,
+      several ? `${ticket.type_name} · ${ticket.status_name}` : ticket.status_name,
+    );
+    bump(types, ticket.type_code, ticket.type_name);
+  }
+  const byCount = (map: Map<string, { key: string; label: string; count: number }>) =>
+    [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  return {
+    total: items.length,
+    open_count: open,
+    closed_count: items.length - open,
+    by_aircraft: byCount(aircraft),
+    by_status: byCount(statuses),
+    by_type: byCount(types),
+  };
+}
+
 /**
  * Corta por la fecha contable del tipo si la definió el administrador; si no,
  * por la fecha de creación. Un gasto cargado tarde debe caer en el mes en que
@@ -940,6 +981,15 @@ export function routeTickets(
   if (method === 'get' && path === '/tickets/totals/') {
     return { status: 200, data: computeTotals(filterTickets(query), typeOf) };
   }
+  if (method === 'get' && path === '/tickets/activity/') {
+    const scope = query.get('scope');
+    if (scope !== 'operations' && scope !== 'work') {
+      return { status: 422, data: { message: 'El informe tiene que ser operaciones o trabajo.' } };
+    }
+    const scoped = new URLSearchParams(query);
+    scoped.set('is_root', scope === 'operations' ? 'true' : 'false');
+    return { status: 200, data: computeActivity(filterTickets(scoped)) };
+  }
   if (method === 'post' && path === '/tickets/') return createTicket(body);
 
   const closing = routeClosing(method, path, ticketState.tickets, typeOf);
@@ -979,6 +1029,10 @@ export function routeTickets(
         id: x.id || `pax-${i + 1}`,
         passport_file_id:
           x.passport_file_id && ownFiles.has(x.passport_file_id) ? x.passport_file_id : undefined,
+        is_minor: Boolean(x.is_minor),
+        has_disability: Boolean(x.has_disability),
+        needs_wheelchair: Boolean(x.needs_wheelchair),
+        has_minor_permit: Boolean(x.has_minor_permit),
       }));
       ticket.updated_at = new Date().toISOString();
       recordAudit({

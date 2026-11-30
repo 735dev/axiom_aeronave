@@ -5,14 +5,16 @@ import { useDebounce } from '@/shared/hooks/useDebounce';
 import { notify } from '@/shared/utils/notify';
 import { useReloadOnSync } from '@/shared/offline/syncEvents';
 import {
+  ActivityQuery,
   getTicket,
+  getTicketActivity,
   getTicketTotals,
   getTicketTypes,
   getTickets,
   TicketsQuery,
   TotalsQuery,
 } from '../api/ticketsApi';
-import { ExpenseTotals, Ticket, TicketType } from '../types/ticket.types';
+import { ExpenseTotals, Ticket, TicketActivity, TicketType } from '../types/ticket.types';
 
 export interface TicketFilterState {
   status_code?: string;
@@ -189,4 +191,30 @@ export function useTicketTotals(params: TotalsQuery, enabled = true, revision = 
   }, [key, enabled, revision, synced]);
 
   return { totals, isLoading };
+}
+
+/** Conteos de operaciones o de trabajo. Misma relectura que los totales de gasto. */
+export function useTicketActivity(params: ActivityQuery, enabled = true) {
+  const [activity, setActivity] = useState<TicketActivity | null>(null);
+  const [isLoading, setLoading] = useState(false);
+  const [synced, setSynced] = useState(0);
+  const key = JSON.stringify(params);
+  useReloadOnSync(() => setSynced((n) => n + 1), enabled);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    setLoading(true);
+    void getTicketActivity(JSON.parse(key) as ActivityQuery).then((res) => {
+      if (!active) return;
+      if (res.ok) setActivity(res.data);
+      else notify.fromApiError(res);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [key, enabled, synced]);
+
+  return { activity, isLoading };
 }

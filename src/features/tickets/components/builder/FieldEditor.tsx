@@ -45,13 +45,16 @@ const CATALOG_KEYS: CatalogKey[] = [
   'service_types',
   'aircraft_statuses',
   'aircrafts',
+  'aircraft_sheets',
   'aircraft_brands',
   'aircraft_models',
+  'flight_regimes',
   'airports',
   'fbos',
   'fuel_suppliers',
   'suppliers',
   'users:pilot',
+  'users:copilot',
   'locations',
 ];
 

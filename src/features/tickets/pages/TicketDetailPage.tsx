@@ -16,6 +16,7 @@ import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { stepOwnedKeys } from '../utils/stepFields';
+import { omitSystemFields } from '../utils/operationRules';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -37,7 +38,12 @@ export function TicketDetailPage() {
   const [revision, setRevision] = useState(0);
   const totalsQuery = useMemo<TotalsQuery>(() => ({ parent_id: id }), [id]);
   const { totals } = useTicketTotals(totalsQuery, Boolean(id), revision);
-  const { events: auditEvents, reload: reloadAudit } = useEntityAudit('ticket', id);
+  const { can } = useCan();
+  const canAudit = can(PERMISSIONS.auditView);
+  const { events: auditEvents, reload: reloadAudit } = useEntityAudit(
+    'ticket',
+    canAudit ? id : undefined,
+  );
 
   /** Toda escritura refresca ticket, totales y bitácora a la vez. */
   const reload = useCallback(() => {
@@ -46,7 +52,6 @@ export function TicketDetailPage() {
     setRevision((n) => n + 1);
   }, [reloadTicket, reloadAudit]);
   const { types } = useTicketTypes();
-  const { can } = useCan();
   const { canForType } = useTypeAccess();
   const [comment, setComment] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
@@ -67,10 +72,21 @@ export function TicketDetailPage() {
   // cualquier cambio, así que la pantalla deja de ofrecerlo.
   const isLocked = ticket.status_is_final;
   const canEdit = canForType('edit', ticket.type_code) && !isLocked;
+  const looseEditable = looseFields.some(
+    (field) =>
+      field.read_only !== true &&
+      field.key !== 'scope' &&
+      (!field.edit_permission || can(field.edit_permission)),
+  );
+  // La instrucción, los comprobantes y los pasajeros son de quien arma la operación.
+  // Quien solo registra su paso los ve, sin Guardar ni adjuntar.
+  const canEditShared = canEdit && (can('operations.instruction') || looseEditable);
 
   const persist = async (values: DynamicValues): Promise<boolean> => {
     setSubmitting(true);
-    const res = await updateTicket(ticket.id, { payload: values });
+    const res = await updateTicket(ticket.id, {
+      payload: omitSystemFields(type?.fields ?? [], values),
+    });
     setSubmitting(false);
     if (res.ok) {
       setFieldErrors(undefined);
@@ -171,6 +187,7 @@ export function TicketDetailPage() {
               canDecide={canEdit}
               canDecideAny={can(PERMISSIONS.ticketsDecideAny)}
               serverErrors={fieldErrors}
+              comfortable={ticket.type_code === 'operation'}
               onSave={persist}
               onDecided={reload}
             />
@@ -298,7 +315,7 @@ export function TicketDetailPage() {
             <PassengersPanel
               ticketId={ticket.id}
               files={ticket.files}
-              readOnly={!canEdit}
+              readOnly={!canEditShared}
               onSaved={reload}
             />
           </CardContent>
@@ -313,7 +330,7 @@ export function TicketDetailPage() {
           <AttachmentsPanel
             ticketId={ticket.id}
             files={ticket.files}
-            readOnly={!canEdit}
+            readOnly={!canEditShared}
             scan={scansReceipts(type?.fields)}
             onUploaded={reload}
           />
@@ -330,8 +347,10 @@ export function TicketDetailPage() {
               fields={looseFields}
               defaultValues={ticket.payload}
               isSubmitting={isSubmitting}
-              readOnly={!canEdit}
+              readOnly={!canEditShared}
               serverErrors={fieldErrors}
+              comfortable={ticket.type_code === 'operation'}
+              operationHints={ticket.type_code === 'operation' && canEditShared}
               onSubmit={onSave}
             />
           </CardContent>

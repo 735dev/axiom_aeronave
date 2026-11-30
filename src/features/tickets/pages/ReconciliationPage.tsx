@@ -14,7 +14,7 @@ import { ExportButton } from '@/shared/components/list/ExportButton';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
 import { Card } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
+import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { Label } from '@/shared/components/ui/label';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
@@ -215,7 +215,7 @@ export function ReconciliationPage() {
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <Label className="mb-1.5">{t('reconciliation.period')}</Label>
-            <Input type="month" value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <DateTimeField kind="month" value={draft} onChange={setDraft} />
           </div>
           <div className="flex items-end">
             <Button size="sm" disabled={!draft} onClick={() => setPeriod(draft)}>

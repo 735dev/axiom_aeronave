@@ -32,6 +32,8 @@ interface Props {
   /** Permite registrar decisiones de pasos que corresponden a otro rol. */
   canDecideAny: boolean;
   serverErrors?: Record<string, string>;
+  /** La operación se llena en el teléfono: controles más altos. */
+  comfortable?: boolean;
   /** Guarda solo los datos del paso. El registro del paso lo hace esta línea de tiempo. */
   onSave: (values: DynamicValues) => Promise<boolean>;
   onDecided: () => void;
@@ -46,6 +48,7 @@ export function StepsTimeline({
   canDecide,
   canDecideAny,
   serverErrors,
+  comfortable,
   onSave,
   onDecided,
 }: Props) {
@@ -59,9 +62,20 @@ export function StepsTimeline({
 
   const sorted = [...steps].sort((a, b) => a.sort_order - b.sort_order);
   const fieldsByStep = groupStepFields(fields, steps);
-  const canAct = (step: StepDef) => {
+  const canAct = (step: Pick<StepDef, 'role_id' | 'code'> & { requires_signature?: boolean }) => {
+    if (!canDecide) return false;
     const isMine = !step.role_id || step.role_id === user?.role_id;
-    return canDecide && (isMine || canDecideAny);
+    // La firma es personal: decide_any no la abre.
+    if (step.requires_signature) return isMine;
+    if (isMine || canDecideAny) return true;
+    // En Caracas lo carga tierra. En otra sede, el piloto o el copiloto.
+    const base = user?.location?.trim().toLowerCase() ?? '';
+    return (
+      step.code === 'ground' &&
+      (user?.role_code === 'pilot' || user?.role_code === 'copilot') &&
+      base !== '' &&
+      base !== 'caracas'
+    );
   };
   const decided = new Set(decisions.map((item) => item.step_code));
   const firstWithFields = sorted.find(
@@ -210,6 +224,7 @@ export function StepsTimeline({
                       showPhotoHint={stepFields.some((field) => field.type === 'file')}
                       isSubmitting={isSubmitting}
                       serverErrors={serverErrors}
+                      comfortable={comfortable}
                       onSubmit={(values) => void submitFields(step, values)}
                     />
                   </div>

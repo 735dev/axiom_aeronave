@@ -12,6 +12,7 @@ interface Props {
   showPhotoHint?: boolean;
   isSubmitting?: boolean;
   serverErrors?: Record<string, string>;
+  comfortable?: boolean;
   onSubmit: (values: DynamicValues) => void;
 }
 
@@ -22,6 +23,7 @@ export function StepFields({
   showPhotoHint,
   isSubmitting,
   serverErrors,
+  comfortable,
   onSubmit,
 }: Props) {
   const t = useT();
@@ -54,6 +56,7 @@ export function StepFields({
         submitLabel="tickets.decide"
         isSubmitting={isSubmitting}
         serverErrors={serverErrors}
+        comfortable={comfortable}
         onSubmit={onSubmit}
       />
       {showPhotoHint && <p className="text-xs text-muted-foreground">{t('tickets.stepPhoto')}</p>}

@@ -4,6 +4,13 @@ import { getPassengers, savePassengers } from '../api/ticketsApi';
 import { Attachment, Passenger } from '../types/ticket.types';
 import { attachPassport, manifestFiles } from '../passengers/passport';
 import { AttachmentRejected, toAttachmentInput } from '../utils/prepareFile';
+
+const PERSON_FLAGS = [
+  ['is_minor', 'passengers.minor'],
+  ['has_disability', 'passengers.disability'],
+  ['needs_wheelchair', 'passengers.wheelchair'],
+  ['has_minor_permit', 'passengers.minorPermit'],
+] as const;
 import { AttachmentImage } from './AttachmentImage';
 import { Input } from '@/shared/components/ui/input';
 import { Button } from '@/shared/components/ui/button';
@@ -107,7 +114,16 @@ export function PassengersPanel({
     edited.current = true;
     setRows((prev) => [
       ...prev,
-      { id: `nuevo-${prev.length + 1}`, full_name: '', document: '', nationality: '' },
+      {
+        id: `nuevo-${prev.length + 1}`,
+        full_name: '',
+        document: '',
+        nationality: '',
+        is_minor: false,
+        has_disability: false,
+        needs_wheelchair: false,
+        has_minor_permit: false,
+      },
     ]);
   };
 
@@ -143,6 +159,9 @@ export function PassengersPanel({
               <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-sm">{p.full_name}</span>
               <span className="data text-xs text-muted-foreground">{p.document}</span>
+              <span className="text-xs text-muted-foreground">
+                {PERSON_FLAGS.filter(([key]) => p[key]).map(([, label]) => t(label)).join(' · ')}
+              </span>
               {passportOf(p) && (
                 <AttachmentImage
                   ticketId={ticketId}
@@ -174,26 +193,27 @@ export function PassengersPanel({
         }}
       />
       {rows.map((row, index) => (
-        <div key={row.id} className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Input
-              placeholder={t('passengers.name')}
-              value={row.full_name}
-              onChange={(e) => set(index, { full_name: e.target.value })}
-            />
-            <Input
-              className="data"
-              placeholder={t('passengers.document')}
-              value={row.document}
-              onChange={(e) => set(index, { document: e.target.value })}
-            />
-            <Input
-              placeholder={t('passengers.nationality')}
-              value={row.nationality ?? ''}
-              onChange={(e) => set(index, { nationality: e.target.value })}
-            />
-          </div>
-          <div className="flex items-center gap-1">
+        <div key={row.id} className="space-y-2 rounded-md border border-border p-3">
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Input
+                placeholder={t('passengers.name')}
+                value={row.full_name}
+                onChange={(e) => set(index, { full_name: e.target.value })}
+              />
+              <Input
+                className="data"
+                placeholder={t('passengers.document')}
+                value={row.document}
+                onChange={(e) => set(index, { document: e.target.value })}
+              />
+              <Input
+                placeholder={t('passengers.nationality')}
+                value={row.nationality ?? ''}
+                onChange={(e) => set(index, { nationality: e.target.value })}
+              />
+            </div>
+            <div className="flex items-center gap-1">
             {passportOf(row) && (
               <AttachmentImage
                 ticketId={ticketId}
@@ -226,6 +246,20 @@ export function PassengersPanel({
             >
               <Trash2 className="h-4 w-4 text-destructive" />
             </Button>
+            </div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {PERSON_FLAGS.map(([key, label]) => (
+              <label key={key} className="flex min-h-11 items-center gap-2 text-base">
+                <input
+                  type="checkbox"
+                  className="h-11 w-11 min-h-11 min-w-11 accent-[hsl(var(--primary))]"
+                  checked={Boolean(row[key])}
+                  onChange={(event) => set(index, { [key]: event.target.checked })}
+                />
+                {t(label)}
+              </label>
+            ))}
           </div>
         </div>
       ))}

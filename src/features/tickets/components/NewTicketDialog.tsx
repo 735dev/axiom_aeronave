@@ -6,6 +6,7 @@ import { scansReceipts } from '../utils/prepareFile';
 import { DynamicForm } from './DynamicForm';
 import { Extraction, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
+import { omitSystemFields } from '../utils/operationRules';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
 import { useT } from '@/shared/hooks/useT';
@@ -84,7 +85,7 @@ export function NewTicketDialog({
       title: parentCode ? `${selected.name} · ${parentCode}` : selected.name,
       parent_id: parentId,
       assigned_role_id: selected.default_role_id,
-      payload: values,
+      payload: omitSystemFields(selected.fields, values),
     };
     const key = newIdempotencyKey();
     // Una operación raíz no se difiere: su numeración correlativa la decide el
@@ -125,7 +126,13 @@ export function NewTicketDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => (v ? onOpenChange(true) : close())}>
-      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+      <DialogContent
+        className={cn(
+          'max-h-[85vh] max-w-2xl overflow-y-auto',
+          selected?.code === 'operation' &&
+            'max-sm:left-0 max-sm:top-0 max-sm:h-[100dvh] max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',
+        )}
+      >
         <DialogHeader>
           <DialogTitle>{selected ? selected.name : t('tickets.new')}</DialogTitle>
         </DialogHeader>
@@ -177,10 +184,12 @@ export function NewTicketDialog({
               />
             )}
             <DynamicForm
-              fields={selected.fields}
+              fields={selected.fields.filter((field) => !field.step_code)}
               isSubmitting={isSubmitting}
               proposal={proposal}
               serverErrors={fieldErrors}
+              comfortable={selected.code === 'operation'}
+              operationHints={selected.code === 'operation'}
               onSubmit={onSubmit}
               onCancel={close}
               submitLabel="tickets.create"

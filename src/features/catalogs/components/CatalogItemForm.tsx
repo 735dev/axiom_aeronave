@@ -1,60 +1,690 @@
-import { FormProvider, useForm } from 'react-hook-form';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CircleHelp } from 'lucide-react';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { CatalogItemInput, catalogItemSchema } from '../schemas/catalogSchema';
-import { createCatalogItem } from '../api/catalogsApi';
-import { CatalogKey } from '../types/catalog.types';
+import { createCatalogItem, getCatalogItems, updateCatalogItem } from '../api/catalogsApi';
+import { CatalogItem, CatalogKey } from '../types/catalog.types';
+import {
+  AircraftSheetData,
+  EMPTY_AIRCRAFT_SHEET,
+  leadingMeasure,
+  parseAircraftSheet,
+  serializeAircraftSheet,
+} from '../utils/aircraftSheet';
+import { useCatalogOptions } from '../hooks/useCatalog';
+import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { FormInput } from '@/shared/components/form/FormInput';
+import { FormSelect } from '@/shared/components/form/FormSelect';
 import { Button } from '@/shared/components/ui/button';
+import { Input } from '@/shared/components/ui/input';
+import { Label } from '@/shared/components/ui/label';
+import { Select } from '@/shared/components/ui/select';
 import { applyServerErrors } from '@/shared/utils/applyServerErrors';
 import { notify } from '@/shared/utils/notify';
 import { useT } from '@/shared/hooks/useT';
 
 interface Props {
   catalog: CatalogKey;
+  /** Presente al editar. El código no viaja en el update. */
+  item?: CatalogItem | null;
   onSuccess: () => void;
   onClose: () => void;
 }
 
-export function CatalogItemForm({ catalog, onSuccess, onClose }: Props) {
-  const t = useT();
-  const methods = useForm<CatalogItemInput>({
-    resolver: zodResolver(catalogItemSchema),
-    defaultValues: { name: '', code: '', extra: '' },
+const REGIME_FALLBACK = [
+  { value: 'rav_91', label: 'Aviación privada (RAV 91)' },
+  { value: 'rav_135', label: 'Taxi aéreo (RAV 135)' },
+];
+
+const STATUS_FALLBACK = [
+  { value: 'operational', label: 'Operativa' },
+  { value: 'watch', label: 'En observación' },
+  { value: 'grounded', label: 'Fuera de servicio' },
+  { value: 'maintenance', label: 'Mantenimiento' },
+  { value: 'in_flight', label: 'En vuelo' },
+  { value: 'in_hangar', label: 'En hangar' },
+];
+
+const REACH_OPTIONS = [
+  { value: 'domestic', label: 'Nacional' },
+  { value: 'international', label: 'Internacional' },
+];
+
+function withFallback(
+  loaded: { value: string; label: string }[],
+  fallback: { value: string; label: string }[],
+) {
+  const labels = new Map(fallback.map((option) => [option.value, option.label]));
+  for (const option of loaded) labels.set(option.value, option.label);
+  const seen = new Set<string>();
+  const ordered = [...fallback.map((option) => option.value), ...loaded.map((option) => option.value)];
+  return ordered.flatMap((value) => {
+    if (seen.has(value)) return [];
+    seen.add(value);
+    return [{ value, label: labels.get(value) ?? value }];
   });
+}
+
+export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
+  const t = useT();
+  const editing = Boolean(item);
+  const isAircraft = catalog === 'aircrafts';
+  const schema = useMemo(
+    () =>
+      isAircraft
+        ? catalogItemSchema.extend({
+            code: z.string().trim().min(2, 'errors.minLength|2').max(30, 'errors.maxLength|30'),
+          })
+        : catalogItemSchema,
+    [isAircraft],
+  );
+  const methods = useForm<CatalogItemInput>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      name: item?.name ?? (isAircraft ? 'Aeronave' : ''),
+      code: item?.code ?? '',
+      extra: item?.extra ?? '',
+    },
+  });
+  const extraValue = useWatch({ control: methods.control, name: 'extra' });
+  const models = useCatalogOptions(isAircraft ? 'aircraft_models' : undefined);
+  const brands = useCatalogOptions(isAircraft || catalog === 'aircraft_models' ? 'aircraft_brands' : undefined);
+  const [brandCode, setBrandCode] = useState('');
+  const [newBrand, setNewBrand] = useState('');
+  const [newModel, setNewModel] = useState('');
+  const [brandWrite, setBrandWrite] = useState(false);
+  const [modelWrite, setModelWrite] = useState(false);
+
+  useEffect(() => {
+    if (!isAircraft) return;
+    const linked = models.find((model) => model.value === (item?.extra ?? ''));
+    if (linked?.extra) setBrandCode(linked.extra);
+  }, [isAircraft, item?.extra, models]);
+  const regimes = useCatalogOptions(isAircraft ? 'flight_regimes' : undefined);
+  const statuses = useCatalogOptions(isAircraft ? 'aircraft_statuses' : undefined);
+  const pilots = useCatalogOptions(isAircraft ? 'users:pilot' : undefined);
+  const copilots = useCatalogOptions(isAircraft ? 'users:copilot' : undefined);
+
+  const [sheet, setSheet] = useState<AircraftSheetData>({ ...EMPTY_AIRCRAFT_SHEET });
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  const [sheetPhase, setSheetPhase] = useState<'ready' | 'loading' | 'error'>(
+    isAircraft && editing ? 'loading' : 'ready',
+  );
+
+  useEffect(() => {
+    if (!isAircraft || !item) return;
+    let alive = true;
+    void getCatalogItems({ catalog: 'aircraft_sheets', q: item.code, limit: 100 }).then((res) => {
+      if (!alive) return;
+      if (!res.ok) {
+        setSheetPhase('error');
+        notify.fromApiError(res);
+        return;
+      }
+      const match = res.data.data.find((row) => row.code === item.code);
+      if (match) {
+        setSheet(parseAircraftSheet(match.extra));
+        setSheetId(match.id);
+      }
+      setSheetPhase('ready');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isAircraft, item]);
+
+  const patchSheet = (patch: Partial<AircraftSheetData>) => setSheet((current) => ({ ...current, ...patch }));
+
+  const saveSheet = async (code: string, name: string) => {
+    if (sheetPhase === 'error') return;
+    const extra = serializeAircraftSheet(sheet);
+    const res = sheetId
+      ? await updateCatalogItem(sheetId, { name, extra })
+      : await createCatalogItem({ catalog: 'aircraft_sheets', code, name, extra });
+    if (!res.ok) {
+      notify.toast.error(t('catalogs.sheetSaveError'));
+      notify.fromApiError(res);
+    }
+  };
 
   const onSubmit = async (input: CatalogItemInput) => {
-    const res = await createCatalogItem({
-      catalog,
-      name: input.name,
-      code: input.code || undefined,
-      extra: input.extra || undefined,
-    });
-    if (res.ok) {
-      notify.toast.success(t('catalogs.createdOk'));
-      onSuccess();
-      onClose();
+    if (catalog === 'airports' && !input.extra?.trim()) {
+      methods.setError('extra', { message: 'catalogs.reachRequired' });
       return;
     }
-    if (res.status === 422) applyServerErrors(methods.setError, res);
-    notify.fromApiError(res);
+    let name = input.name;
+    let extra = input.extra?.trim() ?? '';
+    if (isAircraft) {
+      let brand = newBrand.trim() ? '' : brandCode;
+      if (newBrand.trim()) {
+        const created = await createCatalogItem({ catalog: 'aircraft_brands', name: newBrand.trim() });
+        if (!created.ok) {
+          notify.fromApiError(created);
+          return;
+        }
+        brand = created.data.code;
+      }
+      if (!brand) {
+        notify.toast.error(t('catalogs.brandRequired'));
+        return;
+      }
+      if (newModel.trim()) {
+        const created = await createCatalogItem({
+          catalog: 'aircraft_models',
+          name: newModel.trim(),
+          extra: brand,
+        });
+        if (!created.ok) {
+          notify.fromApiError(created);
+          return;
+        }
+        extra = created.data.code;
+        name = created.data.name;
+      } else {
+        const chosen = models.find((model) => model.value === extra);
+        if (!chosen || (chosen.extra && chosen.extra !== brand)) {
+          notify.toast.error(t('catalogs.modelRequired'));
+          return;
+        }
+        name = chosen.label;
+      }
+    }
+    if (catalog === 'aircraft_models' && !extra) {
+      methods.setError('extra', { message: 'catalogs.brandRequired' });
+      return;
+    }
+    const payload = {
+      name,
+      extra: extra || undefined,
+    };
+    const res = item
+      ? await updateCatalogItem(item.id, {
+          name: payload.name,
+          extra: input.extra?.trim() ?? '',
+        })
+      : await createCatalogItem({
+          catalog,
+          name: payload.name,
+          code: input.code || undefined,
+          extra: payload.extra,
+        });
+    if (!res.ok) {
+      if (res.status === 422) applyServerErrors(methods.setError, res);
+      notify.fromApiError(res);
+      return;
+    }
+    if (isAircraft) {
+      if (sheetPhase === 'error') notify.toast.error(t('catalogs.sheetLoadError'));
+      else await saveSheet(res.data.code, res.data.name);
+    }
+    notify.toast.success(t(item ? 'catalogs.updatedOk' : 'catalogs.createdOk'));
+    onSuccess();
+    onClose();
   };
+
+  const codeLabel = isAircraft ? 'catalogs.fields.tail' : catalog === 'airports' ? 'catalogs.fields.icao' : 'catalogs.fields.code';
+  const nameLabel = catalog === 'aircraft_models' ? 'catalogs.fields.model' : 'catalogs.fields.name';
+  const extraLabel = isAircraft
+    ? 'catalogs.fields.model'
+    : catalog === 'aircraft_models'
+      ? 'catalogs.fields.brand'
+      : catalog === 'airports'
+        ? 'catalogs.reach'
+        : 'catalogs.fields.extra';
+
+  const brandChosen = brandWrite ? Boolean(newBrand.trim()) : Boolean(brandCode);
+  const modelsOfBrand = brandCode ? models.filter((model) => model.extra === brandCode) : [];
+  const modelWrites = brandWrite || modelWrite || (Boolean(brandCode) && modelsOfBrand.length === 0);
+
+  const brandOptions = [
+    { value: '', label: t('common.selectRequired') },
+    ...brands.map((brand) => ({ value: brand.value, label: brand.label })),
+  ];
+  const reachOptions = [
+    { value: '', label: t('common.selectRequired') },
+    ...REACH_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
+  ];
+  if (extraValue && catalog === 'airports' && !reachOptions.some((option) => option.value === extraValue)) {
+    reachOptions.push({ value: extraValue, label: extraValue });
+  }
 
   return (
     <FormProvider {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-4">
-        <FormInput<CatalogItemInput> name="name" label="catalogs.fields.name" />
-        <FormInput<CatalogItemInput> name="code" label="catalogs.fields.code" />
-        <p className="text-xs text-muted-foreground">{t('catalogs.codeHint')}</p>
-        <FormInput<CatalogItemInput> name="extra" label="catalogs.fields.extra" />
+        {!isAircraft && <FormInput<CatalogItemInput> name="name" label={nameLabel} />}
+        <FormInput<CatalogItemInput> name="code" label={codeLabel} readOnly={editing} />
+        {!editing && !isAircraft && <p className="text-xs text-muted-foreground">{t('catalogs.codeHint')}</p>}
+        {isAircraft ? (
+          <>
+            <LinkField
+              label={t('catalogs.fields.brand')}
+              writing={brandWrite}
+              value={brandWrite ? newBrand : brandCode}
+              options={brandOptions.filter((option) => option.value)}
+              placeholder={t('catalogs.brandPlaceholder')}
+              onChange={(value) => {
+                if (brandWrite) {
+                  setNewBrand(value);
+                  return;
+                }
+                setBrandCode(value);
+                setModelWrite(false);
+                setNewModel('');
+                const chosen = models.find((model) => model.value === methods.getValues('extra'));
+                if (chosen && chosen.extra !== value) methods.setValue('extra', '');
+              }}
+              onWrite={() => {
+                setBrandWrite(true);
+                setBrandCode('');
+                setModelWrite(true);
+                setNewModel('');
+                methods.setValue('extra', '');
+              }}
+              onPick={() => {
+                setBrandWrite(false);
+                setNewBrand('');
+                setModelWrite(false);
+              }}
+            />
+            <LinkField
+              label={t('catalogs.fields.model')}
+              writing={modelWrites}
+              value={modelWrites ? newModel : extraValue ?? ''}
+              options={modelsOfBrand.map((model) => ({ value: model.value, label: model.label }))}
+              placeholder={t('catalogs.modelPlaceholder')}
+              locked={!brandChosen}
+              lockedHint={t('catalogs.brandFirst')}
+              onChange={(value) => {
+                if (modelWrites) setNewModel(value);
+                else methods.setValue('extra', value);
+              }}
+              onWrite={() => {
+                setModelWrite(true);
+                setNewModel('');
+                methods.setValue('extra', '');
+              }}
+              onPick={
+                brandWrite
+                  ? undefined
+                  : () => {
+                      setModelWrite(false);
+                      setNewModel('');
+                    }
+              }
+            />
+          </>
+        ) : catalog === 'airports' || catalog === 'aircraft_models' ? (
+          <FormSelect<CatalogItemInput> name="extra" label={extraLabel} options={catalog === 'airports' ? reachOptions : brandOptions} />
+        ) : (
+          <FormInput<CatalogItemInput> name="extra" label={extraLabel} />
+        )}
+
+        {isAircraft && (
+          <AircraftSheetFields
+            sheet={sheet}
+            phase={sheetPhase}
+            regimes={withFallback(regimes, REGIME_FALLBACK)}
+            statuses={withFallback(statuses, STATUS_FALLBACK)}
+            pilots={pilots}
+            copilots={copilots}
+            onChange={patchSheet}
+          />
+        )}
+
         <div className="flex gap-3 pt-1">
           <Button type="button" variant="outline" className="flex-1" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" className="flex-1" disabled={methods.formState.isSubmitting}>
+          <Button
+            type="submit"
+            className="flex-1"
+            disabled={methods.formState.isSubmitting || sheetPhase === 'loading'}
+          >
             {t('common.save')}
           </Button>
         </div>
       </form>
     </FormProvider>
+  );
+}
+
+function CrewSelect({
+  label,
+  value,
+  options,
+  emptyHint,
+  unknownHint,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  emptyHint: string;
+  unknownHint: string;
+  onChange: (value: string) => void;
+}) {
+  const known = !value || options.some((option) => option.value === value);
+  return (
+    <div>
+      <FieldSelect label={label} value={value} options={options} onChange={onChange} />
+      {!known && <p className="mt-1 text-xs text-muted-foreground">{unknownHint}</p>}
+      {options.length === 0 && <p className="mt-1 text-xs text-muted-foreground">{emptyHint}</p>}
+    </div>
+  );
+}
+
+function FieldHelp({ text }: { text: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={t('catalogs.help.open')}
+        onClick={() => setOpen((current) => !current)}
+        className="flex text-muted-foreground hover:text-foreground"
+      >
+        <CircleHelp className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <p
+          role="tooltip"
+          className="absolute left-0 top-6 z-20 w-64 rounded-lg border border-border bg-card p-3 text-xs leading-relaxed shadow-2xl shadow-black/40"
+        >
+          {text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function FieldLabel({ label, help }: { label: string; help?: string }) {
+  return (
+    <div className="mb-1.5 flex items-center gap-1.5">
+      <Label>{label}</Label>
+      {help && <FieldHelp text={help} />}
+    </div>
+  );
+}
+
+function FieldText({
+  label,
+  value,
+  help,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  help?: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <FieldLabel label={label} help={help} />
+      <Input value={value} onChange={(event) => onChange(event.target.value)} />
+    </div>
+  );
+}
+
+function FieldNumber({
+  label,
+  value,
+  unit,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  onChange: (value: string) => void;
+}) {
+  const numeric = leadingMeasure(value);
+  const note = value.trim() && numeric !== value.trim() ? value.trim() : '';
+  return (
+    <div>
+      <Label className="mb-1.5 block">{label}</Label>
+      <div className="relative">
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          value={numeric}
+          onChange={(event) => onChange(event.target.value.replace(/[^\d]/g, ''))}
+          className={unit ? 'pr-10 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none' : undefined}
+        />
+        {unit && (
+          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+            {unit}
+          </span>
+        )}
+      </div>
+      {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
+    </div>
+  );
+}
+
+function FieldSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const t = useT();
+  const listed =
+    value && !options.some((option) => option.value === value)
+      ? [{ value, label: value }, ...options]
+      : options;
+  return (
+    <div>
+      <Label className="mb-1.5 block">{label}</Label>
+      <Select value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">{t('common.optional')}</option>
+        {listed.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    </div>
+  );
+}
+
+function AircraftSheetFields({
+  sheet,
+  phase,
+  regimes,
+  statuses,
+  pilots,
+  copilots,
+  onChange,
+}: {
+  sheet: AircraftSheetData;
+  phase: 'ready' | 'loading' | 'error';
+  regimes: { value: string; label: string }[];
+  statuses: { value: string; label: string }[];
+  pilots: { value: string; label: string }[];
+  copilots: { value: string; label: string }[];
+  onChange: (patch: Partial<AircraftSheetData>) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="space-y-4 border-t border-border pt-4">
+      <p className="text-sm font-medium">{t('catalogs.sheetTitle')}</p>
+      {phase === 'loading' && <p className="text-xs text-muted-foreground">{t('catalogs.sheetLoading')}</p>}
+      {phase === 'error' && <p className="text-xs text-destructive">{t('catalogs.sheetLoadError')}</p>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FieldSelect
+          label={t('catalogs.fields.regime')}
+          value={sheet.regime}
+          options={regimes}
+          onChange={(regime) => onChange({ regime })}
+        />
+        <FieldText
+          label={t('catalogs.fields.serial')}
+          value={sheet.serial}
+          onChange={(serial) => onChange({ serial })}
+        />
+        <DateTimeField
+          kind="year"
+          label={t('catalogs.fields.year')}
+          value={sheet.year}
+          onChange={(year) => onChange({ year })}
+        />
+        <FieldNumber
+          label={t('catalogs.fields.pax')}
+          value={sheet.pax}
+          onChange={(pax) => onChange({ pax })}
+        />
+        <FieldNumber
+          label={t('catalogs.fields.mtow')}
+          value={sheet.mtow}
+          unit="lb"
+          onChange={(mtow) => onChange({ mtow })}
+        />
+        <FieldNumber
+          label={t('catalogs.fields.cargo')}
+          value={sheet.cargo}
+          unit="lb"
+          onChange={(cargo) => onChange({ cargo })}
+        />
+        <FieldText
+          label={t('catalogs.fields.endurance')}
+          help={t('catalogs.help.endurance')}
+          value={sheet.endurance}
+          onChange={(endurance) => onChange({ endurance })}
+        />
+        <FieldText
+          label={t('catalogs.fields.nightNav')}
+          value={sheet.night_nav}
+          onChange={(night_nav) => onChange({ night_nav })}
+        />
+        <CrewSelect
+          label={t('catalogs.fields.captain')}
+          value={sheet.captain}
+          options={pilots}
+          emptyHint={t('catalogs.noPilots')}
+          unknownHint={t('catalogs.crewNotUser')}
+          onChange={(captain) => onChange({ captain })}
+        />
+        <CrewSelect
+          label={t('catalogs.fields.copilot')}
+          value={sheet.copilot}
+          options={copilots}
+          emptyHint={t('catalogs.noCopilots')}
+          unknownHint={t('catalogs.crewNotUser')}
+          onChange={(copilot) => onChange({ copilot })}
+        />
+        <FieldText
+          label={t('catalogs.fields.certification')}
+          help={t('catalogs.help.certification')}
+          value={sheet.certification}
+          onChange={(certification) => onChange({ certification })}
+        />
+        <FieldSelect
+          label={t('catalogs.fields.aircraftStatus')}
+          value={sheet.status}
+          options={statuses}
+          onChange={(status) => onChange({ status, expected_return: status === 'maintenance' ? sheet.expected_return : '' })}
+        />
+        {sheet.status === 'maintenance' && (
+          <DateTimeField
+            kind="date"
+            label={t('catalogs.fields.expectedReturn')}
+            value={sheet.expected_return}
+            onChange={(expected_return) => onChange({ expected_return })}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LinkField({
+  label,
+  writing,
+  value,
+  options,
+  placeholder,
+  locked,
+  lockedHint,
+  onChange,
+  onWrite,
+  onPick,
+}: {
+  label: string;
+  writing: boolean;
+  value: string;
+  options: { value: string; label: string }[];
+  placeholder: string;
+  locked?: boolean;
+  lockedHint?: string;
+  onChange: (value: string) => void;
+  onWrite: () => void;
+  onPick?: () => void;
+}) {
+  const t = useT();
+  const listed =
+    value && !options.some((option) => option.value === value)
+      ? [{ value, label: value }, ...options]
+      : options;
+  return (
+    <div>
+      <Label className="mb-1.5 block">{label}</Label>
+      {locked ? (
+        <Select value="" disabled>
+          <option value="">{lockedHint}</option>
+        </Select>
+      ) : writing ? (
+        <Input
+          value={value}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <Select value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{t('common.selectRequired')}</option>
+          {listed.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      )}
+      {!locked && options.length > 0 && (writing ? onPick : true) && (
+        <button
+          type="button"
+          className="mt-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          onClick={writing ? onPick : onWrite}
+        >
+          {writing ? t('catalogs.pickFromList') : t('catalogs.notInList')}
+        </button>
+      )}
+    </div>
   );
 }

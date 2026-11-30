@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiAxios } from '@/shared/api/api';
 import { isSuccessfully } from '@/shared/api/handlers';
 import { useT } from '@/shared/hooks/useT';
@@ -43,37 +43,40 @@ export function CatalogTabs() {
 
   const chipClass = (isActive: boolean) =>
     cn(
-      'shrink-0 rounded-full border border-border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted',
-      isActive && 'border-primary text-primary',
+      'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors duration-200 ease-apple',
+      isActive
+        ? 'border-primary bg-primary text-primary-foreground'
+        : 'border-border bg-card text-muted-foreground hover:border-foreground/20 hover:text-foreground',
     );
 
-  return (
-    <nav className="-mx-4 flex gap-1 overflow-x-auto border-b border-border px-4 pb-1 md:mx-0 md:px-0">
-      {chips.map((chip) => (
-        <NavLink
-          key={chip.key}
-          to={`/catalogos?tipo=${chip.key}`}
-          className={({ isActive }) => chipClass(isActive && active === chip.key)}
-        >
-          {chip.name}
-          {chip.count !== undefined && <span className="ml-1.5 text-xs opacity-70">{chip.count}</span>}
-        </NavLink>
-      ))}
+  const countClass = (isActive: boolean) =>
+    cn(
+      'min-w-5 rounded-full px-1.5 text-center text-[11px] tabular-nums leading-4',
+      isActive ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground',
+    );
 
+  const FOLDED = new Set(['aircraft_brands', 'aircraft_models', 'aircraft_sheets']);
+
+  const chip = (key: string, name: string, count?: number) => {
+    const isActive = active === key;
+    return (
+      <Link key={key} to={`/catalogos?tipo=${key}`} className={chipClass(isActive)} aria-current={isActive ? 'page' : undefined}>
+        {name}
+        {count !== undefined && <span className={countClass(isActive)}>{count}</span>}
+      </Link>
+    );
+  };
+
+  return (
+    <nav aria-label={t('catalogs.title')} className="flex flex-wrap gap-2">
+      {chips
+        .filter((item) => !FOLDED.has(item.key))
+        .filter((item) => item.key !== 'daily_rates' || can(PERMISSIONS.catalogsManage))
+        .map((item) => chip(item.key, item.name, item.count))}
       {can(PERMISSIONS.ticketTypesManage) && (
         <>
-          <NavLink
-            to="/catalogos?tipo=ticket_types"
-            className={() => chipClass(active === 'ticket_types')}
-          >
-            {t('nav.ticketTypes')}
-          </NavLink>
-          <NavLink
-            to="/catalogos?tipo=statuses"
-            className={() => chipClass(active === 'statuses')}
-          >
-            {t('nav.statuses')}
-          </NavLink>
+          {chip('ticket_types', t('nav.ticketTypes'))}
+          {chip('statuses', t('nav.statuses'))}
         </>
       )}
     </nav>

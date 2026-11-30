@@ -8,6 +8,8 @@ interface FormTextareaProps<T extends FieldValues> {
   label?: string;
   placeholder?: string;
   className?: string;
+  controlClassName?: string;
+  labelClassName?: string;
   readOnly?: boolean;
 }
 
@@ -16,6 +18,8 @@ export function FormTextarea<T extends FieldValues>({
   label,
   placeholder,
   className,
+  controlClassName,
+  labelClassName,
   readOnly,
 }: FormTextareaProps<T>) {
   const { control } = useFormContext<T>();
@@ -26,9 +30,12 @@ export function FormTextarea<T extends FieldValues>({
       name={name}
       render={({ field, fieldState }) => (
         <div className={className}>
-          {label && <Label className="mb-1.5 block">{t(label)}</Label>}
+          {label && (
+            <Label className={['mb-1.5 block', labelClassName].filter(Boolean).join(' ')}>{t(label)}</Label>
+          )}
           <Textarea
             {...field}
+            className={controlClassName}
             value={field.value ?? ''}
             readOnly={readOnly}
             placeholder={placeholder ? t(placeholder) : undefined}

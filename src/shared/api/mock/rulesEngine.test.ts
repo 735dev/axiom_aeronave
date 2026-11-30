@@ -157,6 +157,41 @@ describe('edición de reglas', () => {
     expect(parseRouteLimits(formatRouteLimits({ 'A-B': 10 }))).toEqual({ 'A-B': 10 });
   });
 
+  it('más de 19 pasajeros avisa que la operación sale de la RAV 135', () => {
+    const s = loginAs(USERS.superuser);
+    const over = s.post('/tickets/', {
+      type_code: 'operation',
+      title: 'Vuelo',
+      payload: { date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323', passengers: 20 },
+    });
+    expect(over.data.rule_hits.map((h: { rule_id: string }) => h.rule_id)).toContain('rav-seats');
+    const within = s.post('/tickets/', {
+      type_code: 'operation',
+      title: 'Vuelo',
+      payload: { date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323', passengers: 8 },
+    });
+    expect(within.data.rule_hits.map((h: { rule_id: string }) => h.rule_id)).not.toContain('rav-seats');
+    const part121 = s.post('/tickets/', {
+      type_code: 'operation',
+      title: 'Vuelo',
+      payload: {
+        date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323',
+        passengers: 20, governing_rav: 'rav_121',
+      },
+    });
+    expect(part121.data.rule_hits.map((h: { rule_id: string }) => h.rule_id)).not.toContain('rav-seats');
+  });
+
+  it('mercancías peligrosas exigen autorización', () => {
+    const s = loginAs(USERS.superuser);
+    const flagged = s.post('/tickets/', {
+      type_code: 'operation',
+      title: 'Vuelo',
+      payload: { date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323', dangerous_goods: true },
+    });
+    expect(flagged.data.rule_hits.map((h: { rule_id: string }) => h.rule_id)).toContain('rav-dg');
+  });
+
   it('se crea una regla por ruta con sus topes', () => {
     const s = loginAs(USERS.superuser);
     const r = s.post('/rules/', { name: 'x', type_code: 'expense', field: 'amount_vs_route', operator: 'gt', action: 'warn', message: 'm', route_limits: { 'CCS-PZO': 10 } });

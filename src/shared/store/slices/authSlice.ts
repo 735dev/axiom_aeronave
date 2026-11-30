@@ -9,6 +9,8 @@ export interface AuthUser {
   role_code: string;
   role_name: string;
   aircraft_id?: string;
+  /** Sede del catálogo (caracas, charallave, …). Vacío si no tiene. */
+  location?: string | null;
   /** El servidor nunca devuelve la imagen de la firma: solo si existe. */
   has_signature?: boolean;
   must_change_password?: boolean;

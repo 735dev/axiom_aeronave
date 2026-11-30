@@ -117,3 +117,44 @@ export function useCatalogOptions(catalog: CatalogKey | undefined) {
     [items, catalog],
   );
 }
+
+/** Igual que las opciones, pero informa cuándo la consulta ya terminó (aunque la lista esté vacía). */
+export function useCatalogLoad(catalog: CatalogKey | undefined) {
+  const [loaded, setLoaded] = useState(false);
+  const [items, setItems] = useState<CatalogItem[]>(() => (catalog ? readCachedItems(catalog) : []));
+
+  useEffect(() => {
+    if (!catalog) {
+      setItems([]);
+      setLoaded(false);
+      return;
+    }
+    let alive = true;
+    const cached = readCachedItems(catalog);
+    setItems(cached);
+    setLoaded(false);
+    void fetchCatalogOptions(catalog).then((data) => {
+      if (!alive) return;
+      if (data) {
+        setItems(data);
+        writeCachedItems(catalog, data);
+      }
+      setLoaded(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [catalog]);
+
+  const options = useMemo(
+    () =>
+      items.map((i) => ({
+        value: i.code,
+        label: catalog === 'aircrafts' ? `${i.code} · ${i.name}` : i.name,
+        extra: i.extra,
+      })),
+    [items, catalog],
+  );
+
+  return { loaded, options };
+}

@@ -18,7 +18,6 @@ import { useCan } from '@/shared/hooks/useCan';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
 import { useTypeAccess } from '@/shared/auth/typeAccess';
-import { cn } from '@/shared/utils/cn';
 
 type View = 'operations' | 'work' | 'mine';
 
@@ -86,20 +85,6 @@ export function TicketsPage({ initialView = 'work' }: Props) {
     { header: t('list.col.closed'), value: (x) => (x.closed_at ? formatDate(x.closed_at) : '') },
   ];
 
-  const tab = (value: View, label: string) => (
-    <button
-      key={value}
-      type="button"
-      onClick={() => setView(value)}
-      className={cn(
-        'flex-1 border-b-2 border-transparent px-3 pb-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground sm:flex-none sm:px-4',
-        view === value && 'border-primary text-primary',
-      )}
-    >
-      {label}
-    </button>
-  );
-
   return (
     <section className="space-y-5 p-4 md:p-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -115,13 +100,9 @@ export function TicketsPage({ initialView = 'work' }: Props) {
         )}
       </header>
 
-      <div className="flex gap-1 border-b border-border">
-        {tab('operations', t('tickets.viewOperations'))}
-        {tab('work', t('tickets.viewWork'))}
-        {tab('mine', t('tickets.viewMine'))}
-      </div>
-
       <TicketFilters
+        view={view}
+        onViewChange={setView}
         types={view === 'operations' ? types.filter((x) => x.is_root) : types.filter((x) => !x.is_root)}
         search={tickets.search}
         filters={tickets.filters}

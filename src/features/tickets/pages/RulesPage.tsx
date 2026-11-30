@@ -19,7 +19,7 @@ import { loadRows } from '@/shared/utils/fetchAllPages';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
 
-const FIELDS: RuleField[] = ['amount_base', 'concept', 'attachments', 'amount_vs_route'];
+const FIELDS: RuleField[] = ['amount_base', 'concept', 'attachments', 'amount_vs_route', 'passengers', 'checkbox'];
 
 /** `CCS-PZO=1200` por línea <-> mapa de topes por ruta. */
 export function parseRouteLimits(text: string): Record<string, number> | undefined {
@@ -287,7 +287,14 @@ export function RulesPage() {
                 <Label className="mb-1.5">{t('rules.field')}</Label>
                 <Select
                   value={draft.field}
-                  onChange={(e) => setDraft({ ...draft, field: e.target.value as RuleField })}
+                  onChange={(e) => {
+                    const field = e.target.value as RuleField;
+                    setDraft({
+                      ...draft,
+                      field,
+                      operator: field === 'checkbox' ? 'eq' : draft.operator,
+                    });
+                  }}
                 >
                   {FIELDS.map((f) => (
                     <option key={f} value={f}>
@@ -321,6 +328,12 @@ export function RulesPage() {
                 />
               </div>
             </div>
+            {draft.field === 'passengers' && (
+              <p className="text-xs text-muted-foreground">{t('rules.passengersHint')}</p>
+            )}
+            {draft.field === 'checkbox' && (
+              <p className="text-xs text-muted-foreground">{t('rules.checkboxHint')}</p>
+            )}
             {draft.field === 'amount_vs_route' && (
               <div>
                 <Label className="mb-1.5">{t('rules.limits')}</Label>

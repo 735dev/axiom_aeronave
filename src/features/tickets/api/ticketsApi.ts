@@ -9,6 +9,7 @@ import {
   BusinessRule,
   DecisionValue,
   ExpenseTotals,
+  TicketActivity,
   Extraction,
   Passenger,
   Relation,
@@ -203,6 +204,27 @@ export interface TotalsQuery {
  * Los totales los calcula el backend con el mismo criterio que la lista.
  * Sumar en el cliente daría un número distinto en cuanto haya paginación.
  */
+export type ActivityScope = 'operations' | 'work';
+
+export interface ActivityQuery {
+  scope: ActivityScope;
+  aircraft?: string;
+  from?: string;
+  to?: string;
+}
+
+/** Conteos del mismo universo que la lista. Operaciones o el trabajo asociado. */
+export async function getTicketActivity(params: ActivityQuery): Promise<ApiResult<TicketActivity>> {
+  try {
+    const res = await apiAxios.get({ url: `/tickets/activity/?${qs({ ...params })}` });
+    const body = res.data;
+    if (isSuccessfully(res.status, body, 'total')) return { ok: true, data: body };
+    return handleMessageAxios(body);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
 export async function getTicketTotals(params: TotalsQuery): Promise<ApiResult<ExpenseTotals>> {
   try {
     const res = await apiAxios.get({ url: `/tickets/totals/?${qs({ ...params })}` });
