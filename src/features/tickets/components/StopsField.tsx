@@ -11,8 +11,8 @@ import { useT } from '@/shared/hooks/useT';
 import { cn } from '@/shared/utils/cn';
 
 /**
- * Paradas de la operación: aeropuerto y hora estimada, una fila por escala.
- * El valor guardado sigue siendo texto, una parada por línea, para el alcance.
+ * Paradas de la operación: aeropuerto, y si hace falta la fecha y la hora.
+ * El valor guardado sigue siendo texto, una parada por línea.
  */
 export function StopsField({
   name,
@@ -62,7 +62,7 @@ export function StopsField({
         {rows.map((row, index) => {
           const known = airports.some((option) => option.value === row.airport);
           return (
-            <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+            <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10.5rem_9.5rem_auto]">
               <Select
                 aria-label={t('tickets.stops.airport')}
                 disabled={readOnly}
@@ -82,6 +82,17 @@ export function StopsField({
                   </option>
                 ))}
               </Select>
+              <DateTimeField
+                kind="date"
+                value={row.date}
+                disabled={readOnly}
+                className={controlClass}
+                onChange={(date) => {
+                  const next = rows.slice();
+                  next[index] = { ...row, date };
+                  commit(next);
+                }}
+              />
               <DateTimeField
                 kind="time"
                 value={row.time}
@@ -116,7 +127,7 @@ export function StopsField({
             size="sm"
             variant="outline"
             className={cn('w-fit', comfortable && 'h-11 text-base')}
-            onClick={() => commit([...rows, { airport: '', time: '' }])}
+            onClick={() => commit([...rows, { airport: '', date: '', time: '' }])}
           >
             <Plus className="h-4 w-4" />
             {t('tickets.stops.add')}

@@ -87,25 +87,167 @@ export function airportOptionLabel(name: string, extra: string | undefined): str
 
 export interface StopRow {
   airport: string;
+  date: string;
   time: string;
 }
 
-/** Cada línea guardada es «código OACI» y, si la hay, la hora estimada. */
+const STOP_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const STOP_TIME = /^\d{2}:\d{2}$/;
+
+/** Cada línea es «código OACI», y si están, la fecha (AAAA-MM-DD) y la hora. */
 export function parseStops(value: unknown): StopRow[] {
   if (typeof value !== 'string' || !value.trim()) return [];
   return value.split(/\r?\n/).flatMap((line) => {
     const trimmed = line.trim();
     if (!trimmed) return [];
     const [airport, ...rest] = trimmed.split(/\s+/);
-    return [{ airport: airport ?? '', time: rest.join(' ') }];
+    let date = '';
+    let time = '';
+    const extra: string[] = [];
+    for (const token of rest) {
+      if (!date && STOP_DATE.test(token)) date = token;
+      else if (!time && STOP_TIME.test(token)) time = token;
+      else extra.push(token);
+    }
+    if (!time && extra.length > 0) time = extra.join(' ');
+    return [{ airport: airport ?? '', date, time }];
   });
 }
 
 export function formatStops(rows: StopRow[]): string {
   return rows
     .filter((row) => row.airport.trim())
-    .map((row) => [row.airport.trim(), row.time.trim()].filter(Boolean).join(' '))
+    .map((row) => [row.airport.trim(), row.date.trim(), row.time.trim()].filter(Boolean).join(' '))
     .join('\n');
+}
+
+/** Any mix is allowed: round trip, drop-off, pick-up, stopover and overnight. */
+export function reconcileServiceCondition(selected: string[], value: string, on: boolean): string[] {
+  const rest = selected.filter((item) => item !== value);
+  return on ? [...rest, value] : rest;
+}
+
+export interface BoardingRow {
+  airport: string;
+  adults: string;
+  minors: string;
+  seniors: string;
+}
+
+export interface LegPeople {
+  adults: string;
+  minors: string;
+  seniors: string;
+}
+
+const EMPTY_PEOPLE: LegPeople = { adults: '', minors: '', seniors: '' };
+
+function peopleOf(row: BoardingRow | undefined): LegPeople {
+  if (!row) return { ...EMPTY_PEOPLE };
+  return { adults: row.adults, minors: row.minors, seniors: row.seniors };
+}
+
+/**
+ * Split boarding lines: the first line for the origin is the departure,
+ * and each stop takes the next line for its airport.
+ */
+export function takeBoarding(
+  origin: string,
+  stops: { airport: string }[],
+  boarding: unknown,
+): { originPeople: LegPeople; stopPeople: LegPeople[] } {
+  const lines = parseBoarding(boarding);
+  const used = new Set<number>();
+  const originCode = origin.trim();
+  const originIndex = originCode ? lines.findIndex((line) => line.airport === originCode) : -1;
+  if (originIndex >= 0) used.add(originIndex);
+  const stopPeople = stops.map((stop) => {
+    const code = stop.airport.trim();
+    if (!code) return { ...EMPTY_PEOPLE };
+    const index = lines.findIndex((line, item) => !used.has(item) && line.airport === code);
+    if (index < 0) return { ...EMPTY_PEOPLE };
+    used.add(index);
+    return peopleOf(lines[index]);
+  });
+  return {
+    originPeople: originIndex >= 0 ? peopleOf(lines[originIndex]) : { ...EMPTY_PEOPLE },
+    stopPeople,
+  };
+}
+
+function boardingLine(airport: string, people: LegPeople): BoardingRow | null {
+  const code = airport.trim();
+  if (!code) return null;
+  const written = [people.adults, people.minors, people.seniors].some((value) => value.trim() !== '');
+  if (!written) return null;
+  return { airport: code, adults: people.adults, minors: people.minors, seniors: people.seniors };
+}
+
+/** Boarding text: origin first, then each stop that has people. */
+export function buildBoarding(
+  origin: string,
+  originPeople: LegPeople,
+  stops: { airport: string; adults: string; minors: string; seniors: string }[],
+): string {
+  const rows: BoardingRow[] = [];
+  const originLine = boardingLine(origin, originPeople);
+  if (originLine) rows.push(originLine);
+  for (const stop of stops) {
+    const stopLine = boardingLine(stop.airport, stop);
+    if (stopLine) rows.push(stopLine);
+  }
+  return formatBoarding(rows);
+}
+
+function boardingCount(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '0';
+  return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : '0';
+}
+
+/** Cada línea es el aeropuerto y cuántos adultos, menores y de tercera edad se suben ahí. */
+export function parseBoarding(value: unknown): BoardingRow[] {
+  if (typeof value !== 'string' || !value.trim()) return [];
+  return value.split(/\r?\n/).flatMap((line) => {
+    const parts = line.trim().split(/\s+/);
+    const airport = parts[0] ?? '';
+    if (!airport) return [];
+    return [{
+      airport,
+      adults: parts[1] ?? '',
+      minors: parts[2] ?? '',
+      seniors: parts[3] ?? '',
+    }];
+  });
+}
+
+export function formatBoarding(rows: BoardingRow[]): string {
+  return rows
+    .filter((row) => row.airport.trim())
+    .map((row) =>
+      [row.airport.trim(), boardingCount(row.adults), boardingCount(row.minors), boardingCount(row.seniors)].join(' '),
+    )
+    .join('\n');
+}
+
+/** Suma de los grupos escritos. `null` si ninguno trae un número. */
+export function headcountTotal(...values: unknown[]): number | null {
+  let total = 0;
+  let seen = false;
+  for (const value of values) {
+    if (value === '' || value === null || value === undefined || typeof value === 'boolean') continue;
+    const number = typeof value === 'number' ? value : Number(String(value).trim());
+    if (!Number.isInteger(number) || number < 0) continue;
+    seen = true;
+    total += number;
+  }
+  return seen ? total : null;
+}
+
+export function boardingTotal(value: unknown): number | null {
+  const rows = parseBoarding(value);
+  if (rows.length === 0) return null;
+  return headcountTotal(...rows.flatMap((row) => [row.adults, row.minors, row.seniors]));
 }
 
 function codeAtLineStart(line: string, codes: string[]): string | null {

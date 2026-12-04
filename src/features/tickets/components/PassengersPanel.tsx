@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { IdCard, Plus, Trash2, UserRound } from 'lucide-react';
 import { getPassengers, savePassengers } from '../api/ticketsApi';
+import { getPersons } from '@/features/clients/api';
+import { Person } from '@/features/clients/types';
 import { Attachment, Passenger } from '../types/ticket.types';
 import { attachPassport, manifestFiles } from '../passengers/passport';
+import { Select } from '@/shared/components/ui/select';
 import { AttachmentRejected, toAttachmentInput } from '../utils/prepareFile';
 
 const PERSON_FLAGS = [
@@ -23,6 +26,8 @@ interface Props {
   passengers?: Passenger[];
   /** Soportes de la operación: de ahí salen el manifiesto firmado y los pasaportes. */
   files?: Attachment[];
+  clientId?: string;
+  international?: boolean;
   readOnly?: boolean;
   onSaved: () => void;
 }
@@ -38,11 +43,14 @@ export function PassengersPanel({
   ticketId,
   passengers = [],
   files = [],
+  clientId,
+  international,
   readOnly,
   onSaved,
 }: Props) {
   const t = useT();
   const [rows, setRows] = useState<Passenger[]>(passengers);
+  const [directory, setDirectory] = useState<Person[]>([]);
   const [isSaving, setSaving] = useState(false);
   const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
   const passportInput = useRef<HTMLInputElement>(null);
@@ -61,6 +69,16 @@ export function PassengersPanel({
       current = false;
     };
   }, [ticketId]);
+
+  useEffect(() => {
+    if (!clientId) {
+      setDirectory([]);
+      return;
+    }
+    void getPersons({ client_id: clientId, is_active: true, limit: 100 }).then((res) => {
+      if (res.ok) setDirectory(res.data.data);
+    });
+  }, [clientId]);
 
   const passportOf = (p: Passenger) => files.find((f) => f.id === p.passport_file_id);
 
@@ -119,6 +137,10 @@ export function PassengersPanel({
         full_name: '',
         document: '',
         nationality: '',
+        birth_date: '',
+        is_foreign: false,
+        passport_number: '',
+        passport_expires_on: '',
         is_minor: false,
         has_disability: false,
         needs_wheelchair: false,
@@ -128,7 +150,19 @@ export function PassengersPanel({
   };
 
   const save = async () => {
-    const limpio = rows.filter((r) => r.full_name.trim() && r.document.trim());
+    const limpio = rows.filter((r) => r.full_name.trim());
+    const incomplete = limpio.some(
+      (p) =>
+        !p.nationality?.trim() ||
+        !p.birth_date ||
+        (!p.is_foreign && !p.document.trim()) ||
+        (p.is_foreign && !p.passport_number?.trim()) ||
+        (international && (!p.passport_number?.trim() || !p.passport_expires_on)),
+    );
+    if (incomplete) {
+      notify.toast.warning(t('passengers.check'));
+      return;
+    }
     setSaving(true);
     const res = await savePassengers(ticketId, limpio);
     setSaving(false);
@@ -158,7 +192,10 @@ export function PassengersPanel({
             <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
               <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-sm">{p.full_name}</span>
-              <span className="data text-xs text-muted-foreground">{p.document}</span>
+              <span className="data text-xs text-muted-foreground">
+                {p.document || p.passport_number}
+                {p.birth_date ? ` · ${p.birth_date}` : ''}
+              </span>
               <span className="text-xs text-muted-foreground">
                 {PERSON_FLAGS.filter(([key]) => p[key]).map(([, label]) => t(label)).join(' · ')}
               </span>
@@ -192,6 +229,39 @@ export function PassengersPanel({
           e.target.value = '';
         }}
       />
+      {clientId && directory.length > 0 && (
+        <Select
+          aria-label={t('passengers.pickPerson')}
+          defaultValue=""
+          onChange={(e) => {
+            const found = directory.find((p) => p.id === e.target.value);
+            e.target.value = '';
+            if (!found) return;
+            edited.current = true;
+            setRows((prev) => [
+              ...prev,
+              {
+                id: `nuevo-${prev.length + 1}`,
+                person_id: found.id,
+                full_name: found.full_name,
+                document: found.document,
+                nationality: found.nationality,
+                birth_date: found.birth_date,
+                is_foreign: found.is_foreign,
+                passport_number: found.passport_number ?? '',
+                passport_expires_on: found.passport_expires_on ?? '',
+              },
+            ]);
+          }}
+        >
+          <option value="">{t('passengers.pickPerson')}</option>
+          {directory.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.full_name}
+            </option>
+          ))}
+        </Select>
+      )}
       {rows.map((row, index) => (
         <div key={row.id} className="space-y-2 rounded-md border border-border p-3">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
@@ -211,6 +281,24 @@ export function PassengersPanel({
                 placeholder={t('passengers.nationality')}
                 value={row.nationality ?? ''}
                 onChange={(e) => set(index, { nationality: e.target.value })}
+              />
+              <Input
+                type="date"
+                aria-label={t('passengers.birthDate')}
+                value={row.birth_date ?? ''}
+                onChange={(e) => set(index, { birth_date: e.target.value })}
+              />
+              <Input
+                className="data"
+                placeholder={t('passengers.passportNumber')}
+                value={row.passport_number ?? ''}
+                onChange={(e) => set(index, { passport_number: e.target.value })}
+              />
+              <Input
+                type="date"
+                aria-label={t('passengers.passportExpires')}
+                value={row.passport_expires_on ?? ''}
+                onChange={(e) => set(index, { passport_expires_on: e.target.value })}
               />
             </div>
             <div className="flex items-center gap-1">
@@ -248,6 +336,16 @@ export function PassengersPanel({
             </Button>
             </div>
           </div>
+          <label className="flex min-h-11 items-center gap-2 text-base">
+            <input
+              type="checkbox"
+              className="h-11 w-11 min-h-11 min-w-11 accent-[hsl(var(--primary))]"
+              checked={Boolean(row.is_foreign)}
+              onChange={(event) => set(index, { is_foreign: event.target.checked })}
+            />
+            {t('passengers.foreign')}
+            {international ? ` · ${t('passengers.passportExpires')}` : ''}
+          </label>
           <div className="grid gap-2 sm:grid-cols-2">
             {PERSON_FLAGS.map(([key, label]) => (
               <label key={key} className="flex min-h-11 items-center gap-2 text-base">

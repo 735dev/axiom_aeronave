@@ -266,6 +266,8 @@ export interface Ticket {
   due_at?: string;
   closed_at?: string;
   payload: Record<string, unknown>;
+  client_id?: string;
+  client_name?: string;
   /** Presente solo si el tipo tiene un campo con rol `amount`. */
   money?: TicketMoney;
   /** Solo en operaciones: los pasajeros del vuelo. */
@@ -334,6 +336,11 @@ export interface Passenger {
   full_name: string;
   document: string;
   nationality?: string;
+  birth_date?: string;
+  is_foreign?: boolean;
+  passport_number?: string;
+  passport_expires_on?: string;
+  person_id?: string;
   /** Id del soporte (imagen del pasaporte) entre los archivos de la operación. */
   passport_file_id?: string;
   is_minor?: boolean;

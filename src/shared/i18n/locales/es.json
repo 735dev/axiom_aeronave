@@ -186,7 +186,10 @@
     "review": "Validación",
     "reconciliation": "Conciliación",
     "rules": "Reglas",
-    "passengerSearch": "Pasajeros"
+    "passengerSearch": "Pasajeros",
+    "clients": "Clientes",
+    "persons": "Personas",
+    "calendar": "Calendario"
   },
   "notifications": {
     "kind": {
@@ -197,7 +200,8 @@
       "technical_report": "Reporte técnico cargado",
       "receipt_validation": "Comprobante por validar",
       "operation_closed": "Operación cerrada y firmada",
-      "aircraft_available": "Aeronave disponible"
+      "aircraft_available": "Aeronave disponible",
+      "calendar_reminder": "Recordatorio del calendario"
     },
     "title": "Avisos",
     "empty": "Sin avisos",
@@ -291,7 +295,11 @@
     "selectAll": "Marcar todo",
     "unselectAll": "Desmarcar todo",
     "noPermissions": "Selecciona al menos un permiso",
-    "systemLocked": "Este rol es del sistema: sus permisos no se pueden modificar.",
+    "systemLocked": "Este rol es del sistema: sus permisos no se pueden modificar. Sí puedes indicar si ve toda la operación.",
+    "seesAll": "Ve toda la información del ticket",
+    "seesAllHelp": "La ruta completa, el resto de la operación y el personal. Si se apaga, el rol solo ve su propio paso.",
+    "seesAllShort": "Ve todo",
+    "seesOwnShort": "Solo su paso",
     "fields": {
       "name": "Nombre del rol",
       "description": "Descripción"
@@ -307,6 +315,10 @@
     "deletedOk": "Registro eliminado",
     "condition": "Condición",
     "reach": "Alcance",
+    "control": "Torre",
+    "controlled": "Controlado",
+    "uncontrolled": "No controlado",
+    "controlUnknown": "Sin dato",
     "domestic": "Nacional",
     "international": "Internacional",
     "modelCode": "Modelo (código)",
@@ -321,6 +333,7 @@
     "enable": "Activar",
     "disable": "Desactivar",
     "codeHint": "Si lo dejas vacío se genera a partir del nombre.",
+    "codeEditHint": "Puedes corregir el código. Los vuelos que ya lo usan quedan con el código nuevo.",
     "notInList": "No está en la lista",
     "pickFromList": "Elegir de la lista",
     "brandFirst": "Primero elige la marca.",
@@ -333,6 +346,11 @@
     "modelRequired": "Elige el modelo o escribe el que falta.",
     "reachRequired": "Elige si el aeropuerto es nacional o internacional.",
     "newRate": "Nueva tasa",
+    "fetchRates": "Buscar monedas del día",
+    "updateRates": "Actualizar",
+    "rateFetching": "Buscando…",
+    "rateFetched": "Tasa del día guardada",
+    "rateUpdated": "Tasa del día actualizada",
     "rateDate": "Fecha",
     "rateUsd": "Bolívares por dólar",
     "rateEur": "Bolívares por euro",
@@ -384,11 +402,35 @@
   "tickets": {
     "savedValueSuffix": "(valor anterior)",
     "stops": {
-      "add": "Añadir más",
+      "add": "Añadir parada",
       "airport": "Aeropuerto de la parada",
       "remove": "Quitar parada",
       "empty": "Sin paradas",
-      "help": "Cada parada lleva aeropuerto y hora estimada. Origen y destino siguen arriba."
+      "help": "La fecha y la hora son opcionales. La escala puede ser otro día."
+    },
+    "boarding": {
+      "add": "Añadir grupo",
+      "airport": "Aeropuerto donde se suben",
+      "adults": "Adultos",
+      "minors": "Menores",
+      "seniors": "Tercera edad",
+      "remove": "Quitar grupo",
+      "empty": "Sin grupos",
+      "help": "Si hay escala, indica en qué aeropuerto se sube cada grupo.",
+      "total": "Total a bordo: {count}, sin la tripulación.",
+      "mismatch": "Por aeropuerto suman {count} y el total de arriba es {total}."
+    },
+    "route": {
+      "origin": "Origen",
+      "destination": "Destino",
+      "airport": "Aeropuerto",
+      "date": "Fecha",
+      "time": "Hora",
+      "return": "Hora de retorno",
+      "returnDate": "Fecha de retorno",
+      "returnHint": "Puede ser otro día. Si el retorno va en otro ticket, ambos se agrupan en la factura.",
+      "stops": "Paradas",
+      "help": "Primero quién viaja, después de dónde sale y a dónde llega. La fecha y la hora de una parada pueden ser otro día."
     },
     "rate": {
       "loading": "Consultando la tasa oficial…",
@@ -416,6 +458,16 @@
     "overdue": "Vencido",
     "state": "Estado",
     "data": "Datos",
+    "routeTitle": "Ruta",
+    "routeOrigin": "Origen",
+    "routeStop": "Escala",
+    "routeDestination": "Destino",
+    "routeDeparture": "Salida estimada",
+    "routeReturn": "Retorno estimado",
+    "people": "Personal",
+    "operationInfo": "Información de la operación",
+    "seeMore": "Ver más",
+    "seeLess": "Ver menos",
     "steps": "Pasos y decisiones",
     "children": "Trabajo asociado",
     "childrenShort": "asociados",
@@ -889,7 +941,53 @@
     "passport": "Pasaporte",
     "passportSaved": "Pasaporte cargado y enlazado",
     "manifestSigned": "Manifiesto firmado en el aeropuerto",
-    "manifestMissing": "Aún no se cargó el manifiesto firmado"
+    "manifestMissing": "Aún no se cargó el manifiesto firmado",
+    "birthDate": "Fecha de nacimiento",
+    "foreign": "Extranjero",
+    "passportNumber": "Número de pasaporte",
+    "passportExpires": "Vencimiento del pasaporte",
+    "pickPerson": "Elegir una persona del cliente",
+    "client": "Cliente",
+    "noClient": "Sin cliente",
+    "check": "Revisa nombre, nacionalidad, fecha de nacimiento y el documento. Si es extranjero o el vuelo es internacional, falta el pasaporte o su vencimiento."
+  },
+  "clients": {
+    "title": "Clientes",
+    "lead": "Los crea Gerencia General o Administración. Una operación puede llevar cliente o no.",
+    "new": "Nuevo cliente",
+    "edit": "Editar cliente",
+    "search": "Nombre, documento o código",
+    "code": "Código",
+    "empty": "Sin clientes",
+    "name": "Nombre y apellido",
+    "kind": "Tipo",
+    "natural": "Natural",
+    "legal": "Jurídico",
+    "document": "Documento",
+    "documentNumber": "Número de documento",
+    "passport": "Pasaporte",
+    "doc": {
+      "cedula": "Cédula",
+      "rif": "RIF",
+      "passport": "Pasaporte"
+    }
+  },
+  "persons": {
+    "title": "Personas",
+    "lead": "Personas de cada cliente. En un vuelo internacional el pasaporte y su vencimiento son obligatorios.",
+    "new": "Nueva persona",
+    "edit": "Editar persona",
+    "search": "Nombre, cédula o pasaporte",
+    "empty": "Sin personas",
+    "name": "Nombre y apellido",
+    "client": "Cliente",
+    "pickClient": "Cliente",
+    "document": "Cédula",
+    "nationality": "Nacionalidad",
+    "birthDate": "Fecha de nacimiento",
+    "foreign": "Extranjero",
+    "passport": "Número de pasaporte",
+    "passportExpires": "Vencimiento del pasaporte"
   },
   "closing": {
     "title": "Cierre firmado",
@@ -1052,5 +1150,43 @@
       "run": "Importar",
       "done": "Importación lista: {created} creado(s), {updated} actualizado(s)."
     }
+  },
+  "invoices": {
+    "title": "Factura",
+    "needClient": "Asigna el cliente antes de agrupar la factura.",
+    "empty": "Esta operación todavía no está en una factura.",
+    "number": "Número",
+    "note": "Nota",
+    "notePlaceholder": "Opcional",
+    "others": "Otras operaciones del mismo cliente",
+    "none": "No hay otras operaciones de este cliente sin factura.",
+    "create": "Crear factura",
+    "add": "Agregar",
+    "remove": "Quitar",
+    "created": "Factura {number} creada.",
+    "hint": "Cada tramo sigue siendo su ticket. Varios tickets del mismo cliente comparten este número."
+  },
+  "calendar": {
+    "title": "Calendario",
+    "subtitle": "Fechas de la operación y sus recordatorios.",
+    "new": "Nuevo evento",
+    "empty": "No hay eventos en estas fechas.",
+    "eventTitle": "Título",
+    "date": "Fecha",
+    "time": "Hora",
+    "reminder": "Recordatorio",
+    "none": "Sin recordatorio",
+    "atStart": "En el momento",
+    "hour": "1 hora antes",
+    "day": "24 horas antes",
+    "twoDays": "48 horas antes",
+    "notes": "Nota",
+    "save": "Guardar",
+    "saved": "Evento guardado.",
+    "deleted": "Evento eliminado.",
+    "delete": "Eliminar",
+    "fromTicket": "Poner en el calendario",
+    "ticketHint": "El permiso del INAC y cualquier otra fecha se anotan aquí, con su recordatorio.",
+    "open": "Ver operación"
   }
 }

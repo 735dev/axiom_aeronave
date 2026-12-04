@@ -140,6 +140,7 @@ function createRole(body: Record<string, unknown>): MockResponse {
     description: body.description ? String(body.description) : undefined,
     is_system: false,
     is_active: true,
+    sees_full_ticket: body.sees_full_ticket !== false,
     permissions: Array.isArray(body.permissions) ? (body.permissions as string[]) : [],
     users_count: 0,
   };
@@ -156,6 +157,7 @@ function updateRole(id: string, body: Record<string, unknown>): MockResponse {
   if (body.description !== undefined) role.description = String(body.description);
   if (Array.isArray(body.permissions)) role.permissions = body.permissions as string[];
   if (body.is_active !== undefined) role.is_active = body.is_active === true || body.is_active === 'true';
+  if (body.sees_full_ticket !== undefined) role.sees_full_ticket = body.sees_full_ticket !== false;
 
   const granted = role.permissions.filter((c) => !beforePermissions.includes(c));
   const removed = beforePermissions.filter((c) => !role.permissions.includes(c));

@@ -23,6 +23,7 @@ export function RoleForm({ role, onSuccess, onClose }: Props) {
   const t = useT();
   const { byModule, modules } = usePermissionCatalog();
   const [selected, setSelected] = useState<string[]>(role?.permissions ?? []);
+  const [seesAll, setSeesAll] = useState(role?.sees_full_ticket !== false);
 
   const methods = useForm<RoleInput>({
     resolver: zodResolver(roleSchema),
@@ -44,8 +45,12 @@ export function RoleForm({ role, onSuccess, onClose }: Props) {
       notify.toast.error(t('roles.noPermissions'));
       return;
     }
-    const payload = { ...input, permissions: selected };
-    const res = role ? await updateRole(role.id, payload) : await createRole(payload);
+    const payload = role?.is_system
+      ? { sees_full_ticket: seesAll }
+      : { ...input, permissions: selected, sees_full_ticket: seesAll };
+    const res = role
+      ? await updateRole(role.id, payload)
+      : await createRole({ ...input, permissions: selected, sees_full_ticket: seesAll });
     if (res.ok) {
       notify.success(role ? 'roles.updatedOk' : 'roles.createdOk', role ? 200 : 201);
       onSuccess();
@@ -59,8 +64,21 @@ export function RoleForm({ role, onSuccess, onClose }: Props) {
   return (
     <FormProvider {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-4">
-        <FormInput<RoleInput> name="name" label="roles.fields.name" />
-        <FormTextarea<RoleInput> name="description" label="roles.fields.description" />
+        <FormInput<RoleInput> name="name" label="roles.fields.name" readOnly={role?.is_system} />
+        <FormTextarea<RoleInput> name="description" label="roles.fields.description" readOnly={role?.is_system} />
+
+        <label className="flex cursor-pointer items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+            checked={seesAll}
+            onChange={(event) => setSeesAll(event.target.checked)}
+          />
+          <span>
+            <span className="font-medium">{t('roles.seesAll')}</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">{t('roles.seesAllHelp')}</span>
+          </span>
+        </label>
 
         <div>
           <p className="mb-2 text-sm font-medium">
@@ -92,7 +110,7 @@ export function RoleForm({ role, onSuccess, onClose }: Props) {
           <Button
             type="submit"
             className="flex-1"
-            disabled={methods.formState.isSubmitting || role?.is_system}
+            disabled={methods.formState.isSubmitting}
           >
             {t('common.save')}
           </Button>

@@ -214,25 +214,20 @@ export function StepsTimeline({
                 </Button>
               )}
               </div>
-              {stepFields.length > 0 &&
-                (showingForm ? (
-                  <div className="pl-10">
-                    <StepFields
-                      fields={stepFields}
-                      payload={payload}
-                      readOnly={false}
-                      showPhotoHint={stepFields.some((field) => field.type === 'file')}
-                      isSubmitting={isSubmitting}
-                      serverErrors={serverErrors}
-                      comfortable={comfortable}
-                      onSubmit={(values) => void submitFields(step, values)}
-                    />
-                  </div>
-                ) : (
-                  <div className="pl-10">
-                    <StepFields fields={stepFields} payload={payload} readOnly onSubmit={() => undefined} />
-                  </div>
-                ))}
+              {showingForm && (
+                <div className="pl-10">
+                  <StepFields
+                    fields={stepFields}
+                    payload={payload}
+                    readOnly={false}
+                    showPhotoHint={stepFields.some((field) => field.type === 'file')}
+                    isSubmitting={isSubmitting}
+                    serverErrors={serverErrors}
+                    comfortable={comfortable}
+                    onSubmit={(values) => void submitFields(step, values)}
+                  />
+                </div>
+              )}
             </li>
           );
         })}

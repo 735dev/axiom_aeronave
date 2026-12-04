@@ -34,6 +34,8 @@ interface Props {
   type?: TicketType;
   /** El usuario puede editar este tipo y el expediente sigue abierto. */
   canEdit: boolean;
+  /** Administración sella el cierre de una operación. Otros tipos raíz siguen con `canEdit`. */
+  canSeal?: boolean;
   /** Se llama tras firmar un paso o cerrar, para que la página recargue el ticket. */
   onChanged: () => void;
 }
@@ -44,7 +46,7 @@ interface Props {
  * responsable y, una vez cerrada, deja el sello. Todo lo calcula el servidor;
  * acá solo se muestra y se disparan las firmas y el cierre.
  */
-export function ClosingPanel({ ticket, type, canEdit, onChanged }: Props) {
+export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged }: Props) {
   const t = useT();
   const [summary, setSummary] = useState<ClosingSummary | null>(null);
   const [signingStep, setSigningStep] = useState<string | null>(null);
@@ -95,7 +97,8 @@ export function ClosingPanel({ ticket, type, canEdit, onChanged }: Props) {
 
   const finalStatus = type?.statuses.find((s) => s.is_final && s.counts_as_committed);
   const open = !ticket.status_is_final;
-  const showClose = canEdit && open && Boolean(finalStatus);
+  const showClose =
+    open && Boolean(finalStatus) && (ticket.type_code === 'operation' ? canSeal : canEdit);
 
   const signStep = async (stepCode: string) => {
     setSigningStep(stepCode);

@@ -32,6 +32,8 @@ export interface Role {
   description?: string;
   is_system: boolean;
   is_active: boolean;
+  /** Ausente en datos viejos: el rol sigue viendo toda la operación. */
+  sees_full_ticket?: boolean;
   permissions: string[];
   users_count: number;
 }

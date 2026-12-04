@@ -44,6 +44,7 @@ export interface CreateTicketPayload {
   due_at?: string;
   relations?: Relation[];
   payload: Record<string, unknown>;
+  client_id?: string | null;
 }
 
 export interface UpdateTicketPayload {
@@ -51,6 +52,7 @@ export interface UpdateTicketPayload {
   payload?: Record<string, unknown>;
   assigned_role_id?: string;
   comment?: string;
+  client_id?: string | null;
 }
 
 export interface DecisionPayload {
@@ -407,7 +409,16 @@ export async function savePassengers(
           full_name: p.full_name,
           document: p.document,
           nationality: p.nationality || undefined,
+          birth_date: p.birth_date || undefined,
+          is_foreign: Boolean(p.is_foreign),
+          passport_number: p.passport_number || undefined,
+          passport_expires_on: p.passport_expires_on || undefined,
+          person_id: p.person_id || undefined,
           passport_file_id: p.passport_file_id || undefined,
+          is_minor: Boolean(p.is_minor),
+          has_disability: Boolean(p.has_disability),
+          needs_wheelchair: Boolean(p.needs_wheelchair),
+          has_minor_permit: Boolean(p.has_minor_permit),
         })),
       } as never,
     });

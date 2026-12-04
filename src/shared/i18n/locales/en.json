@@ -186,7 +186,10 @@
     "review": "Validation",
     "reconciliation": "Reconciliation",
     "rules": "Rules",
-    "passengerSearch": "Passengers"
+    "passengerSearch": "Passengers",
+    "clients": "Clients",
+    "persons": "People",
+    "calendar": "Calendar"
   },
   "notifications": {
     "kind": {
@@ -197,7 +200,8 @@
       "technical_report": "Technical report loaded",
       "receipt_validation": "Receipt awaiting validation",
       "operation_closed": "Operation closed and signed",
-      "aircraft_available": "Aircraft available"
+      "aircraft_available": "Aircraft available",
+      "calendar_reminder": "Calendar reminder"
     },
     "title": "Alerts",
     "empty": "No alerts",
@@ -291,7 +295,11 @@
     "selectAll": "Select all",
     "unselectAll": "Unselect all",
     "noPermissions": "Select at least one permission",
-    "systemLocked": "This is a system role: its permissions cannot be changed.",
+    "systemLocked": "This is a system role: its permissions cannot be changed. You can still say whether it sees the whole operation.",
+    "seesAll": "Sees the whole ticket",
+    "seesAllHelp": "The full route, the rest of the operation, and the people. When off, the role only sees its own step.",
+    "seesAllShort": "Sees all",
+    "seesOwnShort": "Own step only",
     "fields": {
       "name": "Role name",
       "description": "Description"
@@ -307,6 +315,10 @@
     "deletedOk": "Entry deleted",
     "condition": "Condition",
     "reach": "Scope",
+    "control": "Tower",
+    "controlled": "Controlled",
+    "uncontrolled": "Uncontrolled",
+    "controlUnknown": "Not set",
     "domestic": "Domestic",
     "international": "International",
     "modelCode": "Model (code)",
@@ -321,6 +333,7 @@
     "enable": "Enable",
     "disable": "Disable",
     "codeHint": "Leave empty to generate it from the name.",
+    "codeEditHint": "You can correct the code. Flights that already use it keep the new code.",
     "notInList": "It is not in the list",
     "pickFromList": "Choose from the list",
     "brandFirst": "Choose the brand first.",
@@ -333,6 +346,11 @@
     "modelRequired": "Choose the model, or type the one that is missing.",
     "reachRequired": "Choose whether the airport is domestic or international.",
     "newRate": "New rate",
+    "fetchRates": "Look up today's rates",
+    "updateRates": "Update",
+    "rateFetching": "Looking up…",
+    "rateFetched": "Today's rate saved",
+    "rateUpdated": "Today's rate updated",
     "rateDate": "Date",
     "rateUsd": "Bolivars per dollar",
     "rateEur": "Bolivars per euro",
@@ -384,11 +402,35 @@
   "tickets": {
     "savedValueSuffix": "(previous value)",
     "stops": {
-      "add": "Add another",
+      "add": "Add stop",
       "airport": "Stop airport",
       "remove": "Remove stop",
       "empty": "No stops",
-      "help": "Each stop has an airport and an estimated time. Origin and destination stay above."
+      "help": "Date and time are optional. A stop can be on another day."
+    },
+    "boarding": {
+      "add": "Add group",
+      "airport": "Airport where they board",
+      "adults": "Adults",
+      "minors": "Minors",
+      "seniors": "Seniors",
+      "remove": "Remove group",
+      "empty": "No groups",
+      "help": "On a stop, say which airport each group boards at.",
+      "total": "On board: {count}, crew not included.",
+      "mismatch": "The airports add up to {count} and the total above is {total}."
+    },
+    "route": {
+      "origin": "Origin",
+      "destination": "Destination",
+      "airport": "Airport",
+      "date": "Date",
+      "time": "Time",
+      "return": "Return time",
+      "returnDate": "Return date",
+      "returnHint": "It can be another day. A return on its own ticket is grouped on the invoice.",
+      "stops": "Stops",
+      "help": "Who is flying comes first, then where they leave and where they arrive. A stop can be on another day."
     },
     "rate": {
       "loading": "Fetching the official rate…",
@@ -416,6 +458,16 @@
     "overdue": "Overdue",
     "state": "Status",
     "data": "Data",
+    "routeTitle": "Route",
+    "routeOrigin": "Origin",
+    "routeStop": "Stop",
+    "routeDestination": "Destination",
+    "routeDeparture": "Estimated departure",
+    "routeReturn": "Estimated return",
+    "people": "People",
+    "operationInfo": "Operation information",
+    "seeMore": "See more",
+    "seeLess": "See less",
     "steps": "Steps and decisions",
     "children": "Related work",
     "childrenShort": "related",
@@ -889,7 +941,53 @@
     "passport": "Passport",
     "passportSaved": "Passport uploaded and linked",
     "manifestSigned": "Manifest signed at the airport",
-    "manifestMissing": "The signed manifest has not been uploaded yet"
+    "manifestMissing": "The signed manifest has not been uploaded yet",
+    "birthDate": "Date of birth",
+    "foreign": "Foreign",
+    "passportNumber": "Passport number",
+    "passportExpires": "Passport expiry",
+    "pickPerson": "Choose a person of this client",
+    "client": "Client",
+    "noClient": "No client",
+    "check": "Check name, nationality, date of birth and the document. A foreign person, or an international flight, also needs the passport and its expiry."
+  },
+  "clients": {
+    "title": "Clients",
+    "lead": "Created by General Management or Administration. An operation may have a client or not.",
+    "new": "New client",
+    "edit": "Edit client",
+    "search": "Name, document or code",
+    "code": "Code",
+    "empty": "No clients",
+    "name": "Full name",
+    "kind": "Type",
+    "natural": "Individual",
+    "legal": "Company",
+    "document": "Document",
+    "documentNumber": "Document number",
+    "passport": "Passport",
+    "doc": {
+      "cedula": "ID card",
+      "rif": "Tax ID",
+      "passport": "Passport"
+    }
+  },
+  "persons": {
+    "title": "People",
+    "lead": "People of each client. An international flight requires the passport number and its expiry.",
+    "new": "New person",
+    "edit": "Edit person",
+    "search": "Name, ID or passport",
+    "empty": "No people",
+    "name": "Full name",
+    "client": "Client",
+    "pickClient": "Client",
+    "document": "ID card",
+    "nationality": "Nationality",
+    "birthDate": "Date of birth",
+    "foreign": "Foreign",
+    "passport": "Passport number",
+    "passportExpires": "Passport expiry"
   },
   "closing": {
     "title": "Signed closing",
@@ -1052,5 +1150,43 @@
       "run": "Import",
       "done": "Import complete: {created} created, {updated} updated."
     }
+  },
+  "invoices": {
+    "title": "Invoice",
+    "needClient": "Assign the client before grouping an invoice.",
+    "empty": "This operation is not on an invoice yet.",
+    "number": "Number",
+    "note": "Note",
+    "notePlaceholder": "Optional",
+    "others": "Other operations of the same client",
+    "none": "This client has no other operations waiting for an invoice.",
+    "create": "Create invoice",
+    "add": "Add",
+    "remove": "Remove",
+    "created": "Invoice {number} created.",
+    "hint": "Each leg stays its own ticket. Several tickets of the same client share this number."
+  },
+  "calendar": {
+    "title": "Calendar",
+    "subtitle": "Operation dates and their reminders.",
+    "new": "New event",
+    "empty": "No events in this range.",
+    "eventTitle": "Title",
+    "date": "Date",
+    "time": "Time",
+    "reminder": "Reminder",
+    "none": "No reminder",
+    "atStart": "At the time",
+    "hour": "1 hour before",
+    "day": "24 hours before",
+    "twoDays": "48 hours before",
+    "notes": "Note",
+    "save": "Save",
+    "saved": "Event saved.",
+    "deleted": "Event removed.",
+    "delete": "Delete",
+    "fromTicket": "Add to the calendar",
+    "ticketHint": "The INAC permit and any other date go here, with a reminder.",
+    "open": "Open operation"
   }
 }

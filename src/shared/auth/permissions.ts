@@ -5,6 +5,10 @@ export const PERMISSIONS = {
   ticketsEdit: 'tickets.edit',
   ticketsDecideAny: 'tickets.decide_any',
   passengersView: 'passengers.view',
+  clientsView: 'clients.view',
+  clientsManage: 'clients.manage',
+  personsView: 'persons.view',
+  personsManage: 'persons.manage',
   ticketTypesManage: 'ticket_types.manage',
   usersView: 'users.view',
   usersManage: 'users.manage',
@@ -20,6 +24,12 @@ export const PERMISSIONS = {
   reviewValidate: 'tickets.edit',
   rulesManage: 'ticket_types.manage',
   reconciliationClose: 'reconciliation.close',
+  operationsRequest: 'operations.request',
+  operationsSeal: 'operations.seal',
+  invoicesView: 'invoices.view',
+  invoicesManage: 'invoices.manage',
+  calendarView: 'calendar.view',
+  calendarManage: 'calendar.manage',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

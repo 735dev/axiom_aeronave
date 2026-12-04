@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Database, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Database, Lock, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useCatalogDefinitions, useCatalogItems } from '../hooks/useCatalog';
 import { CatalogItemForm } from '../components/CatalogItemForm';
 import { DailyRateForm } from '../components/DailyRateForm';
 import { formatQuote, parseDailyRate } from '../utils/dailyRate';
-import { deleteCatalogItem, getCatalogItems, importCatalogItems, updateCatalogItem } from '../api/catalogsApi';
+import { deleteCatalogItem, getCatalogItems, importCatalogItems, syncDailyRate, updateCatalogItem } from '../api/catalogsApi';
 import { CatalogItem, CatalogKey } from '../types/catalog.types';
 import { Badge } from '@/shared/components/ui/badge';
 import { Card } from '@/shared/components/ui/card';
@@ -24,6 +24,13 @@ import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
 import { cn } from '@/shared/utils/cn';
+
+function todayCode(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
 
 const IMPORT_COLUMNS = ['code', 'name', 'extra'];
 const IMPORT_REQUIRED = ['code', 'name'];
@@ -68,6 +75,7 @@ export function CatalogListPanel() {
   const items = useCatalogItems(active);
   const { can } = useCan();
   const [form, setForm] = useState<{ item: CatalogItem | null } | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const isDailyRate = active === 'daily_rates';
   useEffect(() => {
     if (isDailyRate && !can(PERMISSIONS.catalogsManage)) {
@@ -78,6 +86,18 @@ export function CatalogListPanel() {
   const refresh = () => {
     void items.reload();
     void reloadDefinitions();
+  };
+
+  const onSyncRates = async () => {
+    setSyncing(true);
+    const res = await syncDailyRate();
+    setSyncing(false);
+    if (!res.ok) {
+      notify.fromApiError(res);
+      return;
+    }
+    notify.toast.success(t(res.data.created ? 'catalogs.rateFetched' : 'catalogs.rateUpdated'));
+    refresh();
   };
 
   const onToggle = async (item: CatalogItem) => {
@@ -233,10 +253,24 @@ export function CatalogListPanel() {
           <p className="mt-0.5 text-sm text-muted-foreground">{current?.description}</p>
         </div>
         <Can permission={PERMISSIONS.catalogsManage}>
-          <Button size="sm" onClick={() => setForm({ item: null })}>
-            <Plus className="h-4 w-4" />
-            {t(isDailyRate ? 'catalogs.newRate' : 'catalogs.new')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {isDailyRate && (
+              <Button size="sm" variant="outline" onClick={() => void onSyncRates()} disabled={syncing}>
+                <RefreshCw className={cn('h-4 w-4', syncing && 'animate-spin')} />
+                {t(
+                  syncing
+                    ? 'catalogs.rateFetching'
+                    : items.items.some((row) => row.code === todayCode())
+                      ? 'catalogs.updateRates'
+                      : 'catalogs.fetchRates',
+                )}
+              </Button>
+            )}
+            <Button size="sm" onClick={() => setForm({ item: null })}>
+              <Plus className="h-4 w-4" />
+              {t(isDailyRate ? 'catalogs.newRate' : 'catalogs.new')}
+            </Button>
+          </div>
         </Can>
       </div>
 

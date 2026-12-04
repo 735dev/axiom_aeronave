@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Lock, Plane, Plus, Send, TriangleAlert } from 'lucide-react';
 import { useTicketDetail, useTicketTotals, useTicketTypes } from '../hooks/useTickets';
@@ -11,6 +11,11 @@ import { TotalsPanel } from '../components/TotalsPanel';
 import { AttachmentsPanel } from '../components/AttachmentsPanel';
 import { scansReceipts } from '../utils/prepareFile';
 import { PassengersPanel } from '../components/PassengersPanel';
+import { ClientSelect } from '../components/ClientSelect';
+import { InvoicePanel } from '@/features/invoices/components/InvoicePanel';
+import { ReminderButton } from '@/features/calendar/components/ReminderButton';
+import { RouteSummary } from '../components/RouteSummary';
+import { OperationGlance } from '../components/OperationGlance';
 import { ClosingPanel } from '../components/ClosingPanel';
 import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
@@ -24,6 +29,7 @@ import { Textarea } from '@/shared/components/ui/textarea';
 import { BackLink } from '@/shared/components/navigation/BackLink';
 import { Can } from '@/shared/components/auth/Can';
 import { useCan } from '@/shared/hooks/useCan';
+import { useAuth } from '@/shared/hooks/useAuth';
 import { useTypeAccess } from '@/shared/auth/typeAccess';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
@@ -34,11 +40,16 @@ import { cn } from '@/shared/utils/cn';
 export function TicketDetailPage() {
   const t = useT();
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+  const { can } = useCan();
+  const seesAll = user?.sees_full_ticket !== false;
   const { ticket, children, isLoading, reload: reloadTicket } = useTicketDetail(id);
+  const { ticket: parentOperation } = useTicketDetail(
+    seesAll && ticket?.parent_id ? ticket.parent_id : undefined,
+  );
   const [revision, setRevision] = useState(0);
   const totalsQuery = useMemo<TotalsQuery>(() => ({ parent_id: id }), [id]);
   const { totals } = useTicketTotals(totalsQuery, Boolean(id), revision);
-  const { can } = useCan();
   const canAudit = can(PERMISSIONS.auditView);
   const { events: auditEvents, reload: reloadAudit } = useEntityAudit(
     'ticket',
@@ -57,6 +68,11 @@ export function TicketDetailPage() {
   const [isSubmitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | undefined>();
   const [creatingChild, setCreatingChild] = useState(false);
+  const [operationOpen, setOperationOpen] = useState(false);
+
+  useEffect(() => {
+    setOperationOpen(false);
+  }, [id]);
 
   if (isLoading || !ticket) {
     return <p className="p-6 text-center text-sm text-muted-foreground">{t('common.loading')}</p>;
@@ -67,7 +83,16 @@ export function TicketDetailPage() {
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
   const statusFollowsSteps = Boolean(type?.statuses.some((status) => status.advance_rules?.length));
   const looseFields = type ? type.fields.filter((field) => !owned.has(field.key)) : [];
+  const canInstruct = can('operations.instruction');
+  const canRequest = can(PERMISSIONS.operationsRequest);
+  const seesPeople = can(PERMISSIONS.passengersView);
+  const shownLoose = looseFields.filter(
+    (field) => seesAll || canInstruct || !field.edit_permission || can(field.edit_permission),
+  );
   const childTypes = types.filter((x) => type?.child_type_codes.includes(x.code));
+  const parentType = parentOperation
+    ? types.find((item) => item.code === parentOperation.type_code)
+    : undefined;
   // Un expediente en estado final es inmutable: el servidor responde 409 a
   // cualquier cambio, así que la pantalla deja de ofrecerlo.
   const isLocked = ticket.status_is_final;
@@ -79,13 +104,24 @@ export function TicketDetailPage() {
       (!field.edit_permission || can(field.edit_permission)),
   );
   // La instrucción, los comprobantes y los pasajeros son de quien arma la operación.
-  // Quien solo registra su paso los ve, sin Guardar ni adjuntar.
-  const canEditShared = canEdit && (can('operations.instruction') || looseEditable);
+  // Gerencia General corrige el requerimiento (ruta, personas, catering) sin eso.
+  const canEditShared = canEdit && (canInstruct || looseEditable);
+  const canReviseRequest = !isLocked && ticket.type_code === 'operation' && (canEdit || canRequest);
+  const canEditRequestForm = canEditShared || canReviseRequest;
 
   const persist = async (values: DynamicValues): Promise<boolean> => {
     setSubmitting(true);
+    const fields = type?.fields ?? [];
     const res = await updateTicket(ticket.id, {
-      payload: omitSystemFields(type?.fields ?? [], values),
+      payload: omitSystemFields(
+        fields,
+        Object.fromEntries(
+          Object.entries(values).filter(([key]) => {
+            const field = fields.find((item) => item.key === key);
+            return !field?.edit_permission || can(field.edit_permission);
+          }),
+        ),
+      ),
     });
     setSubmitting(false);
     if (res.ok) {
@@ -165,6 +201,36 @@ export function TicketDetailPage() {
         </CardHeader>
       </Card>
 
+      {seesAll && parentOperation?.type_is_root && (
+        <OperationGlance
+          code={parentOperation.code}
+          href={`/tickets/${parentOperation.id}`}
+          payload={parentOperation.payload}
+          fields={parentType?.fields ?? []}
+          steps={parentType?.steps}
+          ticketId={parentOperation.id}
+          showPeople={seesPeople}
+          open={operationOpen}
+          onOpenChange={setOperationOpen}
+        />
+      )}
+
+      {seesAll && ticket.type_code === 'operation' && canEditRequestForm && (
+        <RouteSummary payload={ticket.payload} />
+      )}
+      {seesAll && ticket.type_code === 'operation' && !canEditRequestForm && (
+        <OperationGlance
+          code={ticket.code}
+          payload={ticket.payload}
+          fields={type?.fields ?? []}
+          steps={type?.steps}
+          ticketId={ticket.id}
+          showPeople={seesPeople}
+          open={operationOpen}
+          onOpenChange={setOperationOpen}
+        />
+      )}
+
       {isLocked && (
         <p className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
           <Lock className="h-4 w-4 shrink-0" />
@@ -233,7 +299,13 @@ export function TicketDetailPage() {
       )}
 
       {ticket.type_is_root && (
-        <ClosingPanel ticket={ticket} type={type} canEdit={canEdit} onChanged={reload} />
+        <ClosingPanel
+          ticket={ticket}
+          type={type}
+          canEdit={canEdit}
+          canSeal={can(PERMISSIONS.operationsSeal)}
+          onChanged={reload}
+        />
       )}
 
       {ticket.type_is_root && (
@@ -306,16 +378,68 @@ export function TicketDetailPage() {
         </Card>
       )}
 
-      {ticket.type_is_root && (
+      {ticket.type_is_root && can(PERMISSIONS.clientsView) && (canEditShared || canReviseRequest) && (
         <Card>
           <CardHeader>
-            <CardTitle className="label-strip">{t('passengers.title')}</CardTitle>
+            <CardTitle className="label-strip">{t('passengers.client')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ClientSelect
+              ticketId={ticket.id}
+              clientId={ticket.client_id}
+              clientName={ticket.client_name}
+              readOnly={!canEditRequestForm}
+              onSaved={reload}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {ticket.type_is_root && can(PERMISSIONS.invoicesView) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="label-strip">{t('invoices.title')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <InvoicePanel
+              ticketId={ticket.id}
+              clientId={ticket.client_id}
+              canManage={can(PERMISSIONS.invoicesManage)}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {ticket.type_is_root && can(PERMISSIONS.calendarManage) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="label-strip">{t('calendar.title')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ReminderButton
+              ticketId={ticket.id}
+              code={ticket.code}
+              title={ticket.title}
+              date={typeof ticket.payload.date === 'string' ? ticket.payload.date : undefined}
+              time={typeof ticket.payload.departure_time === 'string' ? ticket.payload.departure_time : undefined}
+              inac={ticket.payload.inac_permit === true || ticket.payload.inac_permit === 'true'}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {ticket.type_is_root && seesPeople && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
           </CardHeader>
           <CardContent>
             <PassengersPanel
               ticketId={ticket.id}
               files={ticket.files}
-              readOnly={!canEditShared}
+              clientId={ticket.client_id}
+              international={ticket.payload.scope === 'international'}
+              readOnly={!canEdit}
               onSaved={reload}
             />
           </CardContent>
@@ -337,20 +461,20 @@ export function TicketDetailPage() {
         </CardContent>
       </Card>
 
-      {looseFields.length > 0 && (
+      {canEditRequestForm && shownLoose.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="label-strip">{t('tickets.data')}</CardTitle>
           </CardHeader>
           <CardContent>
             <DynamicForm
-              fields={looseFields}
+              fields={shownLoose}
               defaultValues={ticket.payload}
               isSubmitting={isSubmitting}
-              readOnly={!canEditShared}
+              readOnly={!canEditRequestForm}
               serverErrors={fieldErrors}
               comfortable={ticket.type_code === 'operation'}
-              operationHints={ticket.type_code === 'operation' && canEditShared}
+              operationHints={ticket.type_code === 'operation' && canEditRequestForm}
               onSubmit={onSave}
             />
           </CardContent>

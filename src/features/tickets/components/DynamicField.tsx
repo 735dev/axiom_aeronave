@@ -9,10 +9,13 @@ import {
   filterAircraftByRegime,
   orderAirportsByReach,
   isEmptyValue,
+  reconcileServiceCondition,
   whenGateKey,
   isTruthyGate,
 } from '../utils/operationRules';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { BoardingField } from './BoardingField';
+import { HeadcountNote } from './HeadcountNote';
 import { StopsField } from './StopsField';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { FormInput } from '@/shared/components/form/FormInput';
@@ -161,6 +164,7 @@ export function DynamicField({
     field.key === 'scope' ||
     (Boolean(field.edit_permission) && !can(field.edit_permission!));
   if (hidden || !visibleByWhen) return null;
+  if (field.key === 'scope' || field.key === 'passengers') return null;
 
   const label = field.required ? `${field.label} *` : field.label;
 
@@ -168,6 +172,14 @@ export function DynamicField({
     return (
       <div className={className}>
         <StopsField name={field.key} label={label} readOnly={readOnly} comfortable={comfortable} />
+      </div>
+    );
+  }
+
+  if (field.key === 'boarding') {
+    return (
+      <div className={className}>
+        <BoardingField name={field.key} label={label} readOnly={readOnly} comfortable={comfortable} />
       </div>
     );
   }
@@ -224,9 +236,11 @@ export function DynamicField({
                       checked={selected.includes(option.value)}
                       disabled={readOnly}
                       onChange={(value) => rhf.onChange(
-                        value
-                          ? [...selected, option.value]
-                          : selected.filter((item) => item !== option.value),
+                        field.key === 'service_condition'
+                          ? reconcileServiceCondition(selected, option.value, value)
+                          : value
+                            ? [...selected, option.value]
+                            : selected.filter((item) => item !== option.value),
                       )}
                     />
                     {option.label}
@@ -347,6 +361,7 @@ export function DynamicField({
         step={field.type === 'integer' ? 1 : inputType === 'number' ? 'any' : undefined}
       />
       {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
+      {field.key === 'passengers_seniors' && <HeadcountNote />}
     </div>
   );
 }

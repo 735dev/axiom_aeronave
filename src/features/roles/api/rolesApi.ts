@@ -15,6 +15,7 @@ export interface RoleInputPayload {
   name: string;
   description?: string;
   permissions: string[];
+  sees_full_ticket?: boolean;
 }
 
 export async function getRoles(params: RolesQuery): Promise<ApiResult<Paginated<Role>>> {

@@ -10,6 +10,9 @@ import {
   Plane,
   PlaneTakeoff,
   UserSearch,
+  Contact,
+  IdCard,
+  Calendar,
   ShieldCheck,
   Ticket,
   Users,
@@ -25,6 +28,8 @@ export const MODULE_ROUTES: Array<{ route: string; labelKey: string }> = [
   { route: '/tickets', labelKey: 'nav.tickets' },
   { route: '/avisos', labelKey: 'nav.notifications' },
   { route: '/pasajeros', labelKey: 'nav.passengerSearch' },
+  { route: '/clientes', labelKey: 'nav.clients' },
+  { route: '/personas', labelKey: 'nav.persons' },
   { route: '/usuarios', labelKey: 'nav.users' },
   { route: '/roles', labelKey: 'nav.roles' },
   { route: '/permisos', labelKey: 'nav.permissions' },
@@ -36,6 +41,7 @@ export const MODULE_ROUTES: Array<{ route: string; labelKey: string }> = [
   { route: '/reglas', labelKey: 'nav.rules' },
   { route: '/tipos-ticket', labelKey: 'nav.ticketTypes' },
   { route: '/estados', labelKey: 'nav.statuses' },
+  { route: '/calendario', labelKey: 'nav.calendar' },
 ];
 
 export const MODULE_ICONS: Record<string, LucideIcon> = {
@@ -53,6 +59,9 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
   gavel: Gavel,
   takeoff: PlaneTakeoff,
   usersearch: UserSearch,
+  contact: Contact,
+  idcard: IdCard,
+  calendar: Calendar,
 };
 
 export const ICON_NAMES = Object.keys(MODULE_ICONS);

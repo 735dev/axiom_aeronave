@@ -80,6 +80,9 @@ export function RolesPage() {
           <p className="flex flex-wrap items-center gap-2 font-medium">
             {role.name}
             {role.is_system && <Badge variant="info">{t('roles.system')}</Badge>}
+            <Badge variant={role.sees_full_ticket === false ? 'default' : 'success'}>
+              {role.sees_full_ticket === false ? t('roles.seesOwnShort') : t('roles.seesAllShort')}
+            </Badge>
           </p>
           {role.description && <p className="mt-0.5 text-sm text-muted-foreground">{role.description}</p>}
         </div>
@@ -110,7 +113,7 @@ export function RolesPage() {
   const renderActions = (role: Role) => (
     <>
       <Button size="sm" variant="outline" onClick={() => setEditing(role)}>
-        {role.is_system ? t('common.view') : t('common.edit')}
+        {t('common.edit')}
       </Button>
       {!role.is_system && (
         <Button size="sm" variant="ghost" onClick={() => onDelete(role)}>

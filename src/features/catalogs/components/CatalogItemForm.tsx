@@ -27,7 +27,7 @@ import { useT } from '@/shared/hooks/useT';
 
 interface Props {
   catalog: CatalogKey;
-  /** Presente al editar. El código no viaja en el update. */
+  /** Presente al editar. */
   item?: CatalogItem | null;
   onSuccess: () => void;
   onClose: () => void;
@@ -71,14 +71,15 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
   const t = useT();
   const editing = Boolean(item);
   const isAircraft = catalog === 'aircrafts';
+  const codeRequired = isAircraft || (editing && catalog === 'airports');
   const schema = useMemo(
     () =>
-      isAircraft
+      codeRequired
         ? catalogItemSchema.extend({
             code: z.string().trim().min(2, 'errors.minLength|2').max(30, 'errors.maxLength|30'),
           })
         : catalogItemSchema,
-    [isAircraft],
+    [codeRequired],
   );
   const methods = useForm<CatalogItemInput>({
     resolver: zodResolver(schema),
@@ -86,6 +87,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
       name: item?.name ?? (isAircraft ? 'Aeronave' : ''),
       code: item?.code ?? '',
       extra: item?.extra ?? '',
+      control: item?.control ?? '',
     },
   });
   const extraValue = useWatch({ control: methods.control, name: 'extra' });
@@ -141,7 +143,11 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     if (sheetPhase === 'error') return;
     const extra = serializeAircraftSheet(sheet);
     const res = sheetId
-      ? await updateCatalogItem(sheetId, { name, extra })
+      ? await updateCatalogItem(sheetId, {
+          name,
+          extra,
+          ...(code !== item?.code ? { code } : {}),
+        })
       : await createCatalogItem({ catalog: 'aircraft_sheets', code, name, extra });
     if (!res.ok) {
       notify.toast.error(t('catalogs.sheetSaveError'));
@@ -198,17 +204,22 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     const payload = {
       name,
       extra: extra || undefined,
+      control: catalog === 'airports' ? input.control?.trim() || '' : undefined,
     };
+    const nextCode = input.code.trim();
     const res = item
       ? await updateCatalogItem(item.id, {
           name: payload.name,
-          extra: input.extra?.trim() ?? '',
+          extra: payload.extra ?? '',
+          ...(nextCode && nextCode !== item.code ? { code: nextCode } : {}),
+          ...(catalog === 'airports' ? { control: payload.control } : {}),
         })
       : await createCatalogItem({
           catalog,
           name: payload.name,
           code: input.code || undefined,
           extra: payload.extra,
+          ...(catalog === 'airports' ? { control: payload.control } : {}),
         });
     if (!res.ok) {
       if (res.status === 422) applyServerErrors(methods.setError, res);
@@ -242,6 +253,11 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     { value: '', label: t('common.selectRequired') },
     ...brands.map((brand) => ({ value: brand.value, label: brand.label })),
   ];
+  const controlOptions = [
+    { value: '', label: t('catalogs.controlUnknown') },
+    { value: 'controlled', label: t('catalogs.controlled') },
+    { value: 'uncontrolled', label: t('catalogs.uncontrolled') },
+  ];
   const reachOptions = [
     { value: '', label: t('common.selectRequired') },
     ...REACH_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
@@ -254,7 +270,10 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     <FormProvider {...methods}>
       <form onSubmit={methods.handleSubmit(onSubmit)} className="space-y-4">
         {!isAircraft && <FormInput<CatalogItemInput> name="name" label={nameLabel} />}
-        <FormInput<CatalogItemInput> name="code" label={codeLabel} readOnly={editing} />
+        <FormInput<CatalogItemInput> name="code" label={codeLabel} readOnly={Boolean(item?.is_system)} />
+        {editing && !item?.is_system && (
+          <p className="text-xs text-muted-foreground">{t('catalogs.codeEditHint')}</p>
+        )}
         {!editing && !isAircraft && <p className="text-xs text-muted-foreground">{t('catalogs.codeHint')}</p>}
         {isAircraft ? (
           <>
@@ -316,7 +335,12 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
             />
           </>
         ) : catalog === 'airports' || catalog === 'aircraft_models' ? (
-          <FormSelect<CatalogItemInput> name="extra" label={extraLabel} options={catalog === 'airports' ? reachOptions : brandOptions} />
+          <>
+            <FormSelect<CatalogItemInput> name="extra" label={extraLabel} options={catalog === 'airports' ? reachOptions : brandOptions} />
+            {catalog === 'airports' && (
+              <FormSelect<CatalogItemInput> name="control" label="catalogs.control" options={controlOptions} />
+            )}
+          </>
         ) : (
           <FormInput<CatalogItemInput> name="extra" label={extraLabel} />
         )}

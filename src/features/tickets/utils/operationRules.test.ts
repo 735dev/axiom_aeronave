@@ -6,9 +6,12 @@ import {
   filterAircraftByRegime,
   orderAirportsByReach,
   isWhenFieldVisible,
+  buildBoarding,
   formatStops,
   parseStops,
+  reconcileServiceCondition,
   resolveOperationScope,
+  takeBoarding,
   whenGateKey,
 } from './operationRules';
 
@@ -84,16 +87,55 @@ describe('resolveOperationScope', () => {
 
 describe('escalas', () => {
   it('lee y guarda cada parada como código y hora', () => {
-    expect(parseStops('SVMI 09:04\n\nSVMC 11:30')).toEqual([
-      { airport: 'SVMI', time: '09:04' },
-      { airport: 'SVMC', time: '11:30' },
+    expect(parseStops('SVMI 09:04\n\nSVMC 2026-12-02 11:30')).toEqual([
+      { airport: 'SVMI', date: '', time: '09:04' },
+      { airport: 'SVMC', date: '2026-12-02', time: '11:30' },
     ]);
     expect(parseStops('')).toEqual([]);
     expect(formatStops([
-      { airport: 'SVMI', time: '09:04' },
-      { airport: '', time: '10:00' },
-      { airport: 'SVMC', time: '' },
-    ])).toBe('SVMI 09:04\nSVMC');
+      { airport: 'SVMI', date: '2026-12-01', time: '09:04' },
+      { airport: '', date: '', time: '10:00' },
+      { airport: 'SVMC', date: '', time: '' },
+    ])).toBe('SVMI 2026-12-01 09:04\nSVMC');
+  });
+});
+
+describe('condición del servicio', () => {
+  it('deja cualquier combinación', () => {
+    expect(reconcileServiceCondition(['pick_up', 'overnight'], 'round_trip', true)).toEqual([
+      'pick_up',
+      'overnight',
+      'round_trip',
+    ]);
+    expect(reconcileServiceCondition(['round_trip', 'stopover'], 'drop_off', true)).toEqual([
+      'round_trip',
+      'stopover',
+      'drop_off',
+    ]);
+    expect(reconcileServiceCondition(['drop_off', 'stopover'], 'pick_up', true)).toEqual([
+      'drop_off',
+      'stopover',
+      'pick_up',
+    ]);
+  });
+
+  it('desmarcar no toca el resto', () => {
+    expect(reconcileServiceCondition(['round_trip', 'stopover'], 'round_trip', false)).toEqual(['stopover']);
+  });
+});
+
+describe('embarque por tramo', () => {
+  it('el origen se queda la primera línea y cada parada la siguiente', () => {
+    const split = takeBoarding('SVMI', [{ airport: 'SVMC' }, { airport: 'SVMI' }], 'SVMI 2 0 1\nSVMC 1 0 0\nSVMI 0 1 0');
+    expect(split.originPeople).toEqual({ adults: '2', minors: '0', seniors: '1' });
+    expect(split.stopPeople).toEqual([
+      { adults: '1', minors: '0', seniors: '0' },
+      { adults: '0', minors: '1', seniors: '0' },
+    ]);
+    expect(buildBoarding('SVMI', split.originPeople, [
+      { airport: 'SVMC', adults: '1', minors: '0', seniors: '0' },
+      { airport: 'SVMI', adults: '0', minors: '1', seniors: '0' },
+    ])).toBe('SVMI 2 0 1\nSVMC 1 0 0\nSVMI 0 1 0');
   });
 });
 

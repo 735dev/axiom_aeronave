@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react';
-import { AttachmentInput, readReceipt } from '../api/ticketsApi';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { AttachmentInput, readReceipt, savePassengers } from '../api/ticketsApi';
 import { createWithAttachments } from '../api/createWithAttachments';
+import { getClients } from '@/features/clients/api';
+import { Client } from '@/features/clients/types';
+import { Passenger } from '../types/ticket.types';
+import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { Select } from '@/shared/components/ui/select';
+import { Input } from '@/shared/components/ui/input';
+import { useCan } from '@/shared/hooks/useCan';
+import { PERMISSIONS } from '@/shared/auth/permissions';
 import { PendingFiles } from './PendingFiles';
 import { scansReceipts } from '../utils/prepareFile';
 import { DynamicForm } from './DynamicForm';
@@ -38,7 +46,12 @@ export function NewTicketDialog({
   const t = useT();
   const userId = useAppSelector((st) => st.auth.user?.id);
   const { canForType } = useTypeAccess();
+  const { can } = useCan();
+  const airports = useCatalogOptions('airports');
   const [selected, setSelected] = useState<TicketType | null>(null);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [clientId, setClientId] = useState('');
+  const [people, setPeople] = useState<Passenger[]>([]);
   const [isSubmitting, setSubmitting] = useState(false);
   const [files, setFiles] = useState<AttachmentInput[]>([]);
   const [proposal, setProposal] = useState<Extraction | undefined>();
@@ -69,23 +82,86 @@ export function NewTicketDialog({
 
   const available = types.filter((type) => type.is_active && canForType('create', type.code));
 
+  useEffect(() => {
+    if (!open || !can(PERMISSIONS.clientsView)) return;
+    void getClients({ is_active: true, limit: 100 }).then((res) => {
+      if (res.ok) setClients(res.data.data);
+    });
+  }, [open, can]);
+
   const close = () => {
     setSelected(null);
     setFieldErrors(undefined);
     setFiles([]);
     setProposal(undefined);
+    setClientId('');
+    setPeople([]);
     onOpenChange(false);
+  };
+
+  const blankPerson = (): Passenger => ({
+    id: `nuevo-${people.length + 1}-${Date.now()}`,
+    full_name: '',
+    document: '',
+    nationality: '',
+    birth_date: '',
+    is_foreign: false,
+    is_minor: false,
+    has_disability: false,
+    needs_wheelchair: false,
+    has_minor_permit: false,
+    passport_number: '',
+    passport_expires_on: '',
+  });
+
+  const personFlags = [
+    ['is_minor', 'passengers.minor'],
+    ['has_disability', 'passengers.disability'],
+    ['needs_wheelchair', 'passengers.wheelchair'],
+    ['has_minor_permit', 'passengers.minorPermit'],
+  ] as const;
+
+  const internationalRoute = (values: DynamicValues) => {
+    const codes = [values.origin, values.destination, values.alternate].filter(
+      (code): code is string => typeof code === 'string' && code.length > 0,
+    );
+    return codes.some(
+      (code) => airports.find((airport) => airport.value === code)?.extra === 'international',
+    );
   };
 
   const onSubmit = async (values: DynamicValues) => {
     if (!selected) return;
+    const filled = selected.is_root ? people.filter((p) => p.full_name.trim()) : [];
+    const abroad = selected.is_root && internationalRoute(values);
+    const incomplete = filled.some(
+      (p) =>
+        !p.nationality?.trim() ||
+        !p.birth_date ||
+        (!p.is_foreign && !p.document.trim()) ||
+        (p.is_foreign && !p.passport_number?.trim()) ||
+        (abroad && (!p.passport_number?.trim() || !p.passport_expires_on)),
+    );
+    if (incomplete) {
+      notify.toast.warning(t('passengers.check'));
+      return;
+    }
     setSubmitting(true);
     const input = {
       type_code: selected.code,
       title: parentCode ? `${selected.name} · ${parentCode}` : selected.name,
       parent_id: parentId,
       assigned_role_id: selected.default_role_id,
-      payload: omitSystemFields(selected.fields, values),
+      payload: omitSystemFields(
+        selected.fields,
+        Object.fromEntries(
+          Object.entries(values).filter(([key]) => {
+            const field = selected.fields.find((item) => item.key === key);
+            return !field?.edit_permission || can(field.edit_permission);
+          }),
+        ),
+      ),
+      client_id: selected.is_root && clientId ? clientId : undefined,
     };
     const key = newIdempotencyKey();
     // Una operación raíz no se difiere: su numeración correlativa la decide el
@@ -113,6 +189,15 @@ export function NewTicketDialog({
     }
     const res = outcome.result;
     if (res.ok) {
+      if (filled.length > 0) {
+        const saved = await savePassengers(res.data.id, filled);
+        if (!saved.ok) {
+          notify.fromApiError(saved);
+          onCreated();
+          close();
+          return;
+        }
+      }
       notify.toast.success(t('tickets.createdOk'));
       onCreated();
       close();
@@ -183,6 +268,18 @@ export function NewTicketDialog({
                 scan={scansReceipts(selected.fields)}
               />
             )}
+            {selected.is_root && !selected.fields.some((field) => field.key === 'origin') && (
+              <DraftPeople
+                showClient={can(PERMISSIONS.clientsView)}
+                clients={clients}
+                clientId={clientId}
+                onClient={setClientId}
+                people={people}
+                onPeople={setPeople}
+                onAdd={() => setPeople((prev) => [...prev, blankPerson()])}
+                flags={personFlags}
+              />
+            )}
             <DynamicForm
               fields={selected.fields.filter((field) => !field.step_code)}
               isSubmitting={isSubmitting}
@@ -190,6 +287,21 @@ export function NewTicketDialog({
               serverErrors={fieldErrors}
               comfortable={selected.code === 'operation'}
               operationHints={selected.code === 'operation'}
+              beforeKey={selected.fields.some((field) => field.key === 'origin') ? 'origin' : undefined}
+              before={
+                selected.is_root && selected.fields.some((field) => field.key === 'origin') ? (
+                  <DraftPeople
+                    showClient={can(PERMISSIONS.clientsView)}
+                    clients={clients}
+                    clientId={clientId}
+                    onClient={setClientId}
+                    people={people}
+                    onPeople={setPeople}
+                    onAdd={() => setPeople((prev) => [...prev, blankPerson()])}
+                    flags={personFlags}
+                  />
+                ) : undefined
+              }
               onSubmit={onSubmit}
               onCancel={close}
               submitLabel="tickets.create"
@@ -198,5 +310,109 @@ export function NewTicketDialog({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function DraftPeople({
+  showClient,
+  clients,
+  clientId,
+  onClient,
+  people,
+  onPeople,
+  onAdd,
+  flags,
+}: {
+  showClient: boolean;
+  clients: Client[];
+  clientId: string;
+  onClient: (id: string) => void;
+  people: Passenger[];
+  onPeople: Dispatch<SetStateAction<Passenger[]>>;
+  onAdd: () => void;
+  flags: readonly (readonly ['is_minor' | 'has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
+}) {
+  const t = useT();
+  const patch = (index: number, values: Partial<Passenger>) =>
+    onPeople((prev) => prev.map((person, item) => (item === index ? { ...person, ...values } : person)));
+
+  return (
+    <div className="space-y-4">
+      {showClient && (
+        <label className="block space-y-1 text-sm">
+          <span className="text-muted-foreground">{t('passengers.client')}</span>
+          <Select value={clientId} onChange={(event) => onClient(event.target.value)}>
+            <option value="">{t('passengers.noClient')}</option>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.code ? `${client.code} · ${client.full_name}` : client.full_name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+      <div className="space-y-2">
+        <p className="text-sm font-medium">{t('passengers.title')}</p>
+        {people.map((row, index) => (
+          <div key={row.id} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2">
+            <Input
+              placeholder={t('passengers.name')}
+              value={row.full_name}
+              onChange={(event) => patch(index, { full_name: event.target.value })}
+            />
+            <Input
+              placeholder={t('passengers.document')}
+              value={row.document}
+              onChange={(event) => patch(index, { document: event.target.value })}
+            />
+            <Input
+              placeholder={t('passengers.nationality')}
+              value={row.nationality ?? ''}
+              onChange={(event) => patch(index, { nationality: event.target.value })}
+            />
+            <Input
+              type="date"
+              aria-label={t('passengers.birthDate')}
+              value={row.birth_date ?? ''}
+              onChange={(event) => patch(index, { birth_date: event.target.value })}
+            />
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={Boolean(row.is_foreign)}
+                onChange={(event) => patch(index, { is_foreign: event.target.checked })}
+              />
+              {t('passengers.foreign')}
+            </label>
+            {flags.map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4"
+                  checked={Boolean(row[key])}
+                  onChange={(event) => patch(index, { [key]: event.target.checked })}
+                />
+                {t(label)}
+              </label>
+            ))}
+            <Input
+              placeholder={t('passengers.passportNumber')}
+              value={row.passport_number ?? ''}
+              onChange={(event) => patch(index, { passport_number: event.target.value })}
+            />
+            <Input
+              type="date"
+              aria-label={t('passengers.passportExpires')}
+              value={row.passport_expires_on ?? ''}
+              onChange={(event) => patch(index, { passport_expires_on: event.target.value })}
+            />
+          </div>
+        ))}
+        <Button type="button" size="sm" variant="outline" onClick={onAdd}>
+          {t('passengers.add')}
+        </Button>
+      </div>
+    </div>
   );
 }

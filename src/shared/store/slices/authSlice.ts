@@ -14,6 +14,8 @@ export interface AuthUser {
   /** El servidor nunca devuelve la imagen de la firma: solo si existe. */
   has_signature?: boolean;
   must_change_password?: boolean;
+  /** Falta en una sesión vieja: se trata como verdadero hasta el próximo acceso. */
+  sees_full_ticket?: boolean;
 }
 
 interface AuthState {

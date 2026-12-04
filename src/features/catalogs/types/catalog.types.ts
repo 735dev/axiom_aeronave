@@ -33,6 +33,7 @@ export interface CatalogItem {
   code: string;
   name: string;
   extra?: string;
+  control?: string | null;
   is_system: boolean;
   is_active: boolean;
   sort_order: number;

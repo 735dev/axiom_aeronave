@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { buildDynamicSchema, DynamicValues } from '../schemas/dynamicSchema';
 import { Extraction, FieldDef } from '../types/ticket.types';
 import { DynamicField } from './DynamicField';
+import { RouteEditor } from './RouteEditor';
 import { resolveAircraftAutofill } from '../utils/aircraftAutofill';
 import {
   aircraftConditionLabel,
   emptyFor,
+  headcountTotal,
   isEmptyValue,
   isWhenFieldVisible,
+  parseStops,
   resolveOperationScope,
 } from '../utils/operationRules';
 import { sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
@@ -19,6 +22,25 @@ import { Button } from '@/shared/components/ui/button';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
 import { cn } from '@/shared/utils/cn';
+
+const ROUTE_OWNED = new Set([
+  'date',
+  'origin',
+  'departure_time',
+  'destination',
+  'destination_date',
+  'destination_time',
+  'return_date',
+  'return_time',
+  'stops',
+  'boarding',
+]);
+
+function scaleBoarding(values: Record<string, unknown>): boolean {
+  const condition = values.service_condition;
+  if (Array.isArray(condition) && condition.includes('stopover')) return true;
+  return parseStops(values.stops).some((row) => row.airport.trim());
+}
 
 interface Props {
   fields: FieldDef[];
@@ -38,6 +60,9 @@ interface Props {
   comfortable?: boolean;
   /** Avisos de la operación (alta y Datos). No bloquean el guardado. */
   operationHints?: boolean;
+  /** Bloque que se dibuja justo antes de un campo, a todo el ancho. */
+  beforeKey?: string;
+  before?: React.ReactNode;
 }
 
 /**
@@ -63,6 +88,8 @@ export function DynamicForm({
   serverErrors,
   comfortable,
   operationHints,
+  beforeKey,
+  before,
 }: Props) {
   const t = useT();
   const fieldsRef = useRef(fields);
@@ -255,6 +282,14 @@ export function DynamicForm({
     for (const field of fields.filter(isFormField)) {
       if (!isWhenFieldVisible(field.depends_on, values)) cleaned[field.key] = emptyFor(field.type);
     }
+    if (fields.some((field) => field.key === 'passengers')) {
+      const total = headcountTotal(
+        cleaned.passengers_adults,
+        cleaned.passengers_minors,
+        cleaned.passengers_seniors,
+      );
+      if (total !== null) cleaned.passengers = total;
+    }
     onSubmit(cleaned);
   });
 
@@ -276,6 +311,8 @@ export function DynamicForm({
     () =>
       fields
         .filter(isFormField)
+        .filter((field) => field.key !== 'scope' && field.key !== 'passengers')
+        .filter((field) => field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>))
         .filter((field) => isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>))
         .sort((a, b) => a.sort_order - b.sort_order),
     [fields, watched],
@@ -287,6 +324,23 @@ export function DynamicForm({
         {children}
         <div className="grid gap-4 sm:grid-cols-2">
           {sorted.map((field) => {
+            const lead =
+              before && field.key === beforeKey ? (
+                <div key={`${field.id}-before`} className="sm:col-span-2">
+                  {before}
+                </div>
+              ) : null;
+            if (field.key === 'origin') {
+              return (
+                <Fragment key={field.id}>
+                  {lead}
+                  <div className="sm:col-span-2">
+                    <RouteEditor readOnly={readOnly} comfortable={comfortable} />
+                  </div>
+                </Fragment>
+              );
+            }
+            if (ROUTE_OWNED.has(field.key)) return null;
             const read = proposed.get(field.key);
             const low = read?.confidence === 'low' && !confirmed.has(field.key);
             return (

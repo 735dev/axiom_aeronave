@@ -112,7 +112,8 @@ export const ticketTypes: TicketType[] = [
       field('captain', 'Capitán de nave', 'select', 13, { catalog: 'users:pilot', width: 'half' }),
       field('flight_time', 'Tiempo de vuelo', 'text', 14, { width: 'half' }),
       field('departure_time', 'Hora de salida', 'time', 15, { width: 'half' }),
-      field('return_time', 'Retorno estimado', 'time', 16, { width: 'half' }),
+      field('return_date', 'Fecha de retorno', 'date', 16, { width: 'half', help: 'Con ida y vuelta o con pernocta. Puede ser otro día. Si el retorno es otro ticket, se agrupa en la factura.' }),
+      field('return_time', 'Hora de retorno', 'time', 16, { width: 'half' }),
       field('passengers', 'Cantidad de personas', 'integer', 17, { width: 'half', help: 'Asientos de pasajeros, sin la tripulación. La RAV 135 llega hasta 19 (sección 119.10).' }),
       field('exchange_rate', 'Tasa del día (Bs/USD)', 'number', 18, { width: 'half', role: 'exchange_rate', help: 'La propone el sistema (tasa oficial). Puedes escribirla a mano.' }),
       field('fbo_processed', '¿Tramitado por FBO?', 'checkbox', 19, { width: 'half' }),
@@ -140,7 +141,7 @@ export const ticketTypes: TicketType[] = [
       ] }),
       field('ata_failure_code', 'Código ATA falla', 'text', 30, { width: 'half' }),
       field('failure_description', 'Descripción de la falla', 'textarea', 31),
-      field('corrective_measure', 'Medida correctiva', 'textarea', 32, { edit_permission: 'tickets.edit.technical_report' }),
+
       field('observations', 'Observaciones', 'textarea', 33),
       field('manifest', 'Manifiesto de pasajeros', 'file', 34),
       field('schedule', 'Clase de operación', 'select', 35, { width: 'half', help: 'RAV 119, secciones 119.45 y 119.46.', options: [

@@ -18,6 +18,7 @@ export interface CatalogItemPayload {
   code?: string;
   name: string;
   extra?: string;
+  control?: string;
 }
 
 export interface UserOption {
@@ -53,6 +54,25 @@ export async function getCatalogItems(
     const res = await apiAxios.get({ url: `/catalog-items/?${qs({ ...params })}` });
     const body = res.data;
     if (isSuccessfully(res.status, body, 'links')) return { ok: true, data: body };
+    return handleMessageAxios(body);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
+export interface DailyRateSync extends CatalogItem {
+  created: boolean;
+}
+
+/** Official dollar and euro quotes for today. Creates the day, or replaces it. */
+export async function syncDailyRate(): Promise<ApiResult<DailyRateSync>> {
+  try {
+    const res = await apiAxios.post({ url: '/exchange-rate/sync/' });
+    const body = res.data;
+    if (isSuccessfully(res.status, body, 'id')) {
+      invalidateCatalogOptions();
+      return { ok: true, data: body };
+    }
     return handleMessageAxios(body);
   } catch (e) {
     return handleErrorAxios(e as never);

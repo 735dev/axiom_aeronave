@@ -50,6 +50,12 @@ const ReconciliationPage = lazy(() =>
     default: m.ReconciliationPage,
   })),
 );
+const ClientsPage = lazy(() =>
+  import('@/features/clients/pages/ClientsPage').then((m) => ({ default: m.ClientsPage })),
+);
+const PersonsPage = lazy(() =>
+  import('@/features/clients/pages/PersonsPage').then((m) => ({ default: m.PersonsPage })),
+);
 const PassengersSearchPage = lazy(() =>
   import('@/features/tickets/pages/PassengersSearchPage').then((m) => ({
     default: m.PassengersSearchPage,
@@ -57,6 +63,9 @@ const PassengersSearchPage = lazy(() =>
 );
 const RulesPage = lazy(() =>
   import('@/features/tickets/pages/RulesPage').then((m) => ({ default: m.RulesPage })),
+);
+const CalendarPage = lazy(() =>
+  import('@/features/calendar/pages/CalendarPage').then((m) => ({ default: m.CalendarPage })),
 );
 
 export function AppRoutes() {
@@ -90,6 +99,22 @@ export function AppRoutes() {
             element={
               <RequirePermission permission={PERMISSIONS.passengersView}>
                 <PassengersSearchPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/clientes"
+            element={
+              <RequirePermission permission={PERMISSIONS.clientsView}>
+                <ClientsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/personas"
+            element={
+              <RequirePermission permission={PERMISSIONS.personsView}>
+                <PersonsPage />
               </RequirePermission>
             }
           />
@@ -171,6 +196,14 @@ export function AppRoutes() {
             element={
               <RequirePermission permission={PERMISSIONS.rulesManage}>
                 <RulesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/calendario"
+            element={
+              <RequirePermission permission={PERMISSIONS.calendarView}>
+                <CalendarPage />
               </RequirePermission>
             }
           />

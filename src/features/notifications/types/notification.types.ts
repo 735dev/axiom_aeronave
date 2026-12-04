@@ -6,7 +6,8 @@ export type NotificationKind =
   | 'technical_report'
   | 'receipt_validation'
   | 'operation_closed'
-  | 'aircraft_available';
+  | 'aircraft_available'
+  | 'calendar_reminder';
 
 /** Aviso ya filtrado para quien lo pide: `read` es SU estado, no el de otros. */
 export interface AppNotification {
