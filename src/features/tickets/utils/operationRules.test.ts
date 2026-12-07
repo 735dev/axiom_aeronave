@@ -10,6 +10,7 @@ import {
   formatStops,
   parseStops,
   reconcileServiceCondition,
+  visibleConditionOptions,
   resolveOperationScope,
   takeBoarding,
   whenGateKey,
@@ -101,26 +102,57 @@ describe('escalas', () => {
 });
 
 describe('condición del servicio', () => {
-  it('deja cualquier combinación', () => {
+  it('ida y vuelta, solo dejar y solo buscar se excluyen', () => {
     expect(reconcileServiceCondition(['pick_up', 'overnight'], 'round_trip', true)).toEqual([
-      'pick_up',
       'overnight',
       'round_trip',
     ]);
     expect(reconcileServiceCondition(['round_trip', 'stopover'], 'drop_off', true)).toEqual([
-      'round_trip',
       'stopover',
       'drop_off',
     ]);
     expect(reconcileServiceCondition(['drop_off', 'stopover'], 'pick_up', true)).toEqual([
-      'drop_off',
       'stopover',
       'pick_up',
     ]);
   });
 
+  it('escala y pernocta se suman al modo elegido', () => {
+    expect(reconcileServiceCondition(['round_trip'], 'stopover', true)).toEqual([
+      'round_trip',
+      'stopover',
+    ]);
+    expect(reconcileServiceCondition(['round_trip', 'stopover'], 'overnight', true)).toEqual([
+      'round_trip',
+      'stopover',
+      'overnight',
+    ]);
+  });
+
   it('desmarcar no toca el resto', () => {
     expect(reconcileServiceCondition(['round_trip', 'stopover'], 'round_trip', false)).toEqual(['stopover']);
+  });
+
+  it('con ida y vuelta no se ofrecen solo dejar ni solo buscar', () => {
+    const options = [
+      { value: 'round_trip' },
+      { value: 'drop_off' },
+      { value: 'pick_up' },
+      { value: 'stopover' },
+      { value: 'overnight' },
+    ];
+    expect(visibleConditionOptions(options, ['round_trip']).map((item) => item.value)).toEqual([
+      'round_trip',
+      'stopover',
+      'overnight',
+    ]);
+    expect(visibleConditionOptions(options, []).map((item) => item.value)).toEqual([
+      'round_trip',
+      'drop_off',
+      'pick_up',
+      'stopover',
+      'overnight',
+    ]);
   });
 });
 

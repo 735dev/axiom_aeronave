@@ -8,6 +8,7 @@ import {
   formatStops,
   headcountTotal,
   orderAirportsByReach,
+  hasRoundTrip,
   parseStops,
   takeBoarding,
   type LegPeople,
@@ -17,7 +18,6 @@ import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
 import { Select } from '@/shared/components/ui/select';
 import { useT } from '@/shared/hooks/useT';
 import { cn } from '@/shared/utils/cn';
@@ -48,9 +48,7 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
   const adults = useWatch({ name: 'passengers_adults' });
   const minors = useWatch({ name: 'passengers_minors' });
   const seniors = useWatch({ name: 'passengers_seniors' });
-  const roundTrip = Array.isArray(condition) && condition.includes('round_trip');
-  const overnight = Array.isArray(condition) && condition.includes('overnight');
-  const showReturn = roundTrip || overnight;
+  const showReturn = hasRoundTrip(condition);
   const wasReturn = useRef<boolean | null>(null);
   const stopover = Array.isArray(condition) && condition.includes('stopover');
   const showStops = stopover || stops.some((row) => row.airport.trim());
@@ -96,7 +94,6 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
   }
 
   const controlClass = comfortable ? 'h-11 min-h-11 text-base' : undefined;
-  const labelClass = cn('mb-1.5 block', comfortable && 'text-base');
   const total = headcountTotal(adults, minors, seniors);
   const byAirport = boardingTotal(buildBoarding(typeof origin === 'string' ? origin : '', originPeople, stops));
 
@@ -245,43 +242,6 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
         </div>
         {errors.destination && (
           <small className="mt-1 block text-destructive">{t(String(errors.destination.message ?? 'errors.invalid'))}</small>
-        )}
-        {showReturn && (
-          <div className="mt-2 grid max-w-md gap-2 sm:grid-cols-2">
-            <div>
-              <Label className={labelClass}>{t('tickets.route.returnDate')}</Label>
-              <Controller
-                name="return_date"
-                control={control}
-                render={({ field }) => (
-                  <DateTimeField
-                    kind="date"
-                    value={typeof field.value === 'string' ? field.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-            </div>
-            <div>
-              <Label className={labelClass}>{t('tickets.route.return')}</Label>
-              <Controller
-                name="return_time"
-                control={control}
-                render={({ field }) => (
-                  <DateTimeField
-                    kind="time"
-                    value={typeof field.value === 'string' ? field.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-            </div>
-            <p className="text-xs text-muted-foreground sm:col-span-2">{t('tickets.route.returnHint')}</p>
-          </div>
         )}
       </div>
 

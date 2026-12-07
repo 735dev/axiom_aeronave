@@ -428,7 +428,7 @@
       "time": "Hora",
       "return": "Hora de retorno",
       "returnDate": "Fecha de retorno",
-      "returnHint": "Puede ser otro día. Si el retorno va en otro ticket, ambos se agrupan en la factura.",
+      "returnHint": "Sale al marcar ida y vuelta. Puede ser otro día. Si el retorno va en otro ticket, ambos se agrupan en la factura.",
       "stops": "Paradas",
       "help": "Primero quién viaja, después de dónde sale y a dónde llega. La fecha y la hora de una parada pueden ser otro día."
     },

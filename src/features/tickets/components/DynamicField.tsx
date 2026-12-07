@@ -9,7 +9,9 @@ import {
   filterAircraftByRegime,
   orderAirportsByReach,
   isEmptyValue,
+  hasRoundTrip,
   reconcileServiceCondition,
+  visibleConditionOptions,
   whenGateKey,
   isTruthyGate,
 } from '../utils/operationRules';
@@ -69,11 +71,14 @@ export function DynamicField({
   field,
   locked,
   comfortable,
+  bypassFieldEdit,
 }: {
   field: FieldDef;
   locked?: boolean;
   /** Operación en el teléfono: texto y controles más grandes. */
   comfortable?: boolean;
+  /** tickets.decide_any is filling this step for its role. */
+  bypassFieldEdit?: boolean;
 }) {
   const t = useT();
   const { can } = useCan();
@@ -157,12 +162,13 @@ export function DynamicField({
   // Permisos por campo: sin el de ver, el campo no existe para este usuario;
   // sin el de editar, se muestra pero no se toca. La decisión va después de
   // los hooks para no romper su orden entre renders.
-  const hidden = Boolean(field.view_permission) && !can(field.view_permission!);
+  const hidden =
+    Boolean(field.view_permission) && !can(field.view_permission!) && !bypassFieldEdit;
   const readOnly =
     locked ||
     field.read_only === true ||
     field.key === 'scope' ||
-    (Boolean(field.edit_permission) && !can(field.edit_permission!));
+    (Boolean(field.edit_permission) && !can(field.edit_permission!) && !bypassFieldEdit);
   if (hidden || !visibleByWhen) return null;
   if (field.key === 'scope' || field.key === 'passengers') return null;
 
@@ -220,10 +226,18 @@ export function DynamicField({
           control={control}
           name={field.key}
           render={({ field: rhf }) => {
-            const selected = Array.isArray(rhf.value) ? (rhf.value as string[]) : [];
+            const selected = Array.isArray(rhf.value)
+              ? (rhf.value as string[])
+              : typeof rhf.value === 'string' && rhf.value
+                ? [rhf.value]
+                : [];
+            const options =
+              field.key === 'service_condition'
+                ? visibleConditionOptions(field.options ?? [], selected)
+                : (field.options ?? []);
             return (
               <div className="grid gap-1 rounded-md border border-border p-2 sm:grid-cols-2">
-                {(field.options ?? []).map((option) => (
+                {options.map((option) => (
                   <label
                     key={option.value}
                     className={cn(
@@ -251,6 +265,43 @@ export function DynamicField({
           }}
         />
         {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
+        {field.key === 'service_condition' && hasRoundTrip(ownValue) && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label className={labelClass}>{t('tickets.route.returnDate')}</Label>
+              <Controller
+                name="return_date"
+                control={control}
+                render={({ field: dateField }) => (
+                  <DateTimeField
+                    kind="date"
+                    value={typeof dateField.value === 'string' ? dateField.value : ''}
+                    disabled={readOnly}
+                    className={controlClass}
+                    onChange={dateField.onChange}
+                  />
+                )}
+              />
+            </div>
+            <div>
+              <Label className={labelClass}>{t('tickets.route.return')}</Label>
+              <Controller
+                name="return_time"
+                control={control}
+                render={({ field: timeField }) => (
+                  <DateTimeField
+                    kind="time"
+                    value={typeof timeField.value === 'string' ? timeField.value : ''}
+                    disabled={readOnly}
+                    className={controlClass}
+                    onChange={timeField.onChange}
+                  />
+                )}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t('tickets.route.returnHint')}</p>
+          </div>
+        )}
       </div>
     );
   }

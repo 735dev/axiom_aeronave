@@ -428,7 +428,7 @@
       "time": "Time",
       "return": "Return time",
       "returnDate": "Return date",
-      "returnHint": "It can be another day. A return on its own ticket is grouped on the invoice.",
+      "returnHint": "Shown when the trip is round trip. It can be another day. A return on its own ticket is grouped on the invoice.",
       "stops": "Stops",
       "help": "Who is flying comes first, then where they leave and where they arrive. A stop can be on another day."
     },

@@ -121,10 +121,37 @@ export function formatStops(rows: StopRow[]): string {
     .join('\n');
 }
 
-/** Any mix is allowed: round trip, drop-off, pick-up, stopover and overnight. */
+const TRIP_MODES = new Set(['round_trip', 'drop_off', 'pick_up']);
+
+/** A stored condition may be the checkbox list or the older single value. */
+export function conditionList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
+  if (typeof value === 'string' && value.trim()) return [value.trim()];
+  return [];
+}
+
+export function hasRoundTrip(value: unknown): boolean {
+  return conditionList(value).includes('round_trip');
+}
+
+/**
+ * Ida y vuelta, solo dejar and solo buscar are one choice.
+ * The chosen one stays; the other two leave the list. Escala and pernocta stay.
+ */
+export function visibleConditionOptions<T extends { value: string }>(
+  options: T[],
+  selected: string[],
+): T[] {
+  const trip = selected.find((item) => TRIP_MODES.has(item));
+  if (!trip) return options;
+  return options.filter((option) => !TRIP_MODES.has(option.value) || option.value === trip);
+}
+
+/** Turning one trip mode on clears the other two. Escala and pernocta stay. */
 export function reconcileServiceCondition(selected: string[], value: string, on: boolean): string[] {
-  const rest = selected.filter((item) => item !== value);
-  return on ? [...rest, value] : rest;
+  if (!on) return selected.filter((item) => item !== value);
+  const rest = selected.filter((item) => item !== value && !(TRIP_MODES.has(value) && TRIP_MODES.has(item)));
+  return [...rest, value];
 }
 
 export interface BoardingRow {
