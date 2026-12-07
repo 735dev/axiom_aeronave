@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Search, UserRound } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { UserRound } from 'lucide-react';
 import { PassengerMatch, searchPassengers } from '../api/passengersApi';
 import { AttachmentImage } from '../components/AttachmentImage';
-import { Input } from '@/shared/components/ui/input';
+import { PassengerDetail } from '../components/PassengerDetail';
 import { Badge } from '@/shared/components/ui/badge';
+import { Dialog } from '@/shared/components/ui/dialog';
+import { nationalityLabel } from '@/shared/data/nationalities';
 import { useT } from '@/shared/hooks/useT';
 import { useDebounce } from '@/shared/hooks/useDebounce';
 import { notify } from '@/shared/utils/notify';
@@ -12,6 +13,7 @@ import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { ExportButton } from '@/shared/components/list/ExportButton';
 import { ClientPagination } from '@/shared/components/list/ClientPagination';
 import { DataTable, Column } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { useClientList } from '@/shared/hooks/useClientList';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
@@ -19,7 +21,6 @@ import { loadRows } from '@/shared/utils/fetchAllPages';
 /** Lo mínimo para buscar: con una letra todo coincide y el resultado no informa. */
 const MIN_CHARS = 2;
 const NO_RESULTS: PassengerMatch[] = [];
-const PAGE_SIZE = 10;
 
 interface TripRow {
   person: PassengerMatch;
@@ -33,29 +34,43 @@ export function PassengersSearchPage() {
   const q = useDebounce(text.trim(), 300);
   const [results, setResults] = useState<PassengerMatch[] | null>(null);
   const [isLoading, setLoading] = useState(false);
+  const [openDocument, setOpenDocument] = useState<string | null>(null);
 
-  // La búsqueda ya la hace el servidor: acá solo se filtra y pagina lo que devolvió.
+  const people = results ?? NO_RESULTS;
   const list = useClientList<PassengerMatch>({
-    items: results ?? NO_RESULTS,
-    initialLimit: PAGE_SIZE,
-    filters: { nationality: (p, v) => p.nationality === v },
+    items: people,
+    filters: {
+      nationality: (person, value) => person.nationality === value,
+      status: (person, value) => person.operations.some((op) => op.status_name === value),
+    },
   });
-  const nationalities = [...new Set((results ?? []).map((p) => p.nationality).filter(Boolean))] as string[];
-  const filters: FilterDef[] = nationalities.length > 1
-    ? [
-        {
-          key: 'nationality',
-          label: t('listData.csv.nationality'),
-          type: 'select',
-          options: nationalities.sort().map((n) => ({ value: n, label: n })),
-        },
-      ]
-    : [];
-  const tripRows: TripRow[] = list.filtered.flatMap((person) => person.operations.map((op) => ({ person, op })));
+  const openPerson = people.find((person) => person.document === openDocument) ?? null;
+
+  const nationalities = [...new Set(people.map((person) => person.nationality).filter(Boolean))] as string[];
+  const statuses = [...new Set(people.flatMap((person) => person.operations.map((op) => op.status_name)).filter(Boolean))];
+  const filters: FilterDef[] = [
+    {
+      key: 'nationality',
+      label: t('listData.csv.nationality'),
+      type: 'select',
+      options: nationalities.sort().map((n) => ({ value: n, label: nationalityLabel(n) })),
+    },
+    {
+      key: 'status',
+      label: t('listData.csv.status'),
+      type: 'select',
+      options: statuses.sort().map((n) => ({ value: n, label: n })),
+    },
+  ];
+
+  const tripRows = useMemo<TripRow[]>(
+    () => list.filtered.flatMap((person) => person.operations.map((op) => ({ person, op }))),
+    [list.filtered],
+  );
   const csvColumns: CsvColumn<TripRow>[] = [
     { header: t('listData.csv.document'), value: (r) => r.person.document },
     { header: t('listData.csv.name2'), value: (r) => r.person.full_name },
-    { header: t('listData.csv.nationality'), value: (r) => r.person.nationality },
+    { header: t('listData.csv.nationality'), value: (r) => nationalityLabel(r.person.nationality) },
     { header: t('listData.csv.operation'), value: (r) => r.op.code },
     { header: t('listData.csv.date'), value: (r) => r.op.date },
     { header: t('listData.csv.route'), value: (r) => r.op.route },
@@ -73,13 +88,12 @@ export function PassengersSearchPage() {
       if (res.ok) setResults(res.data);
       else notify.fromApiError(res);
     });
-    // Una respuesta lenta de una búsqueda anterior no debe pisar la actual.
     return () => {
       cancelled = true;
     };
   }, [q]);
 
-  const personColumns: Column<PassengerMatch>[] = [
+  const columns: Column<PassengerMatch>[] = [
     {
       key: 'person',
       header: 'listData.csv.name2',
@@ -104,40 +118,50 @@ export function PassengersSearchPage() {
         </div>
       ),
     },
-    { key: 'nationality', header: 'listData.csv.nationality', cell: (person) => person.nationality || '—' },
     {
-      key: 'trips',
-      header: 'listData.csv.operation',
+      key: 'nationality',
+      header: 'listData.csv.nationality',
+      cell: (person) => nationalityLabel(person.nationality) || '—',
+    },
+    {
+      key: 'times',
+      header: 'passengerSearch.times',
       align: 'right',
       cell: (person) => <Badge>{t('passengerSearch.trips', { count: person.operations.length })}</Badge>,
+    },
+    {
+      key: 'lastDate',
+      header: 'passengerSearch.lastDate',
+      cell: (person) => <span className="data text-muted-foreground">{person.operations[0]?.date || '—'}</span>,
+    },
+    {
+      key: 'lastRoute',
+      header: 'passengerSearch.lastRoute',
+      cell: (person) => person.operations[0]?.route || '—',
     },
   ];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
-      <h1 className="text-2xl font-extrabold">{t('passengerSearch.title')}</h1>
-
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          data-testid="passenger-search-input"
-          className="pl-9"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={t('passengerSearch.placeholder')}
-          aria-label={t('passengerSearch.placeholder')}
-        />
-      </div>
-
-      <p className="text-sm text-muted-foreground">
-        {q ? t('passengerSearch.hint') : t('passengerSearch.recent')}
-      </p>
+    <section className="space-y-5 p-4 md:p-6">
+      <header>
+        <h1 className="text-2xl font-extrabold">{t('passengerSearch.title')}</h1>
+        <p className="text-sm text-muted-foreground">
+          {q ? t('passengerSearch.hint') : t('passengerSearch.recent')}
+        </p>
+      </header>
 
       <ListToolbar
+        search={text}
+        onSearch={setText}
+        searchPlaceholder={t('passengerSearch.placeholder')}
+        searchTestId="passenger-search-input"
         filters={filters}
         values={list.values}
         onFilter={list.setFilter}
-        onClear={list.clear}
+        onClear={() => {
+          setText('');
+          list.clear();
+        }}
         actions={
           <ExportButton
             filename={t('passengerSearch.title')}
@@ -153,32 +177,20 @@ export function PassengersSearchPage() {
         }
       />
       <DataTable
-        columns={personColumns}
+        columns={columns}
         rows={list.rows}
         rowKey={(person) => person.document}
         isLoading={isLoading && results === null}
         emptyMessage="passengers.empty"
         showHeaderWhenEmpty
-        renderExpanded={(person) => (
-            <ul className="divide-y divide-border rounded-lg border border-border">
-              {person.operations.map((op) => (
-                <li key={op.id}>
-                  <Link
-                    to={`/tickets/${op.id}`}
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-muted"
-                  >
-                    <span className="data font-medium">{op.code}</span>
-                    <span className="text-muted-foreground">{op.date}</span>
-                    <span className="min-w-0 flex-1 truncate">{op.route}</span>
-                    <span className="text-xs text-muted-foreground">{op.status_name}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+        actions={(person) => <TableActions onDetail={() => setOpenDocument(person.document)} />}
       />
 
       <ClientPagination list={list} />
-    </div>
+
+      <Dialog open={openPerson !== null} onOpenChange={(open) => !open && setOpenDocument(null)}>
+        {openPerson && <PassengerDetail person={openPerson} />}
+      </Dialog>
+    </section>
   );
 }

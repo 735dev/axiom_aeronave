@@ -231,10 +231,11 @@ export function DynamicField({
               : typeof rhf.value === 'string' && rhf.value
                 ? [rhf.value]
                 : [];
-            const options =
+            const options = (
               field.key === 'service_condition'
                 ? visibleConditionOptions(field.options ?? [], selected)
-                : (field.options ?? []);
+                : (field.options ?? [])
+            ).filter((option) => !(field.key === 'person_flags' && option.value === 'minor'));
             return (
               <div className="grid gap-1 rounded-md border border-border p-2 sm:grid-cols-2">
                 {options.map((option) => (
@@ -264,7 +265,11 @@ export function DynamicField({
             );
           }}
         />
-        {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
+        {field.key === 'person_flags' ? (
+          <p className="mt-1 text-xs text-muted-foreground">{t('tickets.personFlagsHelp')}</p>
+        ) : (
+          field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>
+        )}
         {field.key === 'service_condition' && hasRoundTrip(ownValue) && (
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div>

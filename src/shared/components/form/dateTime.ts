@@ -69,10 +69,20 @@ export function monthGrid(year: number, monthIndex: number): { date: Date; inMon
   });
 }
 
-/** Doce años a partir de la década que contiene `anchor` (1987 → 1980–1991). */
-export function yearPage(anchor: number): number[] {
+/** Twelve years from the decade that contains `anchor` (1987 → 1980–1991), clipped to min/max. */
+export function yearPage(anchor: number, min = Number.NEGATIVE_INFINITY, max = Number.POSITIVE_INFINITY): number[] {
   const start = Math.floor(anchor / 10) * 10;
-  return Array.from({ length: 12 }, (_, index) => start + index);
+  return Array.from({ length: 12 }, (_, index) => start + index).filter((year) => year >= min && year <= max);
+}
+
+/** Años de `max` a `min`. Con texto, solo los que empiezan por esos dígitos (198 → 1989…1980). */
+export function matchingYears(min: number, max: number, query: string): number[] {
+  const digits = query.replace(/\D/g, '').slice(0, 4);
+  const years: number[] = [];
+  for (let year = max; year >= min; year -= 1) {
+    if (!digits || String(year).startsWith(digits)) years.push(year);
+  }
+  return years;
 }
 
 export function sameDay(a: Date, b: Date): boolean {

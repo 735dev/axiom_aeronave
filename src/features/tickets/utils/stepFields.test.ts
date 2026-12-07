@@ -6,6 +6,7 @@ import {
   groupStepFields,
   statusRoleIds,
   stepOwnedKeys,
+  visibleSteps,
 } from './stepFields';
 
 function field(key: string, extra: Partial<FieldDef> = {}): FieldDef {
@@ -92,6 +93,48 @@ describe('blockedByEarlierRoleStep', () => {
     if (!verification) throw new Error('fixture');
     const onlyPilot = (step: { role_id?: string }) => step.role_id === 'pilot';
     expect(blockedByEarlierRoleStep(verification, flow, new Set(), onlyPilot)).toBe(false);
+  });
+});
+
+describe('visibleSteps', () => {
+  const flow = [
+    { code: 'report', role_id: 'pilot' },
+    { code: 'diagnosis', role_id: 'maintenance' },
+    { code: 'ground', role_id: 'ground' },
+    { code: 'open', role_id: undefined },
+  ];
+
+  it('deja el flujo completo a quien coordina o puede actuar por otro rol', () => {
+    expect(visibleSteps(flow, { role_id: 'pilot', sees_full_ticket: true })).toEqual(flow);
+    expect(visibleSteps(flow, { role_id: 'pilot' })).toEqual(flow);
+    expect(
+      visibleSteps(flow, { role_id: 'pilot', sees_full_ticket: false, canActForOthers: true }),
+    ).toEqual(flow);
+  });
+
+  it('deja solo los pasos del rol, y uno sin rol', () => {
+    expect(
+      visibleSteps(flow, { role_id: 'maintenance', role_code: 'maintenance', sees_full_ticket: false }).map(
+        (step) => step.code,
+      ),
+    ).toEqual(['diagnosis', 'open']);
+  });
+
+  it('fuera de Caracas el piloto también ve el apoyo en tierra', () => {
+    const away = visibleSteps(flow, {
+      role_id: 'pilot',
+      role_code: 'pilot',
+      location: 'charallave',
+      sees_full_ticket: false,
+    }).map((step) => step.code);
+    const home = visibleSteps(flow, {
+      role_id: 'pilot',
+      role_code: 'pilot',
+      location: 'Caracas',
+      sees_full_ticket: false,
+    }).map((step) => step.code);
+    expect(away).toEqual(['report', 'ground', 'open']);
+    expect(home).toEqual(['report', 'open']);
   });
 });
 

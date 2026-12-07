@@ -14,6 +14,7 @@ export const DialogContent = forwardRef<
 >(({ className, children, onPointerDownOutside, onInteractOutside, onFocusOutside, ...props }, ref) => (
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+    <div className="pointer-events-none fixed inset-0 z-50 flex justify-center overflow-y-auto p-4 sm:p-6">
     <DialogPrimitive.Content
       ref={ref}
       onPointerDownOutside={(event) => {
@@ -29,7 +30,9 @@ export const DialogContent = forwardRef<
         onFocusOutside?.(event);
       }}
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2',
+        // Centered without `transform`. The wrapper is pointer-events-none, so the
+        // card must opt back in or the form cannot be clicked.
+        'pointer-events-auto relative z-50 m-auto h-fit w-full max-w-lg',
         'rounded-md border border-border bg-card p-5 shadow-2xl shadow-black/40',
         className,
       )}
@@ -40,6 +43,7 @@ export const DialogContent = forwardRef<
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
+    </div>
   </DialogPrimitive.Portal>
 ));
 DialogContent.displayName = DialogPrimitive.Content.displayName;

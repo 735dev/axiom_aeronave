@@ -13,6 +13,7 @@ import {
   parseAircraftSheet,
   serializeAircraftSheet,
 } from '../utils/aircraftSheet';
+import { aircraftModelToStore } from '../utils/modelLink';
 import { useCatalogOptions } from '../hooks/useCatalog';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { FormInput } from '@/shared/components/form/FormInput';
@@ -176,7 +177,9 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
         notify.toast.error(t('catalogs.brandRequired'));
         return;
       }
-      if (newModel.trim()) {
+      const writingNew = Boolean(newModel.trim());
+      let createdCode: string | null = null;
+      if (writingNew) {
         const created = await createCatalogItem({
           catalog: 'aircraft_models',
           name: newModel.trim(),
@@ -186,16 +189,30 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
           notify.fromApiError(created);
           return;
         }
-        extra = created.data.code;
+        createdCode = created.data.code;
+        if ((created.data.extra || '') !== brand) {
+          const patched = await updateCatalogItem(created.data.id, { extra: brand, name: created.data.name });
+          if (!patched.ok) {
+            notify.fromApiError(patched);
+            return;
+          }
+        }
         name = created.data.name;
-      } else {
-        const chosen = models.find((model) => model.value === extra);
+      }
+      const modelCode = aircraftModelToStore(writingNew, createdCode, extra);
+      if (!modelCode) {
+        notify.toast.error(t('catalogs.modelRequired'));
+        return;
+      }
+      if (!writingNew) {
+        const chosen = models.find((model) => model.value === modelCode);
         if (!chosen || (chosen.extra && chosen.extra !== brand)) {
           notify.toast.error(t('catalogs.modelRequired'));
           return;
         }
         name = chosen.label;
       }
+      extra = modelCode;
     }
     if (catalog === 'aircraft_models' && !extra) {
       methods.setError('extra', { message: 'catalogs.brandRequired' });

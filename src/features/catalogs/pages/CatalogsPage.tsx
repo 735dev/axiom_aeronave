@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Database, Lock, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Database, Lock, Plus, RefreshCw } from 'lucide-react';
 import { useCatalogDefinitions, useCatalogItems } from '../hooks/useCatalog';
 import { CatalogItemForm } from '../components/CatalogItemForm';
 import { DailyRateForm } from '../components/DailyRateForm';
@@ -20,6 +20,7 @@ import { fetchAllPages } from '@/shared/utils/fetchAllPages';
 import { Can } from '@/shared/components/auth/Can';
 import { useCan } from '@/shared/hooks/useCan';
 import { Column, DataTable } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
@@ -226,20 +227,14 @@ export function CatalogListPanel() {
   ];
 
   const renderActions = (item: CatalogItem) => (
-    <>
-      <Button size="sm" variant="ghost" onClick={() => setForm({ item })}>
-        <Pencil className="h-4 w-4" />
-        {t('common.edit')}
-      </Button>
-      <Button size="sm" variant="ghost" onClick={() => void onToggle(item)}>
+    <TableActions
+      onEdit={() => setForm({ item })}
+      onDelete={item.is_system ? undefined : () => onDelete(item)}
+    >
+      <Button size="sm" variant="ghost" type="button" onClick={() => void onToggle(item)}>
         {item.is_active ? t('catalogs.disable') : t('catalogs.enable')}
       </Button>
-      {!item.is_system && (
-        <Button size="sm" variant="ghost" onClick={() => onDelete(item)}>
-          <Trash2 className="h-4 w-4 text-destructive" />
-        </Button>
-      )}
-    </>
+    </TableActions>
   );
 
   return (

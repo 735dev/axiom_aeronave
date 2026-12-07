@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatIsoDate, monthGrid, parseIsoDate, parseTime, parseYear, yearPage } from './dateTime';
+import { formatIsoDate, matchingYears, monthGrid, parseIsoDate, parseTime, parseYear, yearPage } from './dateTime';
 
 describe('dateTime', () => {
   it('builds November 2026 from the Monday of the previous week', () => {
@@ -23,6 +23,28 @@ describe('dateTime', () => {
     expect(page[0]).toBe(1980);
     expect(page[11]).toBe(1991);
     expect(page).toContain(1987);
+  });
+
+  it('clips the year page so a birth date cannot land in 2046–3035', () => {
+    const birth = yearPage(2026, 1900, 2026);
+    expect(birth[0]).toBe(2020);
+    expect(birth[birth.length - 1]).toBe(2026);
+    expect(birth).not.toContain(2046);
+    const schedule = yearPage(2026, 1900, 2046);
+    expect(schedule).toContain(2020);
+    expect(schedule).not.toContain(2046);
+    expect(yearPage(1987, 1900, 2026)).toEqual([
+      1980, 1981, 1982, 1983, 1984, 1985, 1986, 1987, 1988, 1989, 1990, 1991,
+    ]);
+  });
+
+  it('filters years by the digits typed, newest first', () => {
+    expect(matchingYears(1900, 2026, '1987')).toEqual([1987]);
+    expect(matchingYears(1900, 2026, '198')).toEqual([
+      1989, 1988, 1987, 1986, 1985, 1984, 1983, 1982, 1981, 1980,
+    ]);
+    expect(matchingYears(1900, 2026, '')[0]).toBe(2026);
+    expect(matchingYears(1900, 2026, '18')).toEqual([]);
   });
 
   it('reads a four-digit year and a clock time', () => {

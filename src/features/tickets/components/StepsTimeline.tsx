@@ -224,6 +224,12 @@ export function StepsTimeline({
                     isSubmitting={isSubmitting}
                     serverErrors={serverErrors}
                     comfortable={comfortable}
+                    bypassFieldEdit={canDecideAny}
+                    submitLabel={
+                      canDecideAny && step.role_id && step.role_id !== user?.role_id
+                        ? 'tickets.decideAsAdmin'
+                        : 'tickets.decide'
+                    }
                     onSubmit={(values) => void submitFields(step, values)}
                   />
                 </div>

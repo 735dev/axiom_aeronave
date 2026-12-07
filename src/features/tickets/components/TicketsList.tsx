@@ -1,6 +1,7 @@
 import { AlertTriangle, MessageSquare, Paperclip, Plane } from 'lucide-react';
 import { Badge } from '@/shared/components/ui/badge';
 import { Column, DataTable } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { useT } from '@/shared/hooks/useT';
 import { formatDateTime } from '@/shared/utils/formatters';
 import { Ticket } from '../types/ticket.types';
@@ -108,6 +109,7 @@ export function TicketsList({ items, isLoading, compact }: Props) {
       emptyMessage="tickets.empty"
       rowHref={(ticket) => `/tickets/${ticket.id}`}
       rowClassName={(ticket) => (isOverdue(ticket) ? 'border-l-2 border-l-destructive' : undefined)}
+      actions={(ticket) => <TableActions detailTo={`/tickets/${ticket.id}`} />}
     />
   );
 }

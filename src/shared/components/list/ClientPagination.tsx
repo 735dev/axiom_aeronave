@@ -1,4 +1,4 @@
-import { PAGE_SIZE_OPTIONS, PaginatedComplete } from '@/shared/components/pagination/PaginatedComplete';
+import { PaginatedComplete } from '@/shared/components/pagination/PaginatedComplete';
 import { useClientList } from '@/shared/hooks/useClientList';
 
 type ClientList = Pick<
@@ -7,11 +7,11 @@ type ClientList = Pick<
 >;
 
 /**
- * Paginación de una lista en memoria. Con menos registros que la página mínima
- * no hay nada que paginar y el control no aparece.
+ * Paginación de una lista en memoria. Con filas siempre muestra el mismo pie
+ * que el resto de tablas (rango y cuántos por página).
  */
 export function ClientPagination({ list }: { list: ClientList }) {
-  if (list.total <= (PAGE_SIZE_OPTIONS[0] ?? 10)) return null;
+  if (list.total === 0) return null;
   return (
     <PaginatedComplete
       page={list.page}

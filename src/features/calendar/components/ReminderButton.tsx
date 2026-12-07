@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createCalendarEvent, eventStart } from '../api';
+import { LabeledField } from '@/shared/components/form/LabeledField';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { useT } from '@/shared/hooks/useT';
@@ -62,14 +63,21 @@ export function ReminderButton({ ticketId, code, title, date, time, inac }: Prop
   }
 
   return (
-    <div className="grid gap-2">
-      <Input aria-label={t('calendar.eventTitle')} value={eventTitle} onChange={(event) => setEventTitle(event.target.value)} />
+    <div className="grid gap-3">
+      <LabeledField label={t('calendar.eventTitle')}>
+        <Input aria-label={t('calendar.eventTitle')} value={eventTitle} onChange={(event) => setEventTitle(event.target.value)} />
+      </LabeledField>
       <div className="grid gap-2 sm:grid-cols-2">
-        <Input aria-label={t('calendar.date')} type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} />
-        <Input aria-label={t('calendar.time')} type="time" value={eventTime} onChange={(event) => setEventTime(event.target.value)} />
+        <LabeledField label={t('calendar.date')}>
+          <Input aria-label={t('calendar.date')} type="date" value={eventDate} onChange={(event) => setEventDate(event.target.value)} />
+        </LabeledField>
+        <LabeledField label={t('calendar.time')}>
+          <Input aria-label={t('calendar.time')} type="time" value={eventTime} onChange={(event) => setEventTime(event.target.value)} />
+        </LabeledField>
       </div>
+      <LabeledField label={t('calendar.reminder')}>
       <select
-        className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+        className="h-10 w-full rounded-lg border border-input bg-secondary px-3 text-sm"
         aria-label={t('calendar.reminder')}
         value={remind}
         onChange={(event) => setRemind(event.target.value)}
@@ -80,7 +88,10 @@ export function ReminderButton({ ticketId, code, title, date, time, inac }: Prop
         <option value="1440">{t('calendar.day')}</option>
         <option value="2880">{t('calendar.twoDays')}</option>
       </select>
-      <Input aria-label={t('calendar.notes')} value={notes} onChange={(event) => setNotes(event.target.value)} />
+      </LabeledField>
+      <LabeledField label={t('calendar.notes')}>
+        <Input aria-label={t('calendar.notes')} value={notes} onChange={(event) => setNotes(event.target.value)} />
+      </LabeledField>
       <div className="flex gap-2">
         <Button type="button" size="sm" disabled={busy || !eventTitle.trim() || !eventDate} onClick={() => void save()}>
           {t('calendar.save')}

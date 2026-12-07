@@ -25,19 +25,19 @@ export function Logo({ className, showText = true, light = false }: LogoProps) {
       />
       {showText &&
         (light ? (
-          <img src="/logotipo-blanco.png" alt={ALT} className="h-5 w-auto" />
+          <img src="/logotipo-blanco.png" alt={ALT} className="h-5 w-auto max-w-[42vw] object-contain object-left" />
         ) : (
           <>
             <img
               src="/logotipo-negro.png"
               alt={ALT}
-              className="block h-5 w-auto dark:hidden"
+              className="block h-5 w-auto max-w-[42vw] object-contain object-left dark:hidden"
             />
             <img
               src="/logotipo-blanco.png"
               alt=""
               aria-hidden="true"
-              className="hidden h-5 w-auto dark:block"
+              className="hidden h-5 w-auto max-w-[42vw] object-contain object-left dark:block"
             />
           </>
         ))}

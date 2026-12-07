@@ -2,6 +2,17 @@ import { apiAxios } from '@/shared/api/api';
 import { handleErrorAxios, handleMessageAxios, isSuccessfully, qs } from '@/shared/api/handlers';
 import { ApiResult } from '@/shared/api/types';
 
+export interface CalendarAssignee {
+  id: string;
+  full_name: string;
+}
+
+export interface CalendarPerson {
+  id: string;
+  full_name: string;
+  role_name: string;
+}
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -12,6 +23,7 @@ export interface CalendarEvent {
   ticket_id?: string | null;
   created_by_name: string;
   reminded_at?: string | null;
+  assignees?: CalendarAssignee[];
 }
 
 export interface CalendarEventInput {
@@ -20,6 +32,7 @@ export interface CalendarEventInput {
   remind_minutes: number | null;
   notes?: string | null;
   ticket_id?: string | null;
+  assignee_ids?: string[];
 }
 
 export async function getCalendarEvents(start: string, end: string): Promise<ApiResult<CalendarEvent[]>> {
@@ -36,6 +49,29 @@ export async function createCalendarEvent(input: CalendarEventInput): Promise<Ap
   try {
     const res = await apiAxios.post({ url: '/calendar/', data: input as never });
     if (isSuccessfully(res.status, res.data, 'id')) return { ok: true, data: res.data };
+    return handleMessageAxios(res.data);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
+export async function updateCalendarEvent(
+  id: string,
+  input: { assignee_ids: string[] },
+): Promise<ApiResult<CalendarEvent>> {
+  try {
+    const res = await apiAxios.patch({ url: `/calendar/${id}/`, data: input as never });
+    if (isSuccessfully(res.status, res.data, 'id')) return { ok: true, data: res.data };
+    return handleMessageAxios(res.data);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
+export async function getCalendarPeople(): Promise<ApiResult<CalendarPerson[]>> {
+  try {
+    const res = await apiAxios.get({ url: '/calendar/people/' });
+    if (isSuccessfully(res.status, res.data)) return { ok: true, data: res.data as CalendarPerson[] };
     return handleMessageAxios(res.data);
   } catch (e) {
     return handleErrorAxios(e as never);

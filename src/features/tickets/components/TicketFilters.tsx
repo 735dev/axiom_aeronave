@@ -55,7 +55,7 @@ export function TicketFilters({
 
   const chip = (active: boolean) =>
     cn(
-      'shrink-0 rounded-full border border-border px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors duration-200 ease-apple hover:border-foreground/25 hover:text-foreground',
+      'inline-flex h-11 shrink-0 items-center rounded-full border border-border px-3.5 text-[13px] font-medium text-muted-foreground transition-colors duration-200 ease-apple hover:border-foreground/25 hover:text-foreground',
       active && 'border-primary bg-primary text-primary-foreground hover:text-primary-foreground',
     );
 
@@ -71,7 +71,7 @@ export function TicketFilters({
         onClear={onClear}
         actions={actions}
         leading={
-          <label className="flex min-w-36 flex-col gap-1 text-xs font-medium text-muted-foreground">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground md:min-w-36">
             {t('tickets.view')}
             <Select
               className="h-9"
@@ -88,7 +88,7 @@ export function TicketFilters({
       />
 
       {/* Tipos y estado en la misma fila. El estado depende del tipo elegido. */}
-      <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
+      <div className="flex min-w-0 max-w-full items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button
           type="button"
           className={chip(!filters.type_code)}

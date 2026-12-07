@@ -226,6 +226,7 @@ export const roles: Role[] = [
     description: 'Carga requerimientos y reporta novedades técnicas.',
     is_system: false,
     is_active: true,
+    sees_full_ticket: false,
     permissions: [
       'tickets.view',
       'tickets.create',
@@ -242,6 +243,7 @@ export const roles: Role[] = [
     description: 'Segundo de la tripulación fija de una aeronave.',
     is_system: false,
     is_active: true,
+    sees_full_ticket: false,
     permissions: [
       'tickets.view',
       'tickets.create',
@@ -258,6 +260,7 @@ export const roles: Role[] = [
     description: 'Responde reportes técnicos y define el estado de la aeronave.',
     is_system: false,
     is_active: true,
+    sees_full_ticket: false,
     permissions: [
       'tickets.view',
       'tickets.edit',
@@ -272,6 +275,7 @@ export const roles: Role[] = [
     description: 'Carga catering, traslados y consumibles.',
     is_system: false,
     is_active: true,
+    sees_full_ticket: false,
     permissions: [
       'tickets.view',
       'tickets.create',
@@ -329,6 +333,7 @@ export const roles: Role[] = [
     description: 'Seguridad de aviación: coordina traslados al taller y retorno al hangar, y firma el cierre.',
     is_system: false,
     is_active: true,
+    sees_full_ticket: false,
     permissions: ['tickets.view', 'tickets.edit', 'notifications.view'],
     users_count: 1,
   },

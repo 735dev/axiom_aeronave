@@ -5,11 +5,13 @@ import { getPersons } from '@/features/clients/api';
 import { Person } from '@/features/clients/types';
 import { Attachment, Passenger } from '../types/ticket.types';
 import { attachPassport, manifestFiles } from '../passengers/passport';
+import { DateTimeField } from '@/shared/components/form/DateTimeField';
+import { LabeledField } from '@/shared/components/form/LabeledField';
+import { NationalityField } from '@/shared/components/form/NationalityField';
 import { Select } from '@/shared/components/ui/select';
 import { AttachmentRejected, toAttachmentInput } from '../utils/prepareFile';
 
 const PERSON_FLAGS = [
-  ['is_minor', 'passengers.minor'],
   ['has_disability', 'passengers.disability'],
   ['needs_wheelchair', 'passengers.wheelchair'],
   ['has_minor_permit', 'passengers.minorPermit'],
@@ -230,6 +232,7 @@ export function PassengersPanel({
         }}
       />
       {clientId && directory.length > 0 && (
+        <LabeledField label={t('passengers.pickPerson')}>
         <Select
           aria-label={t('passengers.pickPerson')}
           defaultValue=""
@@ -261,45 +264,58 @@ export function PassengersPanel({
             </option>
           ))}
         </Select>
+        </LabeledField>
       )}
       {rows.map((row, index) => (
         <div key={row.id} className="space-y-2 rounded-md border border-border p-3">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
             <div className="grid gap-2 sm:grid-cols-3">
-              <Input
-                placeholder={t('passengers.name')}
-                value={row.full_name}
-                onChange={(e) => set(index, { full_name: e.target.value })}
-              />
-              <Input
-                className="data"
-                placeholder={t('passengers.document')}
-                value={row.document}
-                onChange={(e) => set(index, { document: e.target.value })}
-              />
-              <Input
-                placeholder={t('passengers.nationality')}
-                value={row.nationality ?? ''}
-                onChange={(e) => set(index, { nationality: e.target.value })}
-              />
-              <Input
-                type="date"
-                aria-label={t('passengers.birthDate')}
-                value={row.birth_date ?? ''}
-                onChange={(e) => set(index, { birth_date: e.target.value })}
-              />
-              <Input
-                className="data"
-                placeholder={t('passengers.passportNumber')}
-                value={row.passport_number ?? ''}
-                onChange={(e) => set(index, { passport_number: e.target.value })}
-              />
-              <Input
-                type="date"
-                aria-label={t('passengers.passportExpires')}
-                value={row.passport_expires_on ?? ''}
-                onChange={(e) => set(index, { passport_expires_on: e.target.value })}
-              />
+              <LabeledField label={t('passengers.name')}>
+                <Input
+                  placeholder={t('passengers.name')}
+                  value={row.full_name}
+                  onChange={(e) => set(index, { full_name: e.target.value })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.document')}>
+                <Input
+                  className="data"
+                  placeholder={t('passengers.document')}
+                  value={row.document}
+                  onChange={(e) => set(index, { document: e.target.value })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.nationality')}>
+                <NationalityField
+                  value={row.nationality ?? ''}
+                  onChange={(nationality) => set(index, { nationality })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.birthDate')}>
+                <DateTimeField
+                  kind="date"
+                  yearFirst
+                  ariaLabel={t('passengers.birthDate')}
+                  value={row.birth_date ?? ''}
+                  onChange={(birth_date) => set(index, { birth_date })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.passportNumber')}>
+                <Input
+                  className="data"
+                  placeholder={t('passengers.passportNumber')}
+                  value={row.passport_number ?? ''}
+                  onChange={(e) => set(index, { passport_number: e.target.value })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.passportExpires')}>
+                <DateTimeField
+                  kind="date"
+                  ariaLabel={t('passengers.passportExpires')}
+                  value={row.passport_expires_on ?? ''}
+                  onChange={(passport_expires_on) => set(index, { passport_expires_on })}
+                />
+              </LabeledField>
             </div>
             <div className="flex items-center gap-1">
             {passportOf(row) && (

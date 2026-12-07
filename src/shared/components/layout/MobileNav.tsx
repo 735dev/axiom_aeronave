@@ -56,7 +56,7 @@ export function MobileNav() {
         </>
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-card md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
         {visible.map(({ key, to, label, Icon }) => (
           <NavLink key={key} to={to} className={itemClass(matchesRoute(to, pathname))}>
             <Icon className="h-5 w-5 shrink-0" />

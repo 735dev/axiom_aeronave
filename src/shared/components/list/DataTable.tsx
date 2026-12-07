@@ -138,7 +138,11 @@ export function DataTable<T>({
                 {t(c.header)}
               </th>
             ))}
-            {actions && <th scope="col" className="px-4 py-3" aria-label={t('list.actions')} />}
+            {actions && (
+              <th scope="col" className="label-strip whitespace-nowrap px-4 py-3 text-right font-normal">
+                {t('list.actions')}
+              </th>
+            )}
           </tr>
         </thead>
         <tbody className="divide-y divide-border">

@@ -9,6 +9,7 @@ import { FieldDef, Passenger, StepDef } from '../types/ticket.types';
 import { Card, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { nationalityLabel } from '@/shared/data/nationalities';
 import { useT } from '@/shared/hooks/useT';
 
 const CATALOGS: CatalogKey[] = [
@@ -195,10 +196,9 @@ export function OperationGlance({
                   <ul className="space-y-2">
                     {people.map((person) => {
                       const marks = [
-                        flag(person.is_minor, 'passengers.minor'),
                         flag(person.has_disability, 'passengers.disability'),
                         flag(person.needs_wheelchair, 'passengers.wheelchair'),
-                        person.nationality,
+                        nationalityLabel(person.nationality),
                       ].filter(Boolean);
                       return (
                         <li key={person.id} className="text-sm">

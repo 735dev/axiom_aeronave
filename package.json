@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:real": "playwright test -c playwright.real.config.ts",
-    "android:apk:real": "CAP_DEBUG_REAL=1 VITE_PUBLIC_USE_MOCKS=false VITE_PUBLIC_URL_API=http://10.0.2.2:8100/api VITE_PUBLIC_URL_VERSION=/v1 npm run android:apk"
+    "android:apk:real": "CAP_DEBUG_REAL=1 VITE_PUBLIC_USE_MOCKS=false VITE_PUBLIC_URL_API=http://10.0.2.2:8100/api VITE_PUBLIC_URL_VERSION=/v1 npm run android:apk",
+    "android:apk:qa": "CAP_QA=1 npx cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.10",

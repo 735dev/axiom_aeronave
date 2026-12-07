@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Controller, useFormContext, useFormState, useWatch } from 'react-hook-form';
 import {
@@ -25,6 +25,15 @@ import { cn } from '@/shared/utils/cn';
 type StopDraft = StopRow & LegPeople;
 
 const EMPTY_PEOPLE: LegPeople = { adults: '', minors: '', seniors: '' };
+
+function FieldSlot({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid min-w-0 content-end gap-1">
+      <span className="text-xs leading-tight text-muted-foreground">{label}</span>
+      {children}
+    </div>
+  );
+}
 
 /**
  * The flight in order: origin (date, time, who boards), destination (date, time),
@@ -105,7 +114,7 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
     const known = airports.some((option) => option.value === value);
     return (
       <Select aria-label={aria} disabled={readOnly} className={controlClass} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{t('common.optional')}</option>
+        <option value="">{t('common.selectRequired')}</option>
         {value && !known && <option value={value}>{value}</option>}
         {airports.map((option) => (
           <option key={option.value} value={option.value}>
@@ -118,23 +127,21 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
 
   function peopleInputs(people: LegPeople, onChange: (patch: Partial<LegPeople>) => void) {
     return (['adults', 'minors', 'seniors'] as const).map((key) => (
-      <Input
-        key={key}
-        type="number"
-        min={0}
-        step={1}
-        inputMode="numeric"
-        aria-label={t(`tickets.boarding.${key}`)}
-        disabled={readOnly}
-        className={controlClass}
-        value={people[key]}
-        onChange={(event) => onChange({ [key]: event.target.value })}
-      />
+      <FieldSlot key={key} label={t(`tickets.boarding.${key}`)}>
+        <Input
+          type="number"
+          min={0}
+          step={1}
+          inputMode="numeric"
+          aria-label={t(`tickets.boarding.${key}`)}
+          disabled={readOnly}
+          className={controlClass}
+          value={people[key]}
+          onChange={(event) => onChange({ [key]: event.target.value })}
+        />
+      </FieldSlot>
     ));
   }
-
-  const whenColumns = 'grid-cols-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))]';
-  const arrivalColumns = 'grid-cols-2 sm:grid-cols-[10rem_8.5rem]';
 
   return (
     <div className="grid gap-4 rounded-md border border-border p-3">
@@ -148,49 +155,52 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
               commit(originPeople, stops, code);
             }, t('tickets.route.origin'))}
           </div>
-          <div className={cn('grid gap-2', whenColumns)}>
-          <span className="text-xs text-muted-foreground">{t('tickets.route.date')}</span>
-          <span className="text-xs text-muted-foreground">{t('tickets.route.time')}</span>
-          <span className="text-xs text-muted-foreground">{t('tickets.boarding.adults')}</span>
-          <span className="text-xs text-muted-foreground">{t('tickets.boarding.minors')}</span>
-          <span className="text-xs text-muted-foreground">{t('tickets.boarding.seniors')}</span>
-          <Controller
-            name="date"
-            control={control}
-            render={({ field, fieldState }) => (
-              <div>
-                <DateTimeField
-                  kind="date"
-                  value={typeof field.value === 'string' ? field.value : ''}
-                  disabled={readOnly}
-                  className={controlClass}
-                  onChange={field.onChange}
-                />
-                {fieldState.error && (
-                  <small className="mt-1 block text-destructive">{t(fieldState.error.message ?? 'errors.invalid')}</small>
-                )}
-              </div>
-            )}
-          />
-          <Controller
-            name="departure_time"
-            control={control}
-            render={({ field, fieldState }) => (
-              <div>
-                <DateTimeField
-                  kind="time"
-                  value={typeof field.value === 'string' ? field.value : ''}
-                  disabled={readOnly}
-                  className={controlClass}
-                  onChange={field.onChange}
-                />
-                {fieldState.error && (
-                  <small className="mt-1 block text-destructive">{t(fieldState.error.message ?? 'errors.invalid')}</small>
-                )}
-              </div>
-            )}
-          />
-          {peopleInputs(originPeople, (patch) => commit({ ...originPeople, ...patch }, stops))}
+          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))]">
+          <FieldSlot label={t('tickets.route.originDate')}>
+            <Controller
+              name="date"
+              control={control}
+              render={({ field, fieldState }) => (
+                <div>
+                  <DateTimeField
+                    kind="date"
+                    ariaLabel={t('tickets.route.originDate')}
+                    value={typeof field.value === 'string' ? field.value : ''}
+                    disabled={readOnly}
+                    className={controlClass}
+                    onChange={field.onChange}
+                  />
+                  {fieldState.error && (
+                    <small className="mt-1 block text-destructive">{t(fieldState.error.message ?? 'errors.invalid')}</small>
+                  )}
+                </div>
+              )}
+            />
+          </FieldSlot>
+          <FieldSlot label={t('tickets.route.originTime')}>
+            <Controller
+              name="departure_time"
+              control={control}
+              render={({ field, fieldState }) => (
+                <div>
+                  <DateTimeField
+                    kind="time"
+                    ariaLabel={t('tickets.route.originTime')}
+                    value={typeof field.value === 'string' ? field.value : ''}
+                    disabled={readOnly}
+                    className={controlClass}
+                    onChange={field.onChange}
+                  />
+                  {fieldState.error && (
+                    <small className="mt-1 block text-destructive">{t(fieldState.error.message ?? 'errors.invalid')}</small>
+                  )}
+                </div>
+              )}
+            />
+          </FieldSlot>
+          <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
+            {peopleInputs(originPeople, (patch) => commit({ ...originPeople, ...patch }, stops))}
+          </div>
           </div>
         </div>
         {errors.origin && (
@@ -209,35 +219,39 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
               render={({ field }) => airportSelect(typeof field.value === 'string' ? field.value : '', field.onChange, t('tickets.route.destination'))}
             />
           </div>
-          <div className={cn('grid gap-2', arrivalColumns)}>
-          <span className="text-xs text-muted-foreground">{t('tickets.route.date')}</span>
-          <span className="text-xs text-muted-foreground">{t('tickets.route.time')}</span>
-          <Controller
-            name="destination_date"
-            control={control}
-            render={({ field }) => (
-              <DateTimeField
-                kind="date"
-                value={typeof field.value === 'string' ? field.value : ''}
-                disabled={readOnly}
-                className={controlClass}
-                onChange={field.onChange}
-              />
-            )}
-          />
-          <Controller
-            name="destination_time"
-            control={control}
-            render={({ field }) => (
-              <DateTimeField
-                kind="time"
-                value={typeof field.value === 'string' ? field.value : ''}
-                disabled={readOnly}
-                className={controlClass}
-                onChange={field.onChange}
-              />
-            )}
-          />
+          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem]">
+          <FieldSlot label={t('tickets.route.destinationDate')}>
+            <Controller
+              name="destination_date"
+              control={control}
+              render={({ field }) => (
+                <DateTimeField
+                  kind="date"
+                  ariaLabel={t('tickets.route.destinationDate')}
+                  value={typeof field.value === 'string' ? field.value : ''}
+                  disabled={readOnly}
+                  className={controlClass}
+                  onChange={field.onChange}
+                />
+              )}
+            />
+          </FieldSlot>
+          <FieldSlot label={t('tickets.route.destinationTime')}>
+            <Controller
+              name="destination_time"
+              control={control}
+              render={({ field }) => (
+                <DateTimeField
+                  kind="time"
+                  ariaLabel={t('tickets.route.destinationTime')}
+                  value={typeof field.value === 'string' ? field.value : ''}
+                  disabled={readOnly}
+                  className={controlClass}
+                  onChange={field.onChange}
+                />
+              )}
+            />
+          </FieldSlot>
           </div>
         </div>
         {errors.destination && (
@@ -256,34 +270,42 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
                   next[index] = { ...row, airport: code };
                   commit(originPeople, next);
                 }, t('tickets.stops.airport'))}
-                <div className={cn('grid gap-2', whenColumns, 'sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))_auto]')}>
-                <DateTimeField
-                  kind="date"
-                  value={row.date}
-                  disabled={readOnly}
-                  className={controlClass}
-                  onChange={(date) => {
+                <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))_auto]">
+                <FieldSlot label={t('tickets.route.stopDate')}>
+                  <DateTimeField
+                    kind="date"
+                    ariaLabel={t('tickets.route.stopDate')}
+                    value={row.date}
+                    disabled={readOnly}
+                    className={controlClass}
+                    onChange={(date) => {
+                      const next = stops.slice();
+                      next[index] = { ...row, date };
+                      commit(originPeople, next);
+                    }}
+                  />
+                </FieldSlot>
+                <FieldSlot label={t('tickets.route.stopTime')}>
+                  <DateTimeField
+                    kind="time"
+                    ariaLabel={t('tickets.route.stopTime')}
+                    value={row.time}
+                    disabled={readOnly}
+                    className={controlClass}
+                    onChange={(time) => {
+                      const next = stops.slice();
+                      next[index] = { ...row, time };
+                      commit(originPeople, next);
+                    }}
+                  />
+                </FieldSlot>
+                <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
+                  {peopleInputs(row, (patch) => {
                     const next = stops.slice();
-                    next[index] = { ...row, date };
+                    next[index] = { ...row, ...patch };
                     commit(originPeople, next);
-                  }}
-                />
-                <DateTimeField
-                  kind="time"
-                  value={row.time}
-                  disabled={readOnly}
-                  className={controlClass}
-                  onChange={(time) => {
-                    const next = stops.slice();
-                    next[index] = { ...row, time };
-                    commit(originPeople, next);
-                  }}
-                />
-                {peopleInputs(row, (patch) => {
-                  const next = stops.slice();
-                  next[index] = { ...row, ...patch };
-                  commit(originPeople, next);
-                })}
+                  })}
+                </div>
                 {!readOnly && (
                   <Button
                     type="button"

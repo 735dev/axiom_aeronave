@@ -12,6 +12,7 @@ import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { PaginatedComplete } from '@/shared/components/pagination/PaginatedComplete';
 import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { ExportButton } from '@/shared/components/list/ExportButton';
 import { ImportDialog } from '@/shared/components/list/ImportDialog';
 import { getRoleOptions } from '@/shared/auth/accessApi';
@@ -157,17 +158,14 @@ export function UsersPage() {
   ];
 
   const renderActions = (user: AppUser) => (
-    <>
-      <Button size="sm" variant="outline" onClick={() => setEditing(user)}>
-        {t('common.edit')}
-      </Button>
-      <Button size="sm" variant="ghost" onClick={() => setPermissionsFor(user)}>
+    <TableActions onEdit={() => setEditing(user)}>
+      <Button size="sm" variant="ghost" type="button" onClick={() => setPermissionsFor(user)}>
         {t('users.permissions')}
       </Button>
-      <Button size="sm" variant="ghost" onClick={() => void onToggleActive(user)}>
+      <Button size="sm" variant="ghost" type="button" onClick={() => void onToggleActive(user)}>
         {user.is_active ? t('users.deactivate') : t('users.activate')}
       </Button>
-    </>
+    </TableActions>
   );
 
   return (

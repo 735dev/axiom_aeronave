@@ -91,7 +91,6 @@ export const ticketTypes: TicketType[] = [
     tickets_count: 0,
     fields: [
       field('date', 'Fecha', 'date', 1, { required: true, width: 'half', role: 'accounting_date' }),
-      field('control_number', 'Número de control TVOA', 'text', 2, { width: 'half', read_only: true, help: 'Asignado automáticamente por el sistema.' }),
       field('aircraft', 'Matrícula', 'select', 3, { catalog: 'aircrafts', required: true, width: 'half', role: 'aircraft' }),
       field('aircraft_brand', 'Marca', 'select', 4, { catalog: 'aircraft_brands', width: 'half', role: 'aircraft_brand', read_only: true, help: 'Sale de la matrícula. No se vuelve a escribir.' }),
       field('aircraft_model', 'Modelo', 'select', 5, { catalog: 'aircraft_models', width: 'half', role: 'aircraft_model', depends_on: 'aircraft_brand', read_only: true, help: 'Sale de la matrícula. No se vuelve a escribir.' }),

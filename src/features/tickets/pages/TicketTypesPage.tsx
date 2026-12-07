@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LayoutList, Lock, Plus, Trash2 } from 'lucide-react';
+import { LayoutList, Lock, Plus } from 'lucide-react';
 import { useTicketTypes } from '../hooks/useTickets';
 import { TicketTypeForm } from '../components/builder/TicketTypeForm';
 import { deleteTicketType, updateTicketType } from '../api/ticketsApi';
@@ -11,6 +11,7 @@ import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { ExportButton } from '@/shared/components/list/ExportButton';
 import { ClientPagination } from '@/shared/components/list/ClientPagination';
 import { DataTable, Column } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { useClientList } from '@/shared/hooks/useClientList';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
@@ -168,19 +169,15 @@ export function TicketTypesPanel() {
         isLoading={isLoading}
         emptyMessage={types.length > 0 ? 'list.noResults' : 'common.empty'}
         actions={(type) => (
-          <>
-            <Button size="sm" variant="outline" onClick={() => setEditing(type)}>
-              {t('ticketTypes.editForm')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => void onToggle(type)}>
+          <TableActions
+            onEdit={() => setEditing(type)}
+            editLabel={t('ticketTypes.editForm')}
+            onDelete={type.is_system ? undefined : () => onDelete(type)}
+          >
+            <Button size="sm" variant="ghost" type="button" onClick={() => void onToggle(type)}>
               {type.is_active ? t('catalogs.disable') : t('catalogs.enable')}
             </Button>
-            {!type.is_system && (
-              <Button size="sm" variant="ghost" onClick={() => onDelete(type)}>
-                <Trash2 className="h-4 w-4 text-red-500" />
-              </Button>
-            )}
-          </>
+          </TableActions>
         )}
       />
 

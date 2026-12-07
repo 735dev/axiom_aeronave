@@ -198,7 +198,7 @@ export function AuditPage() {
         actions={(event) => (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
             aria-expanded={open.has(event.id)}
             onClick={() => toggle(event.id)}

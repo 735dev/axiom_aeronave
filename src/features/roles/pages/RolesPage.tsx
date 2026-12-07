@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { Plus, ShieldCheck, Users } from 'lucide-react';
 import { useRoles } from '../hooks/useRoles';
 import { RoleForm } from '../components/RoleForm';
 import { deleteRole, getRoles } from '../api/rolesApi';
@@ -15,6 +15,7 @@ import { fetchAllPages } from '@/shared/utils/fetchAllPages';
 import { Can } from '@/shared/components/auth/Can';
 import { useCan } from '@/shared/hooks/useCan';
 import { Column, DataTable } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { AdminTabs } from '@/shared/components/layout/AdminTabs';
 import { useT } from '@/shared/hooks/useT';
@@ -111,16 +112,10 @@ export function RolesPage() {
   ];
 
   const renderActions = (role: Role) => (
-    <>
-      <Button size="sm" variant="outline" onClick={() => setEditing(role)}>
-        {t('common.edit')}
-      </Button>
-      {!role.is_system && (
-        <Button size="sm" variant="ghost" onClick={() => onDelete(role)}>
-          <Trash2 className="h-4 w-4 text-red-500" />
-        </Button>
-      )}
-    </>
+    <TableActions
+      onEdit={() => setEditing(role)}
+      onDelete={role.is_system ? undefined : () => onDelete(role)}
+    />
   );
 
   return (

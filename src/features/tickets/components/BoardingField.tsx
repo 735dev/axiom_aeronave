@@ -11,6 +11,7 @@ import {
   type BoardingRow,
 } from '../utils/operationRules';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { LabeledField } from '@/shared/components/form/LabeledField';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -80,46 +81,41 @@ export function BoardingField({
     <div>
       <Label className={cn('mb-1.5 block', comfortable && 'text-base')}>{label}</Label>
       <div className="grid gap-2">
-        {rows.length > 0 && (
-          <div className={cn('hidden gap-2 px-0.5 text-xs text-muted-foreground sm:grid', columns)}>
-            <span>{t('tickets.boarding.airport')}</span>
-            <span>{t('tickets.boarding.adults')}</span>
-            <span>{t('tickets.boarding.minors')}</span>
-            <span>{t('tickets.boarding.seniors')}</span>
-          </div>
-        )}
         {rows.map((row, index) => {
           const known = airports.some((option) => option.value === row.airport);
           return (
-            <div key={index} className={cn('grid gap-2', columns)}>
-              <Select
-                aria-label={t('tickets.boarding.airport')}
-                disabled={readOnly}
-                className={controlClass}
-                value={row.airport}
-                onChange={(event) => edit(index, { airport: event.target.value })}
-              >
-                <option value="">{t('common.optional')}</option>
-                {row.airport && !known && <option value={row.airport}>{row.airport}</option>}
-                {airports.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-              {(['adults', 'minors', 'seniors'] as const).map((key) => (
-                <Input
-                  key={key}
-                  type="number"
-                  min={0}
-                  step={1}
-                  inputMode="numeric"
-                  aria-label={t(`tickets.boarding.${key}`)}
+            <div key={index} className={cn('grid items-end gap-2', columns)}>
+              <LabeledField label={t('tickets.boarding.airport')}>
+                <Select
+                  aria-label={t('tickets.boarding.airport')}
                   disabled={readOnly}
                   className={controlClass}
-                  value={row[key]}
-                  onChange={(event) => edit(index, { [key]: event.target.value })}
-                />
+                  value={row.airport}
+                  onChange={(event) => edit(index, { airport: event.target.value })}
+                >
+                  <option value="">{t('common.selectRequired')}</option>
+                  {row.airport && !known && <option value={row.airport}>{row.airport}</option>}
+                  {airports.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </LabeledField>
+              {(['adults', 'minors', 'seniors'] as const).map((key) => (
+                <LabeledField key={key} label={t(`tickets.boarding.${key}`)}>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={1}
+                    inputMode="numeric"
+                    aria-label={t(`tickets.boarding.${key}`)}
+                    disabled={readOnly}
+                    className={controlClass}
+                    value={row[key]}
+                    onChange={(event) => edit(index, { [key]: event.target.value })}
+                  />
+                </LabeledField>
               ))}
               {!readOnly && (
                 <Button

@@ -8,11 +8,13 @@ import { ClientQuery, createClient, getClients, updateClient } from '../api';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { LabeledField } from '@/shared/components/form/LabeledField';
 import { Input } from '@/shared/components/ui/input';
 import { Select } from '@/shared/components/ui/select';
 import { PaginatedComplete } from '@/shared/components/pagination/PaginatedComplete';
 import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { Column, DataTable } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { Can } from '@/shared/components/auth/Can';
 import { useCan } from '@/shared/hooks/useCan';
 import { PERMISSIONS } from '@/shared/auth/permissions';
@@ -208,6 +210,7 @@ export function ClientsPage() {
         isLoading={list.isLoading}
         emptyMessage="clients.empty"
         onRowClick={can(PERMISSIONS.clientsManage) ? openEdit : undefined}
+        actions={can(PERMISSIONS.clientsManage) ? (row) => <TableActions onEdit={() => openEdit(row)} /> : undefined}
       />
       <PaginatedComplete
         page={list.page}
@@ -229,30 +232,42 @@ export function ClientsPage() {
                   {t('clients.code')}: <span className="data text-foreground">{editingCode}</span>
                 </p>
               )}
-              <Input
-                placeholder={t('clients.name')}
-                value={draft.full_name}
-                onChange={(e) => setDraft({ ...draft, full_name: e.target.value })}
-              />
-              <Select value={draft.kind} onChange={(e) => onKind(e.target.value as ClientPayload['kind'])}>
-                <option value="natural">{t('clients.natural')}</option>
-                <option value="legal">{t('clients.legal')}</option>
-              </Select>
-              <Input
-                className="data"
-                placeholder={draft.kind === 'legal' ? t('clients.doc.rif') : t('clients.doc.cedula')}
-                aria-label={draft.kind === 'legal' ? t('clients.doc.rif') : t('clients.doc.cedula')}
-                value={draft.document_number}
-                onChange={(e) => setDraft({ ...draft, document_number: e.target.value })}
-              />
-              {draft.kind === 'natural' && (
+              <LabeledField label={t('clients.name')}>
+                <Input
+                  placeholder={t('clients.name')}
+                  value={draft.full_name}
+                  onChange={(e) => setDraft({ ...draft, full_name: e.target.value })}
+                />
+              </LabeledField>
+              <LabeledField label={t('clients.kind')}>
+                <Select
+                  aria-label={t('clients.kind')}
+                  value={draft.kind}
+                  onChange={(e) => onKind(e.target.value as ClientPayload['kind'])}
+                >
+                  <option value="natural">{t('clients.natural')}</option>
+                  <option value="legal">{t('clients.legal')}</option>
+                </Select>
+              </LabeledField>
+              <LabeledField label={draft.kind === 'legal' ? t('clients.doc.rif') : t('clients.doc.cedula')}>
                 <Input
                   className="data"
-                  placeholder={t('clients.passport')}
-                  aria-label={t('clients.passport')}
-                  value={draft.passport_number ?? ''}
-                  onChange={(e) => setDraft({ ...draft, passport_number: e.target.value })}
+                  placeholder={draft.kind === 'legal' ? t('clients.doc.rif') : t('clients.doc.cedula')}
+                  aria-label={draft.kind === 'legal' ? t('clients.doc.rif') : t('clients.doc.cedula')}
+                  value={draft.document_number}
+                  onChange={(e) => setDraft({ ...draft, document_number: e.target.value })}
                 />
+              </LabeledField>
+              {draft.kind === 'natural' && (
+                <LabeledField label={t('clients.passport')}>
+                  <Input
+                    className="data"
+                    placeholder={t('clients.passport')}
+                    aria-label={t('clients.passport')}
+                    value={draft.passport_number ?? ''}
+                    onChange={(e) => setDraft({ ...draft, passport_number: e.target.value })}
+                  />
+                </LabeledField>
               )}
               <Button
                 disabled={

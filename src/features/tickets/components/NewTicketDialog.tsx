@@ -5,6 +5,9 @@ import { getClients } from '@/features/clients/api';
 import { Client } from '@/features/clients/types';
 import { Passenger } from '../types/ticket.types';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { DateTimeField } from '@/shared/components/form/DateTimeField';
+import { LabeledField } from '@/shared/components/form/LabeledField';
+import { NationalityField } from '@/shared/components/form/NationalityField';
 import { Select } from '@/shared/components/ui/select';
 import { Input } from '@/shared/components/ui/input';
 import { useCan } from '@/shared/hooks/useCan';
@@ -115,7 +118,6 @@ export function NewTicketDialog({
   });
 
   const personFlags = [
-    ['is_minor', 'passengers.minor'],
     ['has_disability', 'passengers.disability'],
     ['needs_wheelchair', 'passengers.wheelchair'],
     ['has_minor_permit', 'passengers.minorPermit'],
@@ -330,7 +332,7 @@ function DraftPeople({
   people: Passenger[];
   onPeople: Dispatch<SetStateAction<Passenger[]>>;
   onAdd: () => void;
-  flags: readonly (readonly ['is_minor' | 'has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
+  flags: readonly (readonly ['has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
 }) {
   const t = useT();
   const patch = (index: number, values: Partial<Passenger>) =>
@@ -355,27 +357,35 @@ function DraftPeople({
         <p className="text-sm font-medium">{t('passengers.title')}</p>
         {people.map((row, index) => (
           <div key={row.id} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2">
-            <Input
-              placeholder={t('passengers.name')}
-              value={row.full_name}
-              onChange={(event) => patch(index, { full_name: event.target.value })}
-            />
-            <Input
-              placeholder={t('passengers.document')}
-              value={row.document}
-              onChange={(event) => patch(index, { document: event.target.value })}
-            />
-            <Input
-              placeholder={t('passengers.nationality')}
-              value={row.nationality ?? ''}
-              onChange={(event) => patch(index, { nationality: event.target.value })}
-            />
-            <Input
-              type="date"
-              aria-label={t('passengers.birthDate')}
-              value={row.birth_date ?? ''}
-              onChange={(event) => patch(index, { birth_date: event.target.value })}
-            />
+            <LabeledField label={t('passengers.name')}>
+              <Input
+                placeholder={t('passengers.name')}
+                value={row.full_name}
+                onChange={(event) => patch(index, { full_name: event.target.value })}
+              />
+            </LabeledField>
+            <LabeledField label={t('passengers.document')}>
+              <Input
+                placeholder={t('passengers.document')}
+                value={row.document}
+                onChange={(event) => patch(index, { document: event.target.value })}
+              />
+            </LabeledField>
+            <LabeledField label={t('passengers.nationality')}>
+              <NationalityField
+                value={row.nationality ?? ''}
+                onChange={(nationality) => patch(index, { nationality })}
+              />
+            </LabeledField>
+            <LabeledField label={t('passengers.birthDate')}>
+              <DateTimeField
+                kind="date"
+                yearFirst
+                ariaLabel={t('passengers.birthDate')}
+                value={row.birth_date ?? ''}
+                onChange={(birth_date) => patch(index, { birth_date })}
+              />
+            </LabeledField>
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <input
                 type="checkbox"
@@ -396,17 +406,21 @@ function DraftPeople({
                 {t(label)}
               </label>
             ))}
-            <Input
-              placeholder={t('passengers.passportNumber')}
-              value={row.passport_number ?? ''}
-              onChange={(event) => patch(index, { passport_number: event.target.value })}
-            />
-            <Input
-              type="date"
-              aria-label={t('passengers.passportExpires')}
-              value={row.passport_expires_on ?? ''}
-              onChange={(event) => patch(index, { passport_expires_on: event.target.value })}
-            />
+            <LabeledField label={t('passengers.passportNumber')}>
+              <Input
+                placeholder={t('passengers.passportNumber')}
+                value={row.passport_number ?? ''}
+                onChange={(event) => patch(index, { passport_number: event.target.value })}
+              />
+            </LabeledField>
+            <LabeledField label={t('passengers.passportExpires')}>
+              <DateTimeField
+                kind="date"
+                ariaLabel={t('passengers.passportExpires')}
+                value={row.passport_expires_on ?? ''}
+                onChange={(passport_expires_on) => patch(index, { passport_expires_on })}
+              />
+            </LabeledField>
           </div>
         ))}
         <Button type="button" size="sm" variant="outline" onClick={onAdd}>

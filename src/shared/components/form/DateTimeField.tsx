@@ -10,6 +10,7 @@ import {
   formatIsoDate,
   formatMonth,
   formatTime,
+  matchingYears,
   monthGrid,
   monthLabels,
   parseIsoDate,
@@ -28,6 +29,10 @@ interface Props {
   onChange: (value: string) => void;
   label?: string;
   labelClassName?: string;
+  /** Nombre del control cuando el título visible está fuera de este componente. */
+  ariaLabel?: string;
+  /** Una fecha de nacimiento: abre en los años, con buscador, en vez del mes de hoy. */
+  yearFirst?: boolean;
   className?: string;
   disabled?: boolean;
 }
@@ -59,7 +64,17 @@ function placeholderKey(kind: DateTimeKind): string {
   return 'common.pickDate';
 }
 
-export function DateTimeField({ kind, value, onChange, label, labelClassName, className, disabled }: Props) {
+export function DateTimeField({
+  kind,
+  value,
+  onChange,
+  label,
+  labelClassName,
+  ariaLabel,
+  yearFirst,
+  className,
+  disabled,
+}: Props) {
   const t = useT();
   const lang = useAppSelector((state) => state.lang.current);
   const locale = lang === 'en' ? 'en' : 'es';
@@ -88,9 +103,12 @@ export function DateTimeField({ kind, value, onChange, label, labelClassName, cl
       setBox({ top, left });
     };
     place();
+    const observer = panelRef.current ? new ResizeObserver(place) : null;
+    if (panelRef.current && observer) observer.observe(panelRef.current);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
@@ -132,6 +150,7 @@ export function DateTimeField({ kind, value, onChange, label, labelClassName, cl
         ref={anchorRef}
         type="button"
         disabled={disabled}
+        aria-label={ariaLabel ?? label}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
@@ -159,7 +178,12 @@ export function DateTimeField({ kind, value, onChange, label, labelClassName, cl
             className="fixed z-[80] w-[292px] rounded-lg border border-border bg-card p-3 shadow-2xl shadow-black/40"
           >
             {kind === 'date' && (
-              <DayPanel locale={locale} value={value} onPick={(date) => commit(formatIsoDate(date))} />
+              <DayPanel
+                locale={locale}
+                value={value}
+                yearFirst={yearFirst}
+                onPick={(date) => commit(formatIsoDate(date))}
+              />
             )}
             {kind === 'year' && (
               <YearPanel value={value} onPick={(year) => commit(String(year))} />
@@ -201,28 +225,59 @@ function TextButton({
   );
 }
 
-function Nav({ label, onPrev, onNext }: { label: string; onPrev: () => void; onNext: () => void }) {
+function Nav({
+  label,
+  onPrev,
+  onNext,
+  onLabel,
+  prevDisabled,
+  nextDisabled,
+}: {
+  label: string;
+  onPrev: () => void;
+  onNext: () => void;
+  onLabel?: () => void;
+  prevDisabled?: boolean;
+  nextDisabled?: boolean;
+}) {
   const t = useT();
   return (
     <div className="mb-2 flex items-center justify-between gap-2">
-      <IconButton label={t('common.prev')} onClick={onPrev}>
+      <IconButton label={t('common.prev')} onClick={onPrev} disabled={prevDisabled}>
         <ChevronLeft className="h-4 w-4" />
       </IconButton>
-      <p className="text-sm font-semibold">{label}</p>
-      <IconButton label={t('common.next')} onClick={onNext}>
+      {onLabel ? (
+        <button type="button" onClick={onLabel} className="min-h-11 rounded-md px-2 text-sm font-semibold hover:bg-secondary">
+          {label}
+        </button>
+      ) : (
+        <p className="text-sm font-semibold">{label}</p>
+      )}
+      <IconButton label={t('common.next')} onClick={onNext} disabled={nextDisabled}>
         <ChevronRight className="h-4 w-4" />
       </IconButton>
     </div>
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+      disabled={disabled}
+      className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
     >
       {children}
     </button>
@@ -237,10 +292,24 @@ function cellClass(selected: boolean, muted = false) {
   );
 }
 
-function DayPanel({ locale, value, onPick }: { locale: string; value: string; onPick: (date: Date) => void }) {
+function DayPanel({
+  locale,
+  value,
+  onPick,
+  yearFirst,
+}: {
+  locale: string;
+  value: string;
+  onPick: (date: Date) => void;
+  yearFirst?: boolean;
+}) {
   const selected = parseIsoDate(value);
   const initial = selected ?? new Date();
   const [cursor, setCursor] = useState({ year: initial.getFullYear(), monthIndex: initial.getMonth() });
+  const [step, setStep] = useState<'day' | 'year' | 'month'>(yearFirst && !selected ? 'year' : 'day');
+  const thisYear = new Date().getFullYear();
+  const minYear = 1900;
+  const maxYear = yearFirst ? thisYear : thisYear + 20;
   const cells = monthGrid(cursor.year, cursor.monthIndex);
   const rawTitle = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
     new Date(cursor.year, cursor.monthIndex, 1),
@@ -248,11 +317,72 @@ function DayPanel({ locale, value, onPick }: { locale: string; value: string; on
   const title = rawTitle.charAt(0).toUpperCase() + rawTitle.slice(1);
   const shift = (delta: number) => {
     const next = new Date(cursor.year, cursor.monthIndex + delta, 1);
-    setCursor({ year: next.getFullYear(), monthIndex: next.getMonth() });
+    const year = next.getFullYear();
+    if (year < minYear || year > maxYear) return;
+    setCursor({ year, monthIndex: next.getMonth() });
   };
+  const atFirstMonth = cursor.year < minYear || (cursor.year === minYear && cursor.monthIndex === 0);
+  const atLastMonth = cursor.year > maxYear || (cursor.year === maxYear && cursor.monthIndex === 11);
+  if (step === 'year') {
+    return (
+      <YearChooser
+        selected={cursor.year}
+        min={minYear}
+        max={maxYear}
+        onPick={(year) => {
+          setCursor((current) => ({ ...current, year }));
+          setStep('month');
+        }}
+      />
+    );
+  }
+  if (step === 'month') {
+    return (
+      <div>
+        <Nav
+          label={String(cursor.year)}
+          onLabel={() => setStep('year')}
+          prevDisabled={cursor.year <= minYear}
+          nextDisabled={cursor.year >= maxYear}
+          onPrev={() => setCursor((current) => ({ ...current, year: Math.max(minYear, current.year - 1) }))}
+          onNext={() =>
+            setCursor((current) => ({
+              ...current,
+              year: Math.min(maxYear, current.year + 1),
+            }))
+          }
+        />
+        <div className="grid grid-cols-3 gap-1">
+          {monthLabels(locale).map((label, monthIndex) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => {
+                setCursor((current) => ({ ...current, monthIndex }));
+                setStep('day');
+              }}
+              className={cn(
+                cellClass(Boolean(selected) && selected?.getFullYear() === cursor.year && selected.getMonth() === monthIndex),
+                'h-11 capitalize',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div>
-      <Nav label={title} onPrev={() => shift(-1)} onNext={() => shift(1)} />
+      <Nav
+        label={title}
+        onLabel={() => setStep('year')}
+        onPrev={() => shift(-1)}
+        onNext={() => shift(1)}
+        prevDisabled={atFirstMonth}
+        nextDisabled={atLastMonth}
+      />
       <div className="grid grid-cols-7 gap-1 text-center">
         {weekdayLabels(locale).map((label, index) => (
           <span key={`${index}-${label}`} className="text-[10px] uppercase text-muted-foreground">
@@ -273,27 +403,85 @@ function DayPanel({ locale, value, onPick }: { locale: string; value: string; on
   );
 }
 
-function YearPanel({ value, onPick }: { value: string; onPick: (year: number) => void }) {
-  const selected = parseYear(value);
-  const [anchor, setAnchor] = useState(selected ?? new Date().getFullYear());
-  const page = yearPage(anchor);
-  const first = page[0] ?? anchor;
-  const last = page[11] ?? first;
+function YearChooser({
+  selected,
+  min,
+  max,
+  onPick,
+}: {
+  selected: number | null;
+  min: number;
+  max: number;
+  onPick: (year: number) => void;
+}) {
+  const t = useT();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const fallback = Math.min(max, Math.max(min, new Date().getFullYear()));
+  const initial = selected != null && selected >= min && selected <= max ? selected : fallback;
+  const [anchor, setAnchor] = useState(initial);
+  const digits = query.replace(/\D/g, '').slice(0, 4);
+  const page = yearPage(anchor, min, max);
+  const years = digits ? matchingYears(min, max, digits) : page;
+  const pageStart = page[0];
+  const pageEnd = page[page.length - 1];
+  const prevPage = yearPage(anchor - 10, min, max);
+  const nextPage = yearPage(anchor + 10, min, max);
+  const canPrev = prevPage.length > 0 && prevPage[0] !== pageStart;
+  const canNext = nextPage.length > 0 && nextPage[nextPage.length - 1] !== pageEnd;
+  useEffect(() => {
+    if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
+  }, []);
   return (
     <div>
-      <Nav
-        label={`${first} – ${last}`}
-        onPrev={() => setAnchor(first - 1)}
-        onNext={() => setAnchor(last + 1)}
+      <input
+        ref={inputRef}
+        value={digits}
+        inputMode="numeric"
+        maxLength={4}
+        aria-label={t('common.pickYear')}
+        placeholder={t('common.pickYear')}
+        className="mb-2 h-11 w-full rounded-md border border-input bg-secondary px-3 text-sm focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none"
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          const only = years.length === 1 ? years[0] : undefined;
+          if (event.key === 'Enter' && only !== undefined) {
+            event.preventDefault();
+            onPick(only);
+          }
+        }}
       />
-      <div className="grid grid-cols-3 gap-1">
-        {page.map((year) => (
-          <button key={year} type="button" onClick={() => onPick(year)} className={cellClass(year === selected)}>
+      {!digits && pageStart !== undefined && pageEnd !== undefined && (
+        <Nav
+          label={pageStart === pageEnd ? String(pageStart) : `${pageStart} – ${pageEnd}`}
+          onPrev={() => setAnchor((current) => current - 10)}
+          onNext={() => setAnchor((current) => current + 10)}
+          prevDisabled={!canPrev}
+          nextDisabled={!canNext}
+        />
+      )}
+      <div className={cn('grid grid-cols-3 gap-1', digits && 'max-h-52 overflow-y-auto overscroll-contain')}>
+        {years.length === 0 && (
+          <p className="col-span-3 px-1 py-2 text-sm text-muted-foreground">{t('common.yearEmpty')}</p>
+        )}
+        {years.map((year) => (
+          <button key={year} type="button" onClick={() => onPick(year)} className={cn(cellClass(year === selected), 'h-11 text-sm')}>
             {year}
           </button>
         ))}
       </div>
     </div>
+  );
+}
+
+function YearPanel({ value, onPick }: { value: string; onPick: (year: number) => void }) {
+  return (
+    <YearChooser
+      selected={parseYear(value)}
+      min={1900}
+      max={new Date().getFullYear() + 1}
+      onPick={onPick}
+    />
   );
 }
 

@@ -19,6 +19,7 @@ interface Props {
   search?: string;
   onSearch?: (value: string) => void;
   searchPlaceholder?: string;
+  searchTestId?: string;
   filters?: FilterDef[];
   values?: Record<string, string>;
   onFilter?: (key: string, value: string) => void;
@@ -34,6 +35,7 @@ export function ListToolbar({
   search,
   onSearch,
   searchPlaceholder,
+  searchTestId,
   filters = [],
   values = {},
   onFilter,
@@ -53,6 +55,7 @@ export function ListToolbar({
             <Input
               className="pl-9"
               type="search"
+              data-testid={searchTestId}
               aria-label={t('common.search')}
               placeholder={searchPlaceholder ?? t('common.search')}
               value={search ?? ''}
@@ -64,10 +67,10 @@ export function ListToolbar({
       </div>
 
       {(filters.length > 0 || leading) && (
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="grid grid-cols-2 items-end gap-3 md:flex md:flex-wrap">
           {leading}
           {filters.map((f) => (
-            <label key={f.key} className="flex min-w-36 flex-col gap-1 text-xs font-medium text-muted-foreground">
+            <label key={f.key} className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground md:min-w-36">
               {f.label}
               {f.type === 'select' ? (
                 <Select

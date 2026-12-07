@@ -4,13 +4,13 @@ import { usePermissionCatalog } from '../hooks/useRoles';
 import { ModuleForm } from '../components/ModuleForm';
 import { Module } from '../types/role.types';
 import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { AdminTabs } from '@/shared/components/layout/AdminTabs';
 import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { ExportButton } from '@/shared/components/list/ExportButton';
 import { ClientPagination } from '@/shared/components/list/ClientPagination';
 import { DataTable, Column } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { useClientList } from '@/shared/hooks/useClientList';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
@@ -146,11 +146,7 @@ export function ModulesPage() {
         rowKey={(m) => m.id}
         isLoading={isLoading}
         emptyMessage={modules.length > 0 ? 'list.noResults' : 'common.empty'}
-        actions={(m) => (
-          <Button size="sm" variant="outline" onClick={() => setEditing(m)}>
-            {t('modules.menuConfig')}
-          </Button>
-        )}
+        actions={(m) => <TableActions onEdit={() => setEditing(m)} editLabel={t('modules.menuConfig')} />}
       />
 
       <ClientPagination list={list} />

@@ -41,6 +41,36 @@ export function blockedByEarlierRoleStep(
   );
 }
 
+export interface StepViewer {
+  role_id?: string | null;
+  role_code?: string | null;
+  location?: string | null;
+  /** Ausente o verdadero: el rol coordina y ve el flujo completo. */
+  sees_full_ticket?: boolean;
+  /** tickets.decide_any: puede aceptar el paso de otro rol, así que lo ve. */
+  canActForOthers?: boolean;
+}
+
+/**
+ * Un rol que no ve todo el ticket solo recibe los pasos de su rol.
+ * Fuera de Caracas, el piloto o el copiloto también carga el apoyo en tierra.
+ */
+export function visibleSteps<T extends { code: string; role_id?: string | null }>(
+  steps: T[],
+  viewer: StepViewer,
+): T[] {
+  if (viewer.sees_full_ticket !== false || viewer.canActForOthers) return steps;
+  const base = viewer.location?.trim().toLowerCase() ?? '';
+  const coversGround =
+    (viewer.role_code === 'pilot' || viewer.role_code === 'copilot') &&
+    base !== '' &&
+    base !== 'caracas';
+  return steps.filter((step) => {
+    if (!step.role_id || step.role_id === viewer.role_id) return true;
+    return coversGround && step.code === 'ground';
+  });
+}
+
 export function stepOwnedKeys(fields: FieldDef[], steps: Pick<StepDef, 'code'>[]): Set<string> {
   const keys = new Set<string>();
   for (const own of groupStepFields(fields, steps).values()) {

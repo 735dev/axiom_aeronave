@@ -13,6 +13,9 @@ interface Props {
   isSubmitting?: boolean;
   serverErrors?: Record<string, string>;
   comfortable?: boolean;
+  /** El permiso mayor registra este paso por su rol. */
+  bypassFieldEdit?: boolean;
+  submitLabel?: string;
   onSubmit: (values: DynamicValues) => void;
 }
 
@@ -24,6 +27,8 @@ export function StepFields({
   isSubmitting,
   serverErrors,
   comfortable,
+  bypassFieldEdit,
+  submitLabel = 'tickets.decide',
   onSubmit,
 }: Props) {
   const t = useT();
@@ -53,7 +58,8 @@ export function StepFields({
       <DynamicForm
         fields={fields}
         defaultValues={payload}
-        submitLabel="tickets.decide"
+        submitLabel={submitLabel}
+        bypassFieldEdit={bypassFieldEdit}
         isSubmitting={isSubmitting}
         serverErrors={serverErrors}
         comfortable={comfortable}

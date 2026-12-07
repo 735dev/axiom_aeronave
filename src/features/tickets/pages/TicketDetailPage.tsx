@@ -20,7 +20,7 @@ import { ClosingPanel } from '../components/ClosingPanel';
 import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
 import { DynamicValues } from '../schemas/dynamicSchema';
-import { stepOwnedKeys } from '../utils/stepFields';
+import { stepOwnedKeys, visibleSteps } from '../utils/stepFields';
 import { omitSystemFields } from '../utils/operationRules';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
@@ -43,6 +43,7 @@ export function TicketDetailPage() {
   const { user } = useAuth();
   const { can } = useCan();
   const seesAll = user?.sees_full_ticket !== false;
+  const canActForOthers = can(PERMISSIONS.ticketsDecideAny);
   const { ticket, children, isLoading, reload: reloadTicket } = useTicketDetail(id);
   const { ticket: parentOperation } = useTicketDetail(
     seesAll && ticket?.parent_id ? ticket.parent_id : undefined,
@@ -79,6 +80,19 @@ export function TicketDetailPage() {
   }
 
   const type = types.find((x) => x.code === ticket.type_code);
+  const stepViewer = {
+    role_id: user?.role_id,
+    role_code: user?.role_code,
+    location: user?.location,
+  };
+  const ownSteps = type ? visibleSteps(type.steps, { ...stepViewer, sees_full_ticket: false }) : [];
+  const shownSteps = type
+    ? visibleSteps(type.steps, {
+        ...stepViewer,
+        sees_full_ticket: seesAll,
+        canActForOthers,
+      })
+    : [];
   const owned = type ? stepOwnedKeys(type.fields, type.steps) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
   const statusFollowsSteps = Boolean(type?.statuses.some((status) => status.advance_rules?.length));
@@ -108,6 +122,9 @@ export function TicketDetailPage() {
   const canEditShared = canEdit && (canInstruct || looseEditable);
   const canReviseRequest = !isLocked && ticket.type_code === 'operation' && (canEdit || canRequest);
   const canEditRequestForm = canEditShared || canReviseRequest;
+  // El paso propio se adjunta con tickets.edit. El permiso mayor adjunta el de otro rol.
+  const canAttach = !isLocked && (canActForOthers || canEditShared || (canEdit && ownSteps.length > 0));
+  const canComment = !isLocked && (canEdit || canActForOthers);
 
   const persist = async (values: DynamicValues): Promise<boolean> => {
     setSubmitting(true);
@@ -118,7 +135,11 @@ export function TicketDetailPage() {
         Object.fromEntries(
           Object.entries(values).filter(([key]) => {
             const field = fields.find((item) => item.key === key);
-            return !field?.edit_permission || can(field.edit_permission);
+            return (
+              !field?.edit_permission ||
+              can(field.edit_permission) ||
+              (canActForOthers && Boolean(field.step_code?.trim()))
+            );
           }),
         ),
       ),
@@ -161,7 +182,7 @@ export function TicketDetailPage() {
   };
 
   return (
-    <section className="mx-auto max-w-3xl space-y-4 p-4 md:p-6">
+    <section className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
       <BackLink fallback="/tickets" />
 
       <Card>
@@ -172,7 +193,10 @@ export function TicketDetailPage() {
           </div>
           <p className="text-base text-muted-foreground">{ticket.title}</p>
           {ticket.control_number && (
-            <p className="data text-xs text-muted-foreground">{ticket.control_number}</p>
+            <p className="text-sm">
+              <span className="text-muted-foreground">{t('list.col.control')}</span>
+              <span className="data ml-2 font-medium text-foreground">{ticket.control_number}</span>
+            </p>
           )}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-xs font-medium text-muted-foreground">{ticket.type_name}</span>
@@ -238,7 +262,9 @@ export function TicketDetailPage() {
         </p>
       )}
 
-      {type && type.steps.length > 0 && (
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-4">
+      {type && shownSteps.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="label-strip">{t('tickets.steps')}</CardTitle>
@@ -246,12 +272,12 @@ export function TicketDetailPage() {
           <CardContent>
             <StepsTimeline
               ticketId={ticket.id}
-              steps={type.steps}
+              steps={shownSteps}
               decisions={ticket.decisions}
               fields={type.fields}
               payload={ticket.payload}
-              canDecide={canEdit}
-              canDecideAny={can(PERMISSIONS.ticketsDecideAny)}
+              canDecide={canEdit || canActForOthers}
+              canDecideAny={canActForOthers}
               serverErrors={fieldErrors}
               comfortable={ticket.type_code === 'operation'}
               onSave={persist}
@@ -446,21 +472,6 @@ export function TicketDetailPage() {
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="label-strip">{t('attachments.title')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <AttachmentsPanel
-            ticketId={ticket.id}
-            files={ticket.files}
-            readOnly={!canEditShared}
-            scan={scansReceipts(type?.fields)}
-            onUploaded={reload}
-          />
-        </CardContent>
-      </Card>
-
       {canEditRequestForm && shownLoose.length > 0 && (
         <Card>
           <CardHeader>
@@ -480,6 +491,23 @@ export function TicketDetailPage() {
           </CardContent>
         </Card>
       )}
+        </div>
+
+        <aside className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+      <Card>
+        <CardHeader>
+          <CardTitle className="label-strip">{t('attachments.title')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <AttachmentsPanel
+            ticketId={ticket.id}
+            files={ticket.files}
+            readOnly={!canAttach}
+            scan={scansReceipts(type?.fields)}
+            onUploaded={reload}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -497,7 +525,7 @@ export function TicketDetailPage() {
           {ticket.comments.length === 0 && (
             <p className="text-sm text-muted-foreground">{t('tickets.noComments')}</p>
           )}
-          {!isLocked && (
+          {canComment && (
             <div className="flex gap-2">
               <Textarea
                 value={comment}
@@ -523,6 +551,8 @@ export function TicketDetailPage() {
           </CardContent>
         </Card>
       </Can>
+        </aside>
+      </div>
 
       <NewTicketDialog
         open={creatingChild}

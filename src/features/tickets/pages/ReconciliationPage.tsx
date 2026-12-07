@@ -27,6 +27,7 @@ import { formatDateTime } from '@/shared/utils/formatters';
 import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { ClientPagination } from '@/shared/components/list/ClientPagination';
 import { DataTable, Column } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { useClientList } from '@/shared/hooks/useClientList';
 
 const ROW_VARIANT: Record<ReconciliationRowState, 'success' | 'danger' | 'default'> = {
@@ -375,6 +376,7 @@ export function ReconciliationPage() {
                 rows={rowsList.rows}
                 rowKey={(r) => r.ticket_id}
                 emptyMessage="list.noResults"
+                actions={(r) => <TableActions detailTo={`/tickets/${r.ticket_id}`} />}
               />
             </div>
             <div className="px-4 py-3">

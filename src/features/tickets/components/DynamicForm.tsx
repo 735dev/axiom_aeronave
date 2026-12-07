@@ -63,6 +63,8 @@ interface Props {
   /** Bloque que se dibuja justo antes de un campo, a todo el ancho. */
   beforeKey?: string;
   before?: React.ReactNode;
+  /** El permiso mayor llena el paso de otro rol, aunque el campo pida otro permiso. */
+  bypassFieldEdit?: boolean;
 }
 
 /**
@@ -90,6 +92,7 @@ export function DynamicForm({
   operationHints,
   beforeKey,
   before,
+  bypassFieldEdit,
 }: Props) {
   const t = useT();
   const fieldsRef = useRef(fields);
@@ -282,6 +285,9 @@ export function DynamicForm({
     for (const field of fields.filter(isFormField)) {
       if (!isWhenFieldVisible(field.depends_on, values)) cleaned[field.key] = emptyFor(field.type);
     }
+    if (Array.isArray(cleaned.person_flags)) {
+      cleaned.person_flags = cleaned.person_flags.filter((value) => value !== 'minor');
+    }
     if (fields.some((field) => field.key === 'passengers')) {
       const total = headcountTotal(
         cleaned.passengers_adults,
@@ -311,7 +317,7 @@ export function DynamicForm({
     () =>
       fields
         .filter(isFormField)
-        .filter((field) => field.key !== 'scope' && field.key !== 'passengers')
+        .filter((field) => field.key !== 'scope' && field.key !== 'passengers' && field.key !== 'control_number')
         .filter((field) => field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>))
         .filter((field) => isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>))
         .sort((a, b) => a.sort_order - b.sort_order),
@@ -351,7 +357,12 @@ export function DynamicForm({
                   low && 'rounded-md ring-2 ring-warning/60 ring-offset-2',
                 )}
               >
-                <DynamicField field={{ ...field, width: 'full' }} locked={readOnly} comfortable={comfortable} />
+                <DynamicField
+                  field={{ ...field, width: 'full' }}
+                  locked={readOnly}
+                  comfortable={comfortable}
+                  bypassFieldEdit={bypassFieldEdit}
+                />
                 {rateEditable && field.key === rateKey && (
                   <p
                     className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"

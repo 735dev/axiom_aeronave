@@ -7,6 +7,7 @@ import { AppNotification, NotificationKind } from '../types/notification.types';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
 import { Column, DataTable } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { PaginatedComplete } from '@/shared/components/pagination/PaginatedComplete';
 import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { ExportButton } from '@/shared/components/list/ExportButton';
@@ -165,6 +166,7 @@ export function NotificationsPage() {
         isLoading={list.isLoading}
         emptyMessage="notifications.empty"
         onRowClick={(n) => void onOpen(n)}
+        actions={(n) => <TableActions onDetail={() => void onOpen(n)} />}
         rowClassName={(n) =>
           cn('border-l-4', BORDER_BY_KIND[n.kind] ?? 'border-l-border', n.read && 'opacity-60')
         }

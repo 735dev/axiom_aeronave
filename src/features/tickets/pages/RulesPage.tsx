@@ -13,6 +13,7 @@ import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { ExportButton } from '@/shared/components/list/ExportButton';
 import { ClientPagination } from '@/shared/components/list/ClientPagination';
 import { DataTable, Column } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { useClientList } from '@/shared/hooks/useClientList';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
@@ -233,14 +234,11 @@ export function RulesPage() {
         rowKey={(rule) => rule.id}
         emptyMessage={rules.length > 0 ? 'list.noResults' : 'common.empty'}
         actions={(rule) => (
-          <>
-            <Button size="sm" variant="outline" onClick={() => startEdit(rule)}>
-              {t('common.edit')}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => void toggle(rule)}>
+          <TableActions onEdit={() => startEdit(rule)}>
+            <Button size="sm" variant="outline" type="button" onClick={() => void toggle(rule)}>
               {rule.is_active ? t('rules.disable') : t('rules.enable')}
             </Button>
-          </>
+          </TableActions>
         )}
       />
 

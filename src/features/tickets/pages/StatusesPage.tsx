@@ -12,6 +12,7 @@ import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
 import { ExportButton } from '@/shared/components/list/ExportButton';
 import { ClientPagination } from '@/shared/components/list/ClientPagination';
 import { DataTable, Column } from '@/shared/components/list/DataTable';
+import { TableActions } from '@/shared/components/list/TableActions';
 import { useClientList } from '@/shared/hooks/useClientList';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
@@ -158,11 +159,7 @@ export function StatusesPanel() {
         rowKey={(type) => type.id}
         isLoading={isLoading}
         emptyMessage={types.length > 0 ? 'list.noResults' : 'common.empty'}
-        actions={(type) => (
-          <Button size="sm" variant="outline" onClick={() => open(type)}>
-            {t('statuses.edit')}
-          </Button>
-        )}
+        actions={(type) => <TableActions onEdit={() => open(type)} editLabel={t('statuses.edit')} />}
       />
 
       <ClientPagination list={list} />
