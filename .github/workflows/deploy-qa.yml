@@ -1,0 +1,75 @@
+name: deploy-qa
+# CD de calidad de la web. Corre al empujar la rama qa, y también a mano.
+# El despliegue se omite hasta que el repositorio tenga la variable QA_DEPLOY_HOST.
+# Mismos secretos que axiom_aeronave_backend/.github/workflows/deploy-qa.yml.
+# En el servidor solo actualiza /root/axiom_aeronave y reconstruye aero-web-qa.
+on:
+  push:
+    branches: [qa]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-qa-web
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Unit tests (vitest)
+        run: npx vitest run
+
+  deploy:
+    needs: check
+    if: vars.QA_DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: qa
+    steps:
+      - name: Preparar SSH (host fijado, sin confiar en el primer contacto)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.QA_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.QA_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Actualizar el clon y reconstruir la web
+        env:
+          DEPLOY_HOST: ${{ vars.QA_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.QA_DEPLOY_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" bash -s <<'EOF'
+          set -euo pipefail
+          APP=/root/axiom_aeronave
+          REPO=https://github.com/735dev/axiom_aeronave.git
+          if [ ! -d "$APP/.git" ]; then
+            git clone --branch qa "$REPO" "$APP"
+          fi
+          cd "$APP"
+          git fetch origin qa || {
+            git remote set-url origin "$REPO"
+            git fetch origin qa
+          }
+          git checkout qa
+          git pull --ff-only origin qa
+          docker compose -p aero-web-qa -f docker/qa/docker-compose.qa.yml up -d --build web
+          cid="$(docker compose -p aero-web-qa -f docker/qa/docker-compose.qa.yml ps -q web)"
+          for _ in 1 2 3 4 5 6; do
+            if docker exec "$cid" wget -q -O /dev/null http://127.0.0.1:8080/healthz; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "aero-web-qa no respondió en /healthz" >&2
+          exit 1
+          EOF
