@@ -1,5 +1,8 @@
 name: deploy-qa
 # CD de calidad de la web. Corre al empujar la rama qa, y también a mano.
+# Solo la rama qa. No publica producción.
+# Mientras la cuenta no tenga minutos de Actions, el mismo despliegue
+# (API y web) se corre con scripts/deploy-qa.sh.
 # El despliegue se omite hasta que el repositorio tenga la variable QA_DEPLOY_HOST.
 # Mismos secretos que axiom_aeronave_backend/.github/workflows/deploy-qa.yml.
 # En el servidor solo actualiza /root/axiom_aeronave y reconstruye aero-web-qa.
