@@ -223,7 +223,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
       extra: extra || undefined,
       control: catalog === 'airports' ? input.control?.trim() || '' : undefined,
     };
-    const nextCode = input.code.trim();
+    const nextCode = input.code?.trim() ?? '';
     const res = item
       ? await updateCatalogItem(item.id, {
           name: payload.name,
