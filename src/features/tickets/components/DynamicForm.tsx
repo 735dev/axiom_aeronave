@@ -14,6 +14,7 @@ import {
   isWhenFieldVisible,
   parseStops,
   resolveOperationScope,
+  routeOrderIssue,
 } from '../utils/operationRules';
 import { sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
 import { ExchangeRate, getExchangeRate } from '../api/exchangeRateApi';
@@ -287,6 +288,13 @@ export function DynamicForm({
     }
     if (Array.isArray(cleaned.person_flags)) {
       cleaned.person_flags = cleaned.person_flags.filter((value) => value !== 'minor');
+    }
+    if (fields.some((field) => field.key === 'origin')) {
+      const issue = routeOrderIssue(cleaned, { requireDestination: true });
+      if (issue) {
+        notify.toast.warning(t(issue.key, { n: issue.n ?? 1 }));
+        return;
+      }
     }
     if (fields.some((field) => field.key === 'passengers')) {
       const total = headcountTotal(

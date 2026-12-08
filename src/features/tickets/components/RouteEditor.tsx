@@ -8,8 +8,10 @@ import {
   formatStops,
   headcountTotal,
   orderAirportsByReach,
+  orderStops,
   hasRoundTrip,
   parseStops,
+  routeOrderIssue,
   takeBoarding,
   type LegPeople,
   type StopRow,
@@ -54,6 +56,13 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
   const written = useRef<string | null>(null);
   const condition = useWatch({ name: 'service_condition' });
   const origin = useWatch({ name: 'origin' });
+  const departureDate = useWatch({ name: 'date' });
+  const departureClock = useWatch({ name: 'departure_time' });
+  const destination = useWatch({ name: 'destination' });
+  const destinationDate = useWatch({ name: 'destination_date' });
+  const destinationClock = useWatch({ name: 'destination_time' });
+  const returnDate = useWatch({ name: 'return_date' });
+  const returnClock = useWatch({ name: 'return_time' });
   const adults = useWatch({ name: 'passengers_adults' });
   const minors = useWatch({ name: 'passengers_minors' });
   const seniors = useWatch({ name: 'passengers_seniors' });
@@ -92,8 +101,10 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
   }, []);
 
   function commit(nextPeople: LegPeople, nextStops: StopDraft[], originCode?: string) {
+    const ordered = orderStops(nextStops) as StopDraft[];
     setOriginPeople(nextPeople);
-    setStops(nextStops);
+    setStops(ordered);
+    nextStops = ordered;
     const code = originCode ?? (typeof getValues('origin') === 'string' ? getValues('origin') : '');
     const stopText = formatStops(nextStops);
     const boardText = buildBoarding(code, nextPeople, nextStops);
@@ -105,6 +116,19 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
   const controlClass = comfortable ? 'h-11 min-h-11 text-base' : undefined;
   const total = headcountTotal(adults, minors, seniors);
   const byAirport = boardingTotal(buildBoarding(typeof origin === 'string' ? origin : '', originPeople, stops));
+  const routeIssue = routeOrderIssue(
+    {
+      date: departureDate,
+      departure_time: departureClock,
+      destination,
+      destination_date: destinationDate,
+      destination_time: destinationClock,
+      return_date: returnDate,
+      return_time: returnClock,
+      stops: formatStops(stops),
+    },
+    { requireDestination: true },
+  );
 
   function airportSelect(
     value: string,
@@ -336,6 +360,11 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
         </div>
       )}
       <p className="text-xs text-muted-foreground">{t('tickets.route.help')}</p>
+      {routeIssue && (
+        <p className="text-xs text-destructive" role="alert">
+          {t(routeIssue.key, { n: routeIssue.n ?? 1 })}
+        </p>
+      )}
       {total !== null && byAirport !== null && total !== byAirport && (
         <p className="text-xs text-warning">{t('tickets.boarding.mismatch', { count: byAirport, total })}</p>
       )}

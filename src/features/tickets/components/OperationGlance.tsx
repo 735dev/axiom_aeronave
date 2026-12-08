@@ -196,16 +196,22 @@ export function OperationGlance({
                   <ul className="space-y-2">
                     {people.map((person) => {
                       const marks = [
+                        person.nationality ? nationalityLabel(person.nationality) : '',
+                        person.birth_date ?? '',
+                        person.document,
+                        person.passport_number ?? '',
+                        person.passport_expires_on ?? '',
+                        person.is_foreign ? t('passengers.foreign') : '',
+                        flag(person.is_minor, 'passengers.minor'),
                         flag(person.has_disability, 'passengers.disability'),
                         flag(person.needs_wheelchair, 'passengers.wheelchair'),
-                        nationalityLabel(person.nationality),
+                        flag(person.has_minor_permit, 'passengers.minorPermit'),
                       ].filter(Boolean);
                       return (
                         <li key={person.id} className="text-sm">
                           <span className="font-medium">{person.full_name}</span>
-                          {person.document && <span className="text-muted-foreground"> · {person.document}</span>}
                           {marks.length > 0 && (
-                            <span className="block text-xs text-muted-foreground">{marks.join(' · ')}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">{marks.join(' · ')}</span>
                           )}
                         </li>
                       );

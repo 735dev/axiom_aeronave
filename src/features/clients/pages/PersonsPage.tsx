@@ -86,26 +86,45 @@ export function PersonsPage() {
       ),
     },
     {
-      key: 'document',
-      header: 'persons.document',
-      cell: (row) => (
-        <span className="data">
-          {row.document || '—'}
-          {row.passport_number ? ` · ${row.passport_number}` : ''}
-        </span>
-      ),
+      key: 'nationality',
+      header: 'persons.nationality',
+      cell: (row) => nationalityLabel(row.nationality) || '—',
     },
     {
       key: 'born',
       header: 'persons.birthDate',
-      cell: (row) => <span className="data">{row.birth_date}</span>,
+      cell: (row) => <span className="data">{row.birth_date || '—'}</span>,
+    },
+    {
+      key: 'document',
+      header: 'persons.document',
+      cell: (row) => <span className="data">{row.document || '—'}</span>,
+    },
+    {
+      key: 'passport',
+      header: 'persons.passport',
+      cell: (row) => <span className="data">{row.passport_number || '—'}</span>,
+    },
+    {
+      key: 'passportExpires',
+      header: 'persons.passportExpires',
+      cell: (row) => <span className="data">{row.passport_expires_on || '—'}</span>,
+    },
+    {
+      key: 'foreign',
+      header: 'persons.foreign',
+      cell: (row) => (
+        <Badge variant={row.is_foreign ? 'info' : 'success'}>
+          {row.is_foreign ? t('persons.foreign') : t('common.no')}
+        </Badge>
+      ),
     },
     {
       key: 'status',
       header: 'list.col.status',
       cell: (row) => (
-        <Badge variant={row.is_foreign ? 'info' : 'success'}>
-          {row.is_foreign ? t('persons.foreign') : nationalityLabel(row.nationality)}
+        <Badge variant={row.is_active ? 'success' : 'default'}>
+          {row.is_active ? t('persons.active') : t('persons.inactive')}
         </Badge>
       ),
     },

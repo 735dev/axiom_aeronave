@@ -8,7 +8,9 @@ import {
   isWhenFieldVisible,
   buildBoarding,
   formatStops,
+  orderStops,
   parseStops,
+  routeOrderIssue,
   reconcileServiceCondition,
   visibleConditionOptions,
   resolveOperationScope,
@@ -83,6 +85,62 @@ describe('resolveOperationScope', () => {
   it('solo cuenta el aeropuerto con el que empieza la línea', () => {
     expect(resolveOperationScope({ stops: 'escala MDPC', airports: AIRPORTS })).toBeNull();
     expect(resolveOperationScope({ stops: 'CCSX salida', airports: AIRPORTS })).toBe('domestic');
+  });
+});
+
+describe('secuencia de la ruta', () => {
+  const flight = {
+    date: '2026-12-20',
+    departure_time: '08:00',
+    destination: 'PZO',
+    destination_date: '2026-12-20',
+    destination_time: '10:00',
+  };
+
+  it('ordena las escalas por la hora en que se hacen', () => {
+    expect(
+      orderStops([
+        { airport: 'SVMG', date: '2026-12-20', time: '12:00' },
+        { airport: 'SVBC', date: '2026-12-20', time: '09:00' },
+        { airport: '', date: '', time: '' },
+      ]).map((row) => row.airport),
+    ).toEqual(['SVBC', 'SVMG', '']);
+  });
+
+  it('exige llegada después de la salida', () => {
+    expect(routeOrderIssue({ ...flight, destination_date: '', destination_time: '' }, { requireDestination: true })?.key).toBe(
+      'tickets.route.needDestination',
+    );
+    expect(routeOrderIssue({ ...flight, destination_time: '07:00' })?.key).toBe('tickets.route.before');
+    expect(routeOrderIssue({ ...flight, destination_time: '08:00' })?.key).toBe('tickets.route.clash');
+  });
+
+  it('la escala va entre la salida y la llegada', () => {
+    expect(
+      routeOrderIssue({
+        ...flight,
+        stops: 'SVBC 2026-12-20 09:00',
+      }),
+    ).toBeNull();
+    expect(
+      routeOrderIssue({
+        ...flight,
+        stops: 'SVBC',
+      })?.key,
+    ).toBe('tickets.route.needStop');
+    expect(
+      routeOrderIssue({
+        ...flight,
+        stops: 'SVBC 2026-12-20 11:00',
+      })?.key,
+    ).toBe('tickets.route.before');
+  });
+
+  it('el retorno queda después del destino', () => {
+    expect(routeOrderIssue({ ...flight, return_date: '2026-12-21', return_time: '09:00' })).toBeNull();
+    expect(routeOrderIssue({ ...flight, return_date: '2026-12-20', return_time: '09:00' })?.key).toBe(
+      'tickets.route.before',
+    );
   });
 });
 

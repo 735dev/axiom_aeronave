@@ -438,7 +438,12 @@
       "returnDate": "Return date",
       "returnHint": "Shown when the trip is round trip. It can be another day. A return on its own ticket is grouped on the invoice.",
       "stops": "Stops",
-      "help": "Who is flying comes first, then where they leave and where they arrive. A stop can be on another day."
+      "help": "Departure comes first. Each stop follows in flight order, and arrival comes after. Two legs cannot share the same time.",
+      "needDestination": "Arrival needs a date and a time, after departure.",
+      "needStop": "Stop {n} needs a date and a time, after the previous leg.",
+      "needReturn": "The return needs a date and a time, after arrival.",
+      "before": "That date is earlier than the previous leg.",
+      "clash": "That date and time are the same as another leg."
     },
     "rate": {
       "loading": "Fetching the official rate…",
@@ -477,6 +482,7 @@
     "seeMore": "See more",
     "seeLess": "See less",
     "steps": "Steps and decisions",
+    "flowchart": "Flow",
     "children": "Related work",
     "childrenShort": "related",
     "addChild": "Add",
@@ -1011,7 +1017,9 @@
     "birthDate": "Date of birth",
     "foreign": "Foreign",
     "passport": "Passport number",
-    "passportExpires": "Passport expiry"
+    "passportExpires": "Passport expiry",
+    "active": "Active",
+    "inactive": "Inactive"
   },
   "closing": {
     "title": "Signed closing",

@@ -438,7 +438,12 @@
       "returnDate": "Fecha de retorno",
       "returnHint": "Sale al marcar ida y vuelta. Puede ser otro día. Si el retorno va en otro ticket, ambos se agrupan en la factura.",
       "stops": "Paradas",
-      "help": "Primero quién viaja, después de dónde sale y a dónde llega. La fecha y la hora de una parada pueden ser otro día."
+      "help": "La salida va primero. Cada escala sigue en el orden del vuelo, y la llegada queda después. Dos tramos no pueden compartir la misma hora.",
+      "needDestination": "La llegada necesita fecha y hora, después de la salida.",
+      "needStop": "La escala {n} necesita fecha y hora, después del tramo anterior.",
+      "needReturn": "El retorno necesita fecha y hora, después de la llegada.",
+      "before": "Esa fecha queda antes del tramo anterior.",
+      "clash": "Esa fecha y hora coinciden con otro tramo del vuelo."
     },
     "rate": {
       "loading": "Consultando la tasa oficial…",
@@ -477,6 +482,7 @@
     "seeMore": "Ver más",
     "seeLess": "Ver menos",
     "steps": "Pasos y decisiones",
+    "flowchart": "Flujograma",
     "children": "Trabajo asociado",
     "childrenShort": "asociados",
     "addChild": "Agregar",
@@ -1011,7 +1017,9 @@
     "birthDate": "Fecha de nacimiento",
     "foreign": "Extranjero",
     "passport": "Número de pasaporte",
-    "passportExpires": "Vencimiento del pasaporte"
+    "passportExpires": "Vencimiento del pasaporte",
+    "active": "Activa",
+    "inactive": "Inactiva"
   },
   "closing": {
     "title": "Cierre firmado",

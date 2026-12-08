@@ -121,6 +121,123 @@ export function formatStops(rows: StopRow[]): string {
     .join('\n');
 }
 
+const ROUTE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ROUTE_TIME = /^\d{2}:\d{2}$/;
+
+function routeMinutes(value: string): number | null {
+  if (!ROUTE_TIME.test(value)) return null;
+  return Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+}
+
+/** Minutes from a fixed day, or null when the date is not a real calendar day. */
+export function routeStamp(day: string, clock: string): number | null {
+  if (!ROUTE_DATE.test(day)) return null;
+  const minutes = routeMinutes(clock);
+  const stamp = Date.parse(`${day}T${clock && minutes !== null ? clock : '00:00'}:00`);
+  if (Number.isNaN(stamp)) return null;
+  return stamp + (minutes ?? 0);
+}
+
+/** Dated stops first, in the order the aircraft reaches them. A stop without a date stays last. */
+export function orderStops(rows: StopRow[]): StopRow[] {
+  const ranked = rows.map((row, index) => ({
+    row,
+    index,
+    at: row.date ? routeStamp(row.date, row.time) : null,
+  }));
+  const dated = ranked.filter((item) => item.row.date && item.at !== null);
+  const rest = ranked.filter((item) => !(item.row.date && item.at !== null));
+  dated.sort((a, b) => a.at! - b.at! || a.index - b.index);
+  return [...dated.map((item) => item.row), ...rest.map((item) => item.row)];
+}
+
+export interface RouteIssue {
+  key:
+    | 'tickets.route.needDestination'
+    | 'tickets.route.needStop'
+    | 'tickets.route.before'
+    | 'tickets.route.clash'
+    | 'tickets.route.needReturn';
+  n?: number;
+}
+
+interface RoutePoint {
+  key: string;
+  day: string;
+  minutes: number | null;
+}
+
+function pushPoint(points: RoutePoint[], key: string, day: string, clock: string, both: boolean): RouteIssue | null {
+  if (!day && !clock) return null;
+  if (!ROUTE_DATE.test(day) || routeMinutes(clock) === null) {
+    if (key === 'destination') return { key: 'tickets.route.needDestination' };
+    if (key === 'return') return { key: 'tickets.route.needReturn' };
+    return { key: 'tickets.route.needStop' };
+  }
+  if (both && routeMinutes(clock) === null) return { key: 'tickets.route.needDestination' };
+  points.push({ key, day, minutes: routeMinutes(clock) });
+  return null;
+}
+
+/**
+ * Origin, then each stop, then destination, then the return.
+ * The form requires the arrival when the departure is already set.
+ */
+export function routeOrderIssue(
+  payload: Record<string, unknown>,
+  options?: { requireDestination?: boolean },
+): RouteIssue | null {
+  const originDay = typeof payload.date === 'string' ? payload.date : '';
+  if (!ROUTE_DATE.test(originDay)) return null;
+  const originMinutes = routeMinutes(typeof payload.departure_time === 'string' ? payload.departure_time : '');
+  const points: RoutePoint[] = [{ key: 'origin', day: originDay, minutes: originMinutes }];
+  const stops = parseStops(payload.stops);
+  stops.forEach((stop, index) => {
+    if (!stop.airport.trim()) return;
+    if (!ROUTE_DATE.test(stop.date) || routeMinutes(stop.time) === null) {
+      points.push({ key: `stop-${index}`, day: '', minutes: null });
+    } else {
+      points.push({ key: `stop-${index}`, day: stop.date, minutes: routeMinutes(stop.time) });
+    }
+  });
+  const incomplete = points.find((point) => point.key.startsWith('stop-') && !point.day);
+  if (incomplete) {
+    const n = Number(incomplete.key.slice(5)) + 1;
+    return { key: 'tickets.route.needStop', n };
+  }
+  const destination = typeof payload.destination === 'string' ? payload.destination.trim() : '';
+  const destinationDay = typeof payload.destination_date === 'string' ? payload.destination_date : '';
+  const destinationClock = typeof payload.destination_time === 'string' ? payload.destination_time : '';
+  if (options?.requireDestination && destination && (!ROUTE_DATE.test(destinationDay) || routeMinutes(destinationClock) === null)) {
+    return { key: 'tickets.route.needDestination' };
+  }
+  const destinationIssue = pushPoint(points, 'destination', destinationDay, destinationClock, false);
+  if (destinationDay || destinationClock) {
+    if (destinationIssue) return destinationIssue;
+  }
+  const returnDay = typeof payload.return_date === 'string' ? payload.return_date : '';
+  const returnClock = typeof payload.return_time === 'string' ? payload.return_time : '';
+  if (returnDay || returnClock) {
+    const returnIssue = pushPoint(points, 'return', returnDay, returnClock, false);
+    if (returnIssue) return returnIssue;
+  }
+  let previous: RoutePoint | null = null;
+  for (const point of points) {
+    if (!point.day) continue;
+    if (previous?.day) {
+      if (point.day < previous.day) return { key: 'tickets.route.before' };
+      if (point.day === previous.day) {
+        if (point.minutes === null || previous.minutes === null || point.minutes === previous.minutes) {
+          return { key: 'tickets.route.clash' };
+        }
+        if (point.minutes < previous.minutes) return { key: 'tickets.route.before' };
+      }
+    }
+    previous = point;
+  }
+  return null;
+}
+
 const TRIP_MODES = new Set(['round_trip', 'drop_off', 'pick_up']);
 
 /** A stored condition may be the checkbox list or the older single value. */

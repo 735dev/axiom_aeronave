@@ -45,9 +45,7 @@ export function TicketDetailPage() {
   const seesAll = user?.sees_full_ticket !== false;
   const canActForOthers = can(PERMISSIONS.ticketsDecideAny);
   const { ticket, children, isLoading, reload: reloadTicket } = useTicketDetail(id);
-  const { ticket: parentOperation } = useTicketDetail(
-    seesAll && ticket?.parent_id ? ticket.parent_id : undefined,
-  );
+  const { ticket: parentOperation } = useTicketDetail(ticket?.parent_id);
   const [revision, setRevision] = useState(0);
   const totalsQuery = useMemo<TotalsQuery>(() => ({ parent_id: id }), [id]);
   const { totals } = useTicketTotals(totalsQuery, Boolean(id), revision);
@@ -87,11 +85,13 @@ export function TicketDetailPage() {
   };
   const ownSteps = type ? visibleSteps(type.steps, { ...stepViewer, sees_full_ticket: false }) : [];
   const shownSteps = type
-    ? visibleSteps(type.steps, {
-        ...stepViewer,
-        sees_full_ticket: seesAll,
-        canActForOthers,
-      })
+    ? ticket.type_is_root
+      ? type.steps
+      : visibleSteps(type.steps, {
+          ...stepViewer,
+          sees_full_ticket: seesAll,
+          canActForOthers,
+        })
     : [];
   const owned = type ? stepOwnedKeys(type.fields, type.steps) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
@@ -200,8 +200,10 @@ export function TicketDetailPage() {
           )}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-xs font-medium text-muted-foreground">{ticket.type_name}</span>
-            {ticket.assigned_role_name && (
-              <span className="text-xs text-muted-foreground">· {ticket.assigned_role_name}</span>
+            {(ticket.assigned_user_name || ticket.assigned_role_name) && (
+              <span className="text-xs text-muted-foreground">
+                · {t('list.col.assigned')}: {ticket.assigned_user_name || ticket.assigned_role_name}
+              </span>
             )}
             {ticket.relations.map((r) => (
               <span key={r.id} className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -225,7 +227,7 @@ export function TicketDetailPage() {
         </CardHeader>
       </Card>
 
-      {seesAll && parentOperation?.type_is_root && (
+      {parentOperation?.type_is_root && (
         <OperationGlance
           code={parentOperation.code}
           href={`/tickets/${parentOperation.id}`}
@@ -239,10 +241,9 @@ export function TicketDetailPage() {
         />
       )}
 
-      {seesAll && ticket.type_code === 'operation' && canEditRequestForm && (
-        <RouteSummary payload={ticket.payload} />
-      )}
-      {seesAll && ticket.type_code === 'operation' && !canEditRequestForm && (
+      {ticket.type_code === 'operation' && <RouteSummary payload={ticket.payload} />}
+      {parentOperation?.type_is_root && <RouteSummary payload={parentOperation.payload} />}
+      {(ticket.type_code === 'operation' && (!seesAll || !canEditRequestForm)) && (
         <OperationGlance
           code={ticket.code}
           payload={ticket.payload}
@@ -264,10 +265,53 @@ export function TicketDetailPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
+      {parentOperation?.type_is_root && parentType && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="label-strip">
+              {t('tickets.flowchart')} · {parentOperation.code}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <StepsTimeline
+              ticketId={parentOperation.id}
+              steps={parentType.steps}
+              decisions={parentOperation.decisions}
+              fields={parentType.fields}
+              payload={parentOperation.payload}
+              canDecide={false}
+              canDecideAny={false}
+              onSave={async () => false}
+              onDecided={() => undefined}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {parentOperation?.type_is_root && seesPeople && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <PassengersPanel
+              ticketId={parentOperation.id}
+              files={parentOperation.files}
+              clientId={parentOperation.client_id}
+              international={parentOperation.payload.scope === 'international'}
+              readOnly
+              onSaved={reload}
+            />
+          </CardContent>
+        </Card>
+      )}
+
       {type && shownSteps.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="label-strip">{t('tickets.steps')}</CardTitle>
+            <CardTitle className="label-strip">
+              {ticket.type_is_root ? t('tickets.flowchart') : t('tickets.steps')}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <StepsTimeline

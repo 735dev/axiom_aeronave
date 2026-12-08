@@ -19,6 +19,7 @@ const PERSON_FLAGS = [
 import { AttachmentImage } from './AttachmentImage';
 import { Input } from '@/shared/components/ui/input';
 import { Button } from '@/shared/components/ui/button';
+import { nationalityLabel } from '@/shared/data/nationalities';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
 
@@ -190,28 +191,42 @@ export function PassengersPanel({
       <div>
         {manifestBlock}
         <ul className="divide-y divide-border rounded-lg border border-border">
-          {rows.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-              <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate text-sm">{p.full_name}</span>
-              <span className="data text-xs text-muted-foreground">
-                {p.document || p.passport_number}
-                {p.birth_date ? ` · ${p.birth_date}` : ''}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {PERSON_FLAGS.filter(([key]) => p[key]).map(([, label]) => t(label)).join(' · ')}
-              </span>
-              {passportOf(p) && (
-                <AttachmentImage
-                  ticketId={ticketId}
-                  fileId={p.passport_file_id as string}
-                  name={t('passengers.passport')}
-                  zoom
-                  className="h-10 w-10 rounded border border-border"
-                />
-              )}
-            </li>
-          ))}
+          {rows.map((p) => {
+            const facts = [
+              [t('passengers.nationality'), p.nationality ? nationalityLabel(p.nationality) : ''],
+              [t('passengers.birthDate'), p.birth_date],
+              [t('passengers.document'), p.document],
+              [t('passengers.passportNumber'), p.passport_number],
+              [t('passengers.passportExpires'), p.passport_expires_on],
+              [t('passengers.foreign'), p.is_foreign ? t('common.yes') : t('common.no')],
+              ...PERSON_FLAGS.filter(([key]) => p[key]).map(([, label]) => [t(label), t('common.yes')] as const),
+            ].filter(([, value]) => value);
+            return (
+              <li key={p.id} className="space-y-2 px-3 py-3">
+                <div className="flex items-center gap-2">
+                  <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 text-sm font-medium">{p.full_name}</span>
+                  {passportOf(p) && (
+                    <AttachmentImage
+                      ticketId={ticketId}
+                      fileId={p.passport_file_id as string}
+                      name={t('passengers.passport')}
+                      zoom
+                      className="h-10 w-10 rounded border border-border"
+                    />
+                  )}
+                </div>
+                <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                  {facts.map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+                      <dd className="data text-sm">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            );
+          })}
         </ul>
       </div>
     );

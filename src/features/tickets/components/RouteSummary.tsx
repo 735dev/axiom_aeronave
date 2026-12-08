@@ -24,11 +24,26 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
 
   const origin = textOf(payload.origin);
   const destination = textOf(payload.destination);
+  const originDate = textOf(payload.date);
   const departure = textOf(payload.departure_time);
+  const destinationDate = textOf(payload.destination_date);
+  const destinationTime = textOf(payload.destination_time);
   const returnDate = textOf(payload.return_date);
   const returning = textOf(payload.return_time);
   const stops = parseStops(payload.stops).filter((row) => row.airport);
-  if (!origin && !destination && stops.length === 0 && !departure && !returning && !returnDate) return null;
+  if (
+    !origin &&
+    !destination &&
+    stops.length === 0 &&
+    !originDate &&
+    !departure &&
+    !destinationDate &&
+    !destinationTime &&
+    !returning &&
+    !returnDate
+  ) {
+    return null;
+  }
 
   return (
     <Card>
@@ -40,6 +55,9 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
           <li>
             <span className="text-muted-foreground">{t('tickets.routeOrigin')}: </span>
             <span className="font-medium">{place(origin)}</span>
+            {(originDate || departure) && (
+              <span className="text-muted-foreground"> · {[originDate, departure].filter(Boolean).join(' ')}</span>
+            )}
           </li>
           {stops.map((stop, index) => (
             <li key={`${stop.airport}-${index}`}>
@@ -56,6 +74,12 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
           <li>
             <span className="text-muted-foreground">{t('tickets.routeDestination')}: </span>
             <span className="font-medium">{place(destination)}</span>
+            {(destinationDate || destinationTime) && (
+              <span className="text-muted-foreground">
+                {' '}
+                · {[destinationDate, destinationTime].filter(Boolean).join(' ')}
+              </span>
+            )}
           </li>
         </ol>
         {(departure || returning || returnDate) && (
