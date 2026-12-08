@@ -26,8 +26,21 @@ const attach = (
 ) => s.post(`/tickets/${id}/attachments/`, { name, mime, size: 9, data_url });
 const sign = (s: Sess, id: string, step: string = SIGNING_STEPS[0]) =>
   s.post(`/tickets/${id}/decisions/`, { step_code: step, decision: 'done' });
-/** Las cuatro firmas del cierre con una misma sesión (Operaciones decide por cualquier rol). */
-const signAll = (s: Sess, id: string) => SIGNING_STEPS.forEach((step) => sign(s, id, step));
+/** Cada firma la pone su rol. Operaciones ya no decide por los demás. */
+const STEP_OWNER: Record<(typeof SIGNING_STEPS)[number], string> = {
+  sign_captain: USERS.pilot,
+  sign_maintenance: USERS.maintenance,
+  sign_avsec: USERS.avsec,
+  sign_general: USERS.director,
+};
+const signAll = (s: Sess, id: string) => {
+  const signature = (s.get('/auth/me/signature/').data.signature_url as string | null) ?? '';
+  SIGNING_STEPS.forEach((step) => {
+    const owner = loginAs(STEP_OWNER[step]);
+    owner.patch('/auth/me/signature/', { signature_url: signature });
+    sign(owner, id, step);
+  });
+};
 const auditEvents = (s: Sess) => (s.get('/audit/', { limit: '100' }).data.data ?? []) as any[];
 
 /** Operación con todo resuelto salvo las firmas: pasos, reporte técnico y gastos con soporte. */
@@ -147,15 +160,18 @@ describe('firma en el propio perfil', () => {
 
   it('la decisión de firma copia la rúbrica de quien decide, no la de otro', () => {
     const s = ops();
-    s.patch('/auth/me/signature/', { signature_url: PNG });
     const pilot = loginAs(USERS.pilot);
     pilot.patch('/auth/me/signature/', { signature_url: '' });
     const op = newOp(s);
     const step = SIGNING_STEPS[0];
-    const bySuper = sign(pilot, op.id).data.decisions.find((d: any) => d.step_code === step);
-    expect(bySuper.signature_url).toBeUndefined();
-    const byOps = sign(s, op.id).data.decisions.find((d: any) => d.step_code === step);
-    expect(byOps.signature_url).toBe(PNG);
+    const unsigned = sign(pilot, op.id).data.decisions.find((d: any) => d.step_code === step);
+    expect(unsigned.signature_url).toBeUndefined();
+    const maintenance = loginAs(USERS.maintenance);
+    maintenance.patch('/auth/me/signature/', { signature_url: PNG });
+    expect(sign(maintenance, op.id, step).status).toBe(403);
+    pilot.patch('/auth/me/signature/', { signature_url: PNG });
+    const signed = sign(pilot, op.id).data.decisions.find((d: any) => d.step_code === step);
+    expect(signed.signature_url).toBe(PNG);
   });
 });
 
@@ -427,7 +443,7 @@ describe('resumen de cierre: firmantes', () => {
     const op = newOp(ops());
     const canSign = (email: string) =>
       (closing(loginAs(email), op.id).data.signers as any[]).map((x) => x.can_sign);
-    expect(canSign(USERS.operations)).toEqual([true, true, true, true]);
+    expect(canSign(USERS.operations)).toEqual([false, false, false, false]);
     expect(canSign(USERS.superuser)).toEqual([true, true, true, true]);
     expect(canSign(USERS.pilot)).toEqual([true, false, false, false]);
     expect(canSign(USERS.maintenance)).toEqual([false, true, false, false]);
@@ -490,7 +506,11 @@ describe('cierre firmado', () => {
     const s = ops();
     s.patch('/auth/me/signature/', { signature_url: PNG });
     const op = readyOp(s);
-    SIGNING_STEPS.slice(0, 3).forEach((step) => sign(s, op.id, step));
+    SIGNING_STEPS.slice(0, 3).forEach((step) => {
+      const owner = loginAs(STEP_OWNER[step]);
+      owner.patch('/auth/me/signature/', { signature_url: PNG });
+      sign(owner, op.id, step);
+    });
     const r = s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
     expect(r.data.detail).toContain('Gerencia General');
@@ -536,7 +556,8 @@ describe('cierre firmado', () => {
     expect(s.patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
     const stamp = s.get(`/tickets/${op.id}/`).data.closing;
     expect(stamp).toMatchObject({
-      signed_by: 'Freya Marcano',
+      // El sello nombra a quien firmó de último, no a quien cierra.
+      signed_by: 'Gerencia General',
       signature_url: PNG,
       files_count: 2,
     });
@@ -600,7 +621,7 @@ describe('sello inmutable', () => {
     const stamp = s.get(`/tickets/${op.id}/`).data.closing;
     const r = s.patch(`/tickets/${op.id}/`, { closing: { ...stamp, signed_by: 'Otro' } });
     expect(r.status).toBe(409);
-    expect(s.get(`/tickets/${op.id}/`).data.closing.signed_by).toBe('Freya Marcano');
+    expect(s.get(`/tickets/${op.id}/`).data.closing.signed_by).toBe('Gerencia General');
   });
 
   it('volver a firmar tras el cierre responde 409 y el intento queda como denied', () => {
