@@ -21,7 +21,7 @@ import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { stepOwnedKeys, visibleSteps } from '../utils/stepFields';
-import { omitSystemFields, operationHeadcount } from '../utils/operationRules';
+import { fboServicesBesideName, omitSystemFields, operationHeadcount } from '../utils/operationRules';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -98,10 +98,11 @@ export function TicketDetailPage() {
         canActForOthers,
       })
     : [];
-  const owned = type ? stepOwnedKeys(type.fields, type.steps) : new Set<string>();
+  const formFields = type ? fboServicesBesideName(type.fields) : [];
+  const owned = type ? stepOwnedKeys(formFields, type.steps) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
   const statusFollowsSteps = Boolean(type?.statuses.some((status) => status.advance_rules?.length));
-  const looseFields = type ? type.fields.filter((field) => !owned.has(field.key)) : [];
+  const looseFields = formFields.filter((field) => !owned.has(field.key));
   const canInstruct = can('operations.instruction');
   const canRequest = can(PERMISSIONS.operationsRequest);
   const seesPeople = can(PERMISSIONS.passengersView);
@@ -112,6 +113,11 @@ export function TicketDetailPage() {
   const parentType = parentOperation
     ? types.find((item) => item.code === parentOperation.type_code)
     : undefined;
+  // El reporte técnico nace dentro de la operación. Sus pasos son los del vuelo,
+  // la misma lista del flujograma, no un procedimiento aparte.
+  const mirrorsOperation =
+    ticket.type_code === 'technical_report' &&
+    Boolean(parentOperation?.type_is_root && parentType);
   // Un expediente en estado final es inmutable: el servidor responde 409 a
   // cualquier cambio, así que la pantalla deja de ofrecerlo.
   const isLocked = ticket.status_is_final;
@@ -134,7 +140,7 @@ export function TicketDetailPage() {
 
   const persist = async (values: DynamicValues): Promise<boolean> => {
     setSubmitting(true);
-    const fields = type?.fields ?? [];
+    const fields = formFields;
     const res = await updateTicket(ticket.id, {
       payload: omitSystemFields(
         fields,
@@ -271,7 +277,7 @@ export function TicketDetailPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
-          {showFlow && parentOperation?.type_is_root && parentType && (
+          {showFlow && parentOperation?.type_is_root && parentType && !mirrorsOperation && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">
@@ -314,25 +320,35 @@ export function TicketDetailPage() {
             </Card>
           )}
 
-          {type && shownSteps.length > 0 && (
+          {((mirrorsOperation && parentType) || (type && shownSteps.length > 0)) && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">
-                  {showFlow && ticket.type_is_root ? t('tickets.flowchart') : t('tickets.steps')}
+                  {mirrorsOperation
+                    ? `${t('tickets.flowchart')} · ${parentOperation?.code ?? ''}`
+                    : ticket.type_is_root
+                      ? t('tickets.flowchart')
+                      : t('tickets.steps')}
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <StepsTimeline
-                  ticketId={ticket.id}
-                  steps={shownSteps}
-                  decisions={ticket.decisions}
-                  fields={type.fields}
-                  payload={ticket.payload}
-                  canDecide={canEdit || canActForOthers}
-                  canDecideAny={canActForOthers}
+                  ticketId={mirrorsOperation ? parentOperation!.id : ticket.id}
+                  steps={
+                    mirrorsOperation
+                      ? parentType!.steps
+                      : ticket.type_is_root && type
+                        ? type.steps
+                        : shownSteps
+                  }
+                  decisions={mirrorsOperation ? parentOperation!.decisions : ticket.decisions}
+                  fields={mirrorsOperation ? parentType!.fields : formFields}
+                  payload={mirrorsOperation ? parentOperation!.payload : ticket.payload}
+                  canDecide={mirrorsOperation ? false : canEdit || canActForOthers}
+                  canDecideAny={mirrorsOperation ? false : canActForOthers}
                   serverErrors={fieldErrors}
-                  comfortable={ticket.type_code === 'operation'}
-                  onSave={persist}
+                  comfortable={ticket.type_code === 'operation' || mirrorsOperation}
+                  onSave={mirrorsOperation ? async () => false : persist}
                   onDecided={reload}
                 />
               </CardContent>
@@ -534,17 +550,18 @@ export function TicketDetailPage() {
             </Card>
           )}
 
-          {canEditRequestForm && shownLoose.length > 0 && (
+          {((canEditRequestForm && shownLoose.length > 0) ||
+            (mirrorsOperation && formFields.length > 0)) && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">{t('tickets.data')}</CardTitle>
               </CardHeader>
               <CardContent>
                 <DynamicForm
-                  fields={shownLoose}
+                  fields={mirrorsOperation ? formFields : shownLoose}
                   defaultValues={ticket.payload}
                   isSubmitting={isSubmitting}
-                  readOnly={!canEditRequestForm}
+                  readOnly={mirrorsOperation ? !canEdit : !canEditRequestForm}
                   serverErrors={fieldErrors}
                   comfortable={ticket.type_code === 'operation'}
                   operationHints={ticket.type_code === 'operation' && canEditRequestForm}

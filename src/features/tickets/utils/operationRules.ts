@@ -17,7 +17,26 @@ export function whenGateKey(dependsOn: string | undefined): string | null {
 }
 
 export function isTruthyGate(value: unknown): boolean {
-  return value === true || value === 'true' || value === 1 || value === '1';
+  if (value === true || value === 'true' || value === 1 || value === '1') return true;
+  if (typeof value !== 'string') return false;
+  const text = value.trim();
+  return text !== '' && text !== 'false' && text !== '0';
+}
+
+const FBO_SERVICE_KEYS = new Set(['fbo_services', 'foreign_support_services']);
+
+/**
+ * Those groups live on a later step, so choosing an FBO never revealed them.
+ * They sit beside the FBO name and open once that name is chosen.
+ */
+export function fboServicesBesideName<
+  T extends { key: string; depends_on?: string; step_code?: string; sort_order: number },
+>(fields: T[]): T[] {
+  return fields.map((field) => {
+    if (!FBO_SERVICE_KEYS.has(field.key)) return field;
+    const sort_order = field.key === 'fbo_services' ? 31.2 : 31.4;
+    return { ...field, depends_on: 'when:fbo_name', step_code: undefined, sort_order };
+  });
 }
 
 /** El alcance lo calcula el servidor. Enviarlo choca con el campo de solo lectura. */

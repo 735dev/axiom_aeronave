@@ -19,7 +19,7 @@ import { DynamicForm } from './DynamicForm';
 import { Extraction, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { firstExpiredPassport } from '../passengers/passportExpiry';
-import { headcountTotal, omitSystemFields } from '../utils/operationRules';
+import { fboServicesBesideName, headcountTotal, omitSystemFields } from '../utils/operationRules';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
 import { useT } from '@/shared/hooks/useT';
@@ -329,7 +329,7 @@ export function NewTicketDialog({
               />
             )}
             <DynamicForm
-              fields={selected.fields.filter((field) => !field.step_code)}
+              fields={fboServicesBesideName(selected.fields).filter((field) => !field.step_code)}
               isSubmitting={isSubmitting}
               proposal={proposal}
               serverErrors={fieldErrors}
