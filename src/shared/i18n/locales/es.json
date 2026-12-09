@@ -114,7 +114,8 @@
     "prev": "Anterior",
     "next": "Siguiente",
     "hour": "Hora",
-    "minute": "Minuto"
+    "minute": "Minuto",
+    "occupied": "Ocupado"
   },
   "errors": {
     "network": "Error de conexión",
@@ -443,6 +444,17 @@
       "needReturn": "El retorno necesita fecha y hora, después de la llegada.",
       "before": "Esa fecha queda antes del tramo anterior.",
       "clash": "Esa fecha y hora coinciden con otro tramo del vuelo."
+    },
+    "busy": {
+      "aircraft": "{aircraft} está ocupado el {date} a las {time} ({code}). No se puede crear el vuelo mientras esa matrícula esté ocupada.",
+      "aircraftTitle": "{aircraft} está ocupado",
+      "aircraftBody": "{date} a las {time} · {code}. No se puede crear otro vuelo mientras esa matrícula esté ocupada.",
+      "passenger": "{name} ya viaja en {aircraft} el {date} a las {time} ({code}). No puede ir en dos aviones a la misma hora.",
+      "passengerTitle": "{name} ya viaja",
+      "passengerBody": "Va en {aircraft} el {date} a las {time} · {code}. No puede ir en dos aviones a la misma hora.",
+      "otherAircraft": "otro avión",
+      "checking": "Revisando si esa hora está libre…",
+      "day": "Ese día ya hay otros vuelos ({codes}). La hora elegida está libre."
     },
     "rate": {
       "loading": "Consultando la tasa oficial…",
@@ -981,8 +993,9 @@
     "client": "Cliente",
     "noClient": "Sin cliente",
     "check": "Revisa nombre, nacionalidad, fecha de nacimiento y el documento. Si es extranjero o el vuelo es internacional, falta el pasaporte o su vencimiento.",
-    "countOf": "{{current}} de {{count}} personas",
-    "mustMatch": "Seleccionaste {{count}} personas. Deben existir los datos de esas {{count}}. Ahora hay {{current}}."
+    "countOf": "{current} de {count} personas",
+    "mustMatch": "Hay {count} personas a bordo y {current} en pasajeros. Tienen que coincidir.",
+    "listFull": "Este vuelo lleva {count} personas. Para agregar otra, sube adultos, menores o tercera edad."
   },
   "clients": {
     "title": "Clientes",

@@ -114,7 +114,8 @@
     "prev": "Previous",
     "next": "Next",
     "hour": "Hour",
-    "minute": "Minute"
+    "minute": "Minute",
+    "occupied": "Occupied"
   },
   "errors": {
     "network": "Connection error",
@@ -443,6 +444,17 @@
       "needReturn": "The return needs a date and a time, after arrival.",
       "before": "That date is earlier than the previous leg.",
       "clash": "That date and time are the same as another leg."
+    },
+    "busy": {
+      "aircraft": "{aircraft} is busy on {date} at {time} ({code}). The flight cannot be created while that tail is busy.",
+      "aircraftTitle": "{aircraft} is busy",
+      "aircraftBody": "{date} at {time} · {code}. Another flight cannot be created while that tail is busy.",
+      "passenger": "{name} is already flying on {aircraft} on {date} at {time} ({code}). They cannot be on two planes at the same time.",
+      "passengerTitle": "{name} is already flying",
+      "passengerBody": "On {aircraft}, {date} at {time} · {code}. They cannot be on two planes at the same time.",
+      "otherAircraft": "another plane",
+      "checking": "Checking whether that time is free…",
+      "day": "That day already has other flights ({codes}). The chosen time is free."
     },
     "rate": {
       "loading": "Fetching the official rate…",
@@ -981,8 +993,9 @@
     "client": "Client",
     "noClient": "No client",
     "check": "Check name, nationality, date of birth and the document. A foreign person, or an international flight, also needs the passport and its expiry.",
-    "countOf": "{{current}} of {{count}} people",
-    "mustMatch": "You selected {{count}} people. Those {{count}} need their own records. There are {{current}} now."
+    "countOf": "{current} of {count} people",
+    "mustMatch": "There are {count} people on board and {current} in the passenger list. The numbers have to match.",
+    "listFull": "This flight carries {count} people. To add another, raise the adult, minor, or senior count."
   },
   "clients": {
     "title": "Clients",

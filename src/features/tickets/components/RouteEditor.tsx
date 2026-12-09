@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CircleAlert, Plus, Trash2 } from 'lucide-react';
 import { Controller, useFormContext, useFormState, useWatch } from 'react-hook-form';
 import {
   airportOptionLabel,
@@ -17,6 +17,15 @@ import {
   type StopRow,
 } from '../utils/operationRules';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { useBooking } from './BookingWatch';
+import {
+  busyDays,
+  busyHours,
+  describeClashes,
+  formatBusyDate,
+  freeDayCodes,
+} from '../utils/occupation';
+import { useAppSelector } from '@/shared/store/hooks';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -41,10 +50,20 @@ function FieldSlot({ label, children }: { label: string; children: ReactNode }) 
  * The flight in order: origin (date, time, who boards), destination (date, time),
  * and stops only when the condition includes a scale.
  */
-export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; comfortable?: boolean }) {
+export function RouteEditor({
+  readOnly,
+  comfortable,
+}: {
+  readOnly?: boolean;
+  comfortable?: boolean;
+}) {
   const t = useT();
+  const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
   const { control, getValues, setValue } = useFormContext();
-  const { errors } = useFormState({ control, name: ['origin', 'destination', 'date', 'departure_time'] });
+  const { errors } = useFormState({
+    control,
+    name: ['origin', 'destination', 'date', 'departure_time'],
+  });
   const airports = orderAirportsByReach(
     useCatalogOptions('airports').map((option) => ({
       ...option,
@@ -79,7 +98,9 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
       getValues('boarding'),
     );
     setOriginPeople(split.originPeople);
-    setStops(parsed.map((row, index) => ({ ...row, ...(split.stopPeople[index] ?? EMPTY_PEOPLE) })));
+    setStops(
+      parsed.map((row, index) => ({ ...row, ...(split.stopPeople[index] ?? EMPTY_PEOPLE) })),
+    );
   }
 
   useEffect(() => {
@@ -115,7 +136,52 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
 
   const controlClass = comfortable ? 'h-11 min-h-11 text-base' : undefined;
   const total = headcountTotal(adults, minors, seniors);
-  const byAirport = boardingTotal(buildBoarding(typeof origin === 'string' ? origin : '', originPeople, stops));
+  const byAirport = boardingTotal(
+    buildBoarding(typeof origin === 'string' ? origin : '', originPeople, stops),
+  );
+  const booking = useBooking();
+  const takenDays = useMemo(() => busyDays(booking.windows), [booking.windows]);
+  const flightPayload = {
+    date: departureDate,
+    departure_time: departureClock,
+    destination_date: destinationDate,
+    destination_time: destinationClock,
+    return_date: returnDate,
+    return_time: returnClock,
+  };
+  const clashes = useMemo(
+    () => describeClashes(booking.windows, flightPayload),
+    // The payload object is rebuilt each render; its fields are the real inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      booking.windows,
+      departureDate,
+      departureClock,
+      destinationDate,
+      destinationClock,
+      returnDate,
+      returnClock,
+    ],
+  );
+  const dayCodes = useMemo(
+    () =>
+      typeof departureDate === 'string'
+        ? freeDayCodes(booking.windows, departureDate, flightPayload)
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      booking.windows,
+      departureDate,
+      departureClock,
+      destinationDate,
+      destinationClock,
+      returnDate,
+      returnClock,
+    ],
+  );
+  const hoursFor = (iso: unknown) =>
+    typeof iso === 'string' && iso ? busyHours(booking.windows, iso) : undefined;
+
   const routeIssue = routeOrderIssue(
     {
       date: departureDate,
@@ -130,14 +196,16 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
     { requireDestination: true },
   );
 
-  function airportSelect(
-    value: string,
-    onChange: (code: string) => void,
-    aria: string,
-  ) {
+  function airportSelect(value: string, onChange: (code: string) => void, aria: string) {
     const known = airports.some((option) => option.value === value);
     return (
-      <Select aria-label={aria} disabled={readOnly} className={controlClass} value={value} onChange={(event) => onChange(event.target.value)}>
+      <Select
+        aria-label={aria}
+        disabled={readOnly}
+        className={controlClass}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
         <option value="">{t('common.selectRequired')}</option>
         {value && !known && <option value={value}>{value}</option>}
         {airports.map((option) => (
@@ -167,180 +235,282 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
     ));
   }
 
+  function clashFields(clash: (typeof clashes)[number]) {
+    return {
+      ...clash,
+      aircraft: clash.aircraft || t('tickets.busy.otherAircraft'),
+      date: formatBusyDate(clash.date, locale),
+    };
+  }
+
+  const timeNotice =
+    typeof errors.departure_time?.message === 'string' ? errors.departure_time.message : '';
+  const hoistedNotice = clashes.length === 0 && timeNotice.includes(' ');
+
   return (
     <div className="grid gap-4 rounded-md border border-border p-3">
       <div>
-        <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>{t('tickets.route.origin')}</p>
+        <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
+          {t('tickets.route.origin')}
+        </p>
         <div className="grid gap-2">
           <div>
-            <span className="mb-1 block text-xs text-muted-foreground">{t('tickets.route.airport')}</span>
-            {airportSelect(typeof origin === 'string' ? origin : '', (code) => {
-              setValue('origin', code, { shouldDirty: true, shouldValidate: true });
-              commit(originPeople, stops, code);
-            }, t('tickets.route.origin'))}
+            <span className="mb-1 block text-xs text-muted-foreground">
+              {t('tickets.route.airport')}
+            </span>
+            {airportSelect(
+              typeof origin === 'string' ? origin : '',
+              (code) => {
+                setValue('origin', code, { shouldDirty: true, shouldValidate: true });
+                commit(originPeople, stops, code);
+              },
+              t('tickets.route.origin'),
+            )}
           </div>
           <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))]">
-          <FieldSlot label={t('tickets.route.originDate')}>
-            <Controller
-              name="date"
-              control={control}
-              render={({ field, fieldState }) => (
-                <div>
-                  <DateTimeField
-                    kind="date"
-                    ariaLabel={t('tickets.route.originDate')}
-                    value={typeof field.value === 'string' ? field.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={field.onChange}
-                  />
-                  {fieldState.error && (
-                    <small className="mt-1 block text-destructive">{t(fieldState.error.message ?? 'errors.invalid')}</small>
-                  )}
-                </div>
-              )}
-            />
-          </FieldSlot>
-          <FieldSlot label={t('tickets.route.originTime')}>
-            <Controller
-              name="departure_time"
-              control={control}
-              render={({ field, fieldState }) => (
-                <div>
-                  <DateTimeField
-                    kind="time"
-                    ariaLabel={t('tickets.route.originTime')}
-                    value={typeof field.value === 'string' ? field.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={field.onChange}
-                  />
-                  {fieldState.error && (
-                    <small className="mt-1 block text-destructive">{t(fieldState.error.message ?? 'errors.invalid')}</small>
-                  )}
-                </div>
-              )}
-            />
-          </FieldSlot>
-          <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
-            {peopleInputs(originPeople, (patch) => commit({ ...originPeople, ...patch }, stops))}
+            <FieldSlot label={t('tickets.route.originDate')}>
+              <Controller
+                name="date"
+                control={control}
+                render={({ field, fieldState }) => (
+                  <div>
+                    <DateTimeField
+                      kind="date"
+                      ariaLabel={t('tickets.route.originDate')}
+                      value={typeof field.value === 'string' ? field.value : ''}
+                      disabled={readOnly}
+                      className={controlClass}
+                      busyDays={takenDays}
+                      onChange={field.onChange}
+                    />
+                    {fieldState.error && (
+                      <small className="mt-1 block text-destructive">
+                        {t(fieldState.error.message ?? 'errors.invalid')}
+                      </small>
+                    )}
+                  </div>
+                )}
+              />
+            </FieldSlot>
+            <FieldSlot label={t('tickets.route.originTime')}>
+              <Controller
+                name="departure_time"
+                control={control}
+                render={({ field, fieldState }) => (
+                  <div>
+                    <DateTimeField
+                      kind="time"
+                      ariaLabel={t('tickets.route.originTime')}
+                      value={typeof field.value === 'string' ? field.value : ''}
+                      disabled={readOnly}
+                      className={controlClass}
+                      busyHours={hoursFor(departureDate)}
+                      onChange={field.onChange}
+                    />
+                    {fieldState.error && !String(fieldState.error.message ?? '').includes(' ') && (
+                      <small className="mt-1 block text-destructive">
+                        {t(fieldState.error.message ?? 'errors.invalid')}
+                      </small>
+                    )}
+                  </div>
+                )}
+              />
+            </FieldSlot>
+            <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
+              {peopleInputs(originPeople, (patch) => commit({ ...originPeople, ...patch }, stops))}
+            </div>
           </div>
-          </div>
+          {booking.loading && (
+            <p className="text-sm text-muted-foreground">{t('tickets.busy.checking')}</p>
+          )}
+          {clashes.map((clash) => {
+            const fields = clashFields(clash);
+            const passenger = clash.kind === 'passenger';
+            return (
+              <div
+                key={`${clash.kind}-${clash.code}`}
+                role="alert"
+                className="flex items-start gap-2.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2.5"
+              >
+                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium leading-5 text-destructive">
+                    {t(
+                      passenger ? 'tickets.busy.passengerTitle' : 'tickets.busy.aircraftTitle',
+                      fields,
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-sm leading-5 text-destructive/90">
+                    {t(
+                      passenger ? 'tickets.busy.passengerBody' : 'tickets.busy.aircraftBody',
+                      fields,
+                    )}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+          {hoistedNotice && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2.5"
+            >
+              <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />
+              <p className="min-w-0 text-sm leading-5 text-destructive">{timeNotice}</p>
+            </div>
+          )}
+          {clashes.length === 0 && !hoistedNotice && dayCodes.length > 0 && (
+            <p
+              className="rounded-md bg-secondary px-3 py-2 text-sm leading-5 text-muted-foreground"
+              role="status"
+            >
+              {t('tickets.busy.day', { codes: dayCodes.join(', ') })}
+            </p>
+          )}
         </div>
         {errors.origin && (
-          <small className="mt-1 block text-destructive">{t(String(errors.origin.message ?? 'errors.invalid'))}</small>
+          <small className="mt-1 block text-destructive">
+            {t(String(errors.origin.message ?? 'errors.invalid'))}
+          </small>
         )}
       </div>
 
       <div>
-        <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>{t('tickets.route.destination')}</p>
+        <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
+          {t('tickets.route.destination')}
+        </p>
         <div className="grid gap-2">
           <div>
-            <span className="mb-1 block text-xs text-muted-foreground">{t('tickets.route.airport')}</span>
+            <span className="mb-1 block text-xs text-muted-foreground">
+              {t('tickets.route.airport')}
+            </span>
             <Controller
               name="destination"
               control={control}
-              render={({ field }) => airportSelect(typeof field.value === 'string' ? field.value : '', field.onChange, t('tickets.route.destination'))}
+              render={({ field }) =>
+                airportSelect(
+                  typeof field.value === 'string' ? field.value : '',
+                  field.onChange,
+                  t('tickets.route.destination'),
+                )
+              }
             />
           </div>
           <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem]">
-          <FieldSlot label={t('tickets.route.destinationDate')}>
-            <Controller
-              name="destination_date"
-              control={control}
-              render={({ field }) => (
-                <DateTimeField
-                  kind="date"
-                  ariaLabel={t('tickets.route.destinationDate')}
-                  value={typeof field.value === 'string' ? field.value : ''}
-                  disabled={readOnly}
-                  className={controlClass}
-                  onChange={field.onChange}
-                />
-              )}
-            />
-          </FieldSlot>
-          <FieldSlot label={t('tickets.route.destinationTime')}>
-            <Controller
-              name="destination_time"
-              control={control}
-              render={({ field }) => (
-                <DateTimeField
-                  kind="time"
-                  ariaLabel={t('tickets.route.destinationTime')}
-                  value={typeof field.value === 'string' ? field.value : ''}
-                  disabled={readOnly}
-                  className={controlClass}
-                  onChange={field.onChange}
-                />
-              )}
-            />
-          </FieldSlot>
+            <FieldSlot label={t('tickets.route.destinationDate')}>
+              <Controller
+                name="destination_date"
+                control={control}
+                render={({ field }) => (
+                  <DateTimeField
+                    kind="date"
+                    ariaLabel={t('tickets.route.destinationDate')}
+                    value={typeof field.value === 'string' ? field.value : ''}
+                    disabled={readOnly}
+                    className={controlClass}
+                    busyDays={takenDays}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            </FieldSlot>
+            <FieldSlot label={t('tickets.route.destinationTime')}>
+              <Controller
+                name="destination_time"
+                control={control}
+                render={({ field }) => (
+                  <DateTimeField
+                    kind="time"
+                    ariaLabel={t('tickets.route.destinationTime')}
+                    value={typeof field.value === 'string' ? field.value : ''}
+                    disabled={readOnly}
+                    className={controlClass}
+                    busyHours={hoursFor(destinationDate)}
+                    onChange={field.onChange}
+                  />
+                )}
+              />
+            </FieldSlot>
           </div>
         </div>
         {errors.destination && (
-          <small className="mt-1 block text-destructive">{t(String(errors.destination.message ?? 'errors.invalid'))}</small>
+          <small className="mt-1 block text-destructive">
+            {t(String(errors.destination.message ?? 'errors.invalid'))}
+          </small>
         )}
       </div>
 
       {showStops && (
         <div>
-          <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>{t('tickets.route.stops')}</p>
+          <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
+            {t('tickets.route.stops')}
+          </p>
           <div className="grid gap-2">
             {stops.map((row, index) => (
               <div key={index} className="grid gap-2">
-                {airportSelect(row.airport, (code) => {
-                  const next = stops.slice();
-                  next[index] = { ...row, airport: code };
-                  commit(originPeople, next);
-                }, t('tickets.stops.airport'))}
-                <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))_auto]">
-                <FieldSlot label={t('tickets.route.stopDate')}>
-                  <DateTimeField
-                    kind="date"
-                    ariaLabel={t('tickets.route.stopDate')}
-                    value={row.date}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={(date) => {
-                      const next = stops.slice();
-                      next[index] = { ...row, date };
-                      commit(originPeople, next);
-                    }}
-                  />
-                </FieldSlot>
-                <FieldSlot label={t('tickets.route.stopTime')}>
-                  <DateTimeField
-                    kind="time"
-                    ariaLabel={t('tickets.route.stopTime')}
-                    value={row.time}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={(time) => {
-                      const next = stops.slice();
-                      next[index] = { ...row, time };
-                      commit(originPeople, next);
-                    }}
-                  />
-                </FieldSlot>
-                <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
-                  {peopleInputs(row, (patch) => {
+                {airportSelect(
+                  row.airport,
+                  (code) => {
                     const next = stops.slice();
-                    next[index] = { ...row, ...patch };
+                    next[index] = { ...row, airport: code };
                     commit(originPeople, next);
-                  })}
-                </div>
-                {!readOnly && (
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label={t('tickets.stops.remove')}
-                    onClick={() => commit(originPeople, stops.filter((_, item) => item !== index))}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
+                  },
+                  t('tickets.stops.airport'),
                 )}
+                <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))_auto]">
+                  <FieldSlot label={t('tickets.route.stopDate')}>
+                    <DateTimeField
+                      kind="date"
+                      ariaLabel={t('tickets.route.stopDate')}
+                      value={row.date}
+                      disabled={readOnly}
+                      className={controlClass}
+                      busyDays={takenDays}
+                      onChange={(date) => {
+                        const next = stops.slice();
+                        next[index] = { ...row, date };
+                        commit(originPeople, next);
+                      }}
+                    />
+                  </FieldSlot>
+                  <FieldSlot label={t('tickets.route.stopTime')}>
+                    <DateTimeField
+                      kind="time"
+                      ariaLabel={t('tickets.route.stopTime')}
+                      value={row.time}
+                      disabled={readOnly}
+                      className={controlClass}
+                      busyHours={hoursFor(row.date)}
+                      onChange={(time) => {
+                        const next = stops.slice();
+                        next[index] = { ...row, time };
+                        commit(originPeople, next);
+                      }}
+                    />
+                  </FieldSlot>
+                  <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
+                    {peopleInputs(row, (patch) => {
+                      const next = stops.slice();
+                      next[index] = { ...row, ...patch };
+                      commit(originPeople, next);
+                    })}
+                  </div>
+                  {!readOnly && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={t('tickets.stops.remove')}
+                      onClick={() =>
+                        commit(
+                          originPeople,
+                          stops.filter((_, item) => item !== index),
+                        )
+                      }
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
@@ -350,7 +520,12 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
                 size="sm"
                 variant="outline"
                 className={cn('w-fit', comfortable && 'h-11 text-base')}
-                onClick={() => commit(originPeople, [...stops, { airport: '', date: '', time: '', ...EMPTY_PEOPLE }])}
+                onClick={() =>
+                  commit(originPeople, [
+                    ...stops,
+                    { airport: '', date: '', time: '', ...EMPTY_PEOPLE },
+                  ])
+                }
               >
                 <Plus className="h-4 w-4" />
                 {t('tickets.stops.add')}
@@ -366,7 +541,9 @@ export function RouteEditor({ readOnly, comfortable }: { readOnly?: boolean; com
         </p>
       )}
       {total !== null && byAirport !== null && total !== byAirport && (
-        <p className="text-xs text-warning">{t('tickets.boarding.mismatch', { count: byAirport, total })}</p>
+        <p className="text-xs text-warning">
+          {t('tickets.boarding.mismatch', { count: byAirport, total })}
+        </p>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useWatch } from 'react-hook-form';
 import { AttachmentInput, readReceipt, savePassengers } from '../api/ticketsApi';
 import { createWithAttachments } from '../api/createWithAttachments';
 import { getClients, getPersons } from '@/features/clients/api';
@@ -59,6 +60,7 @@ export function NewTicketDialog({
   const [files, setFiles] = useState<AttachmentInput[]>([]);
   const [proposal, setProposal] = useState<Extraction | undefined>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | undefined>();
+  const [passengerGap, setPassengerGap] = useState<string | null>(null);
 
   // Con la primera foto el sistema lee el comprobante y propone el renglón.
   // Si no puede (ilegible, sin señal) la carga sigue siendo manual, sin trabar.
@@ -99,6 +101,7 @@ export function NewTicketDialog({
     setProposal(undefined);
     setClientId('');
     setPeople([]);
+    setPassengerGap(null);
     onOpenChange(false);
   };
 
@@ -136,7 +139,11 @@ export function NewTicketDialog({
     if (!selected) return;
     const filled = selected.is_root ? people.filter((p) => p.full_name.trim()) : [];
     const expected = selected.is_root
-      ? headcountTotal(values.passengers_adults, values.passengers_minors, values.passengers_seniors)
+      ? headcountTotal(
+          values.passengers_adults,
+          values.passengers_minors,
+          values.passengers_seniors,
+        )
       : null;
     if (expected !== null && filled.length !== expected) {
       notify.toast.warning(t('passengers.mustMatch', { count: expected, current: filled.length }));
@@ -311,7 +318,9 @@ export function NewTicketDialog({
               serverErrors={fieldErrors}
               comfortable={selected.code === 'operation'}
               operationHints={selected.code === 'operation'}
-              beforeKey={selected.fields.some((field) => field.key === 'origin') ? 'origin' : undefined}
+              beforeKey={
+                selected.fields.some((field) => field.key === 'origin') ? 'origin' : undefined
+              }
               before={
                 selected.is_root && selected.fields.some((field) => field.key === 'origin') ? (
                   <DraftPeople
@@ -324,17 +333,53 @@ export function NewTicketDialog({
                     onPeople={setPeople}
                     onAdd={() => setPeople((prev) => [...prev, blankPerson()])}
                     flags={personFlags}
+                    live
+                    onGap={setPassengerGap}
                   />
                 ) : undefined
               }
               onSubmit={onSubmit}
               onCancel={close}
+              watchPeople={selected.code === 'operation' ? people : undefined}
               submitLabel="tickets.create"
+              submitDisabled={passengerGap !== null}
+              submitNote={passengerGap}
             />
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function LivePassengerGap({
+  people,
+  onGap,
+}: {
+  people: Passenger[];
+  onGap?: (message: string | null) => void;
+}) {
+  const t = useT();
+  const adults = useWatch({ name: 'passengers_adults' });
+  const minors = useWatch({ name: 'passengers_minors' });
+  const seniors = useWatch({ name: 'passengers_seniors' });
+  const expected = headcountTotal(adults, minors, seniors);
+  const current = people.filter((person) => person.full_name.trim()).length;
+  const message =
+    expected !== null && current !== expected
+      ? t('passengers.mustMatch', { count: expected, current })
+      : null;
+
+  useEffect(() => {
+    onGap?.(message);
+    return () => onGap?.(null);
+  }, [message, onGap]);
+
+  if (!message) return null;
+  return (
+    <p className="text-sm text-warning" role="status" data-testid="passenger-gap">
+      {message}
+    </p>
   );
 }
 
@@ -348,6 +393,8 @@ function DraftPeople({
   onPeople,
   onAdd,
   flags,
+  live,
+  onGap,
 }: {
   showClient: boolean;
   canPickPeople: boolean;
@@ -358,12 +405,17 @@ function DraftPeople({
   onPeople: Dispatch<SetStateAction<Passenger[]>>;
   onAdd: () => void;
   flags: readonly (readonly ['has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
+  /** Compara el conteo de a bordo con la lista mientras se escribe. Solo dentro del formulario. */
+  live?: boolean;
+  onGap?: (message: string | null) => void;
 }) {
   const t = useT();
   const [saved, setSaved] = useState<Person[]>([]);
   const [savedReady, setSavedReady] = useState(false);
   const patch = (index: number, values: Partial<Passenger>) =>
-    onPeople((prev) => prev.map((person, item) => (item === index ? { ...person, ...values } : person)));
+    onPeople((prev) =>
+      prev.map((person, item) => (item === index ? { ...person, ...values } : person)),
+    );
 
   useEffect(() => {
     if (!canPickPeople || !clientId) {
@@ -404,7 +456,8 @@ function DraftPeople({
         passport_expires_on: found.passport_expires_on ?? '',
       };
       const blank = prev.findIndex((item) => !item.full_name.trim() && !item.person_id);
-      if (blank >= 0) return prev.map((item, index) => (index === blank ? { ...row, id: item.id } : item));
+      if (blank >= 0)
+        return prev.map((item, index) => (index === blank ? { ...row, id: item.id } : item));
       return [...prev, row];
     });
   };
@@ -426,6 +479,7 @@ function DraftPeople({
       )}
       <div className="space-y-2">
         <p className="text-sm font-medium">{t('passengers.title')}</p>
+        {live && <LivePassengerGap people={people} onGap={onGap} />}
         {canPickPeople && clientId && saved.length > 0 && (
           <LabeledField label={t('passengers.pickPerson')}>
             <Select
@@ -449,73 +503,18 @@ function DraftPeople({
         {canPickPeople && !clientId && (
           <p className="text-xs text-muted-foreground">{t('passengers.needClient')}</p>
         )}
-        {people.map((row, index) => (
-          <div key={row.id} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2">
-            <LabeledField label={t('passengers.name')}>
-              <Input
-                placeholder={t('passengers.name')}
-                value={row.full_name}
-                onChange={(event) => patch(index, { full_name: event.target.value })}
-              />
-            </LabeledField>
-            <LabeledField label={t('passengers.document')}>
-              <Input
-                placeholder={t('passengers.document')}
-                value={row.document}
-                onChange={(event) => patch(index, { document: event.target.value })}
-              />
-            </LabeledField>
-            <LabeledField label={t('passengers.nationality')}>
-              <NationalityField
-                value={row.nationality ?? ''}
-                onChange={(nationality) => patch(index, { nationality })}
-              />
-            </LabeledField>
-            <LabeledField label={t('passengers.birthDate')}>
-              <DateTimeField
-                kind="date"
-                yearFirst
-                ariaLabel={t('passengers.birthDate')}
-                value={row.birth_date ?? ''}
-                onChange={(birth_date) => patch(index, { birth_date })}
-              />
-            </LabeledField>
-            <label className="flex items-center gap-2 text-sm sm:col-span-2">
-              <input
-                type="checkbox"
-                className="h-4 w-4"
-                checked={Boolean(row.is_foreign)}
-                onChange={(event) => patch(index, { is_foreign: event.target.checked })}
-              />
-              {t('passengers.foreign')}
-            </label>
-            {flags.map(([key, label]) => (
-              <label key={key} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4"
-                  checked={Boolean(row[key])}
-                  onChange={(event) => patch(index, { [key]: event.target.checked })}
-                />
-                {t(label)}
-              </label>
-            ))}
-            <LabeledField label={t('passengers.passportNumber')}>
-              <Input
-                placeholder={t('passengers.passportNumber')}
-                value={row.passport_number ?? ''}
-                onChange={(event) => patch(index, { passport_number: event.target.value })}
-              />
-            </LabeledField>
-            <LabeledField label={t('passengers.passportExpires')}>
-              <DateTimeField
-                kind="date"
-                ariaLabel={t('passengers.passportExpires')}
-                value={row.passport_expires_on ?? ''}
-                onChange={(passport_expires_on) => patch(index, { passport_expires_on })}
-              />
-            </LabeledField>
-            <div className="flex justify-end sm:col-span-2">
+        {people.map((row, index) =>
+          row.person_id ? (
+            <div
+              key={row.id}
+              className="flex items-center gap-2 rounded-md border border-border px-3 py-2"
+            >
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                {row.full_name}
+                {row.document ? (
+                  <span className="font-normal text-muted-foreground"> · {row.document}</span>
+                ) : null}
+              </span>
               <Button
                 type="button"
                 size="sm"
@@ -526,8 +525,89 @@ function DraftPeople({
                 {t('common.delete')}
               </Button>
             </div>
-          </div>
-        ))}
+          ) : (
+            <div
+              key={row.id}
+              className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2"
+            >
+              <LabeledField label={t('passengers.name')}>
+                <Input
+                  placeholder={t('passengers.name')}
+                  value={row.full_name}
+                  onChange={(event) => patch(index, { full_name: event.target.value })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.document')}>
+                <Input
+                  placeholder={t('passengers.document')}
+                  value={row.document}
+                  onChange={(event) => patch(index, { document: event.target.value })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.nationality')}>
+                <NationalityField
+                  value={row.nationality ?? ''}
+                  onChange={(nationality) => patch(index, { nationality })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.birthDate')}>
+                <DateTimeField
+                  kind="date"
+                  yearFirst
+                  ariaLabel={t('passengers.birthDate')}
+                  value={row.birth_date ?? ''}
+                  onChange={(birth_date) => patch(index, { birth_date })}
+                />
+              </LabeledField>
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4"
+                  checked={Boolean(row.is_foreign)}
+                  onChange={(event) => patch(index, { is_foreign: event.target.checked })}
+                />
+                {t('passengers.foreign')}
+              </label>
+              {flags.map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={Boolean(row[key])}
+                    onChange={(event) => patch(index, { [key]: event.target.checked })}
+                  />
+                  {t(label)}
+                </label>
+              ))}
+              <LabeledField label={t('passengers.passportNumber')}>
+                <Input
+                  placeholder={t('passengers.passportNumber')}
+                  value={row.passport_number ?? ''}
+                  onChange={(event) => patch(index, { passport_number: event.target.value })}
+                />
+              </LabeledField>
+              <LabeledField label={t('passengers.passportExpires')}>
+                <DateTimeField
+                  kind="date"
+                  ariaLabel={t('passengers.passportExpires')}
+                  value={row.passport_expires_on ?? ''}
+                  onChange={(passport_expires_on) => patch(index, { passport_expires_on })}
+                />
+              </LabeledField>
+              <div className="flex justify-end sm:col-span-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive"
+                  onClick={() => onPeople((prev) => prev.filter((_, item) => item !== index))}
+                >
+                  {t('common.delete')}
+                </Button>
+              </div>
+            </div>
+          ),
+        )}
         <Button type="button" size="sm" variant="outline" onClick={onAdd}>
           {t('passengers.add')}
         </Button>

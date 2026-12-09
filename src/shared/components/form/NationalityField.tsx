@@ -19,6 +19,9 @@ export function NationalityField({ value, onChange, disabled, id }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // The field sits inside a label. Choosing a country also clicks the trigger
+  // and would open the list again. That extra click is ignored.
+  const ignoreToggle = useRef(false);
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(false);
   const [query, setQuery] = useState('');
@@ -45,6 +48,11 @@ export function NationalityField({ value, onChange, disabled, id }: Props) {
 
   const toggle = () => {
     if (disabled) return;
+    if (ignoreToggle.current) {
+      ignoreToggle.current = false;
+      setOpen(false);
+      return;
+    }
     const rect = buttonRef.current?.getBoundingClientRect();
     if (rect) {
       const roomBelow = window.innerHeight - rect.bottom;
@@ -55,8 +63,13 @@ export function NationalityField({ value, onChange, disabled, id }: Props) {
   };
 
   const pick = (name: string) => {
+    ignoreToggle.current = true;
     onChange(name);
+    setQuery('');
     setOpen(false);
+    window.setTimeout(() => {
+      ignoreToggle.current = false;
+    }, 0);
   };
 
   return (
@@ -118,8 +131,15 @@ export function NationalityField({ value, onChange, disabled, id }: Props) {
                       'min-h-11 w-full px-3.5 py-2 text-left text-sm hover:bg-secondary',
                       active && 'bg-secondary',
                     )}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => pick(item.name)}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      pick(item.name);
+                    }}
                   >
                     {item.name}
                   </button>

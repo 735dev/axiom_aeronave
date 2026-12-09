@@ -122,7 +122,8 @@ export function TicketDetailPage() {
   const canReviseRequest = !isLocked && ticket.type_code === 'operation' && (canEdit || canRequest);
   const canEditRequestForm = canEditShared || canReviseRequest;
   // El paso propio se adjunta con tickets.edit. El permiso mayor adjunta el de otro rol.
-  const canAttach = !isLocked && (canActForOthers || canEditShared || (canEdit && ownSteps.length > 0));
+  const canAttach =
+    !isLocked && (canActForOthers || canEditShared || (canEdit && ownSteps.length > 0));
   const canComment = !isLocked && (canEdit || canActForOthers);
 
   const persist = async (values: DynamicValues): Promise<boolean> => {
@@ -242,7 +243,7 @@ export function TicketDetailPage() {
 
       {ticket.type_code === 'operation' && <RouteSummary payload={ticket.payload} />}
       {parentOperation?.type_is_root && <RouteSummary payload={parentOperation.payload} />}
-      {(ticket.type_code === 'operation' && (!seesAll || !canEditRequestForm)) && (
+      {ticket.type_code === 'operation' && (!seesAll || !canEditRequestForm) && (
         <OperationGlance
           code={ticket.code}
           payload={ticket.payload}
@@ -264,338 +265,347 @@ export function TicketDetailPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
-      {showFlow && parentOperation?.type_is_root && parentType && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">
-              {t('tickets.flowchart')} · {parentOperation.code}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <StepsTimeline
-              ticketId={parentOperation.id}
-              steps={parentType.steps}
-              decisions={parentOperation.decisions}
-              fields={parentType.fields}
-              payload={parentOperation.payload}
-              canDecide={false}
-              canDecideAny={false}
-              onSave={async () => false}
-              onDecided={() => undefined}
+          {showFlow && parentOperation?.type_is_root && parentType && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">
+                  {t('tickets.flowchart')} · {parentOperation.code}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <StepsTimeline
+                  ticketId={parentOperation.id}
+                  steps={parentType.steps}
+                  decisions={parentOperation.decisions}
+                  fields={parentType.fields}
+                  payload={parentOperation.payload}
+                  canDecide={false}
+                  canDecideAny={false}
+                  onSave={async () => false}
+                  onDecided={() => undefined}
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          {parentOperation?.type_is_root && seesPeople && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <PassengersPanel
+                  ticketId={parentOperation.id}
+                  files={parentOperation.files}
+                  clientId={parentOperation.client_id}
+                  international={parentOperation.payload.scope === 'international'}
+                  expected={operationHeadcount(parentOperation.payload)}
+                  readOnly
+                  onSaved={reload}
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          {type && shownSteps.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">
+                  {showFlow && ticket.type_is_root ? t('tickets.flowchart') : t('tickets.steps')}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <StepsTimeline
+                  ticketId={ticket.id}
+                  steps={shownSteps}
+                  decisions={ticket.decisions}
+                  fields={type.fields}
+                  payload={ticket.payload}
+                  canDecide={canEdit || canActForOthers}
+                  canDecideAny={canActForOthers}
+                  serverErrors={fieldErrors}
+                  comfortable={ticket.type_code === 'operation'}
+                  onSave={persist}
+                  onDecided={reload}
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          {type && canEdit && !statusFollowsSteps && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('tickets.state')}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                {[...type.statuses]
+                  .sort((a, b) => a.sort_order - b.sort_order)
+                  .map((status) => (
+                    <button
+                      key={status.id}
+                      type="button"
+                      onClick={() => void onStatus(status.code)}
+                      className={cn(
+                        'rounded-full border border-border px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors duration-200 ease-apple hover:border-foreground/25 hover:text-foreground',
+                        ticket.status_code === status.code &&
+                          'border-primary bg-primary text-primary-foreground',
+                      )}
+                    >
+                      {status.name}
+                    </button>
+                  ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {ticket.type_is_root && totals && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('totals.title')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <TotalsPanel totals={totals} />
+              </CardContent>
+            </Card>
+          )}
+
+          {ticket.type_is_root && (
+            <ClosingPanel
+              ticket={ticket}
+              type={type}
+              canEdit={canEdit}
+              canSeal={can(PERMISSIONS.operationsSeal)}
+              onChanged={reload}
             />
-          </CardContent>
-        </Card>
-      )}
+          )}
 
-      {parentOperation?.type_is_root && seesPeople && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <PassengersPanel
-              ticketId={parentOperation.id}
-              files={parentOperation.files}
-              clientId={parentOperation.client_id}
-              international={parentOperation.payload.scope === 'international'}
-              expected={operationHeadcount(parentOperation.payload)}
-              readOnly
-              onSaved={reload}
-            />
-          </CardContent>
-        </Card>
-      )}
+          {ticket.type_is_root && (
+            <Card>
+              <CardHeader className="flex-row items-center justify-between space-y-0">
+                <CardTitle className="label-strip">
+                  {t('tickets.children')} ({children.length})
+                </CardTitle>
+                {childTypes.length > 0 && !isLocked && (
+                  <Can permission={PERMISSIONS.ticketsCreate}>
+                    <Button size="sm" variant="outline" onClick={() => setCreatingChild(true)}>
+                      <Plus className="h-4 w-4" />
+                      {t('tickets.addChild')}
+                    </Button>
+                  </Can>
+                )}
+              </CardHeader>
+              <CardContent>
+                <TicketsList items={children} isLoading={false} compact />
+              </CardContent>
+            </Card>
+          )}
 
-      {type && shownSteps.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">
-              {showFlow && ticket.type_is_root ? t('tickets.flowchart') : t('tickets.steps')}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <StepsTimeline
-              ticketId={ticket.id}
-              steps={shownSteps}
-              decisions={ticket.decisions}
-              fields={type.fields}
-              payload={ticket.payload}
-              canDecide={canEdit || canActForOthers}
-              canDecideAny={canActForOthers}
-              serverErrors={fieldErrors}
-              comfortable={ticket.type_code === 'operation'}
-              onSave={persist}
-              onDecided={reload}
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {type && canEdit && !statusFollowsSteps && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('tickets.state')}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            {[...type.statuses]
-              .sort((a, b) => a.sort_order - b.sort_order)
-              .map((status) => (
-                <button
-                  key={status.id}
-                  type="button"
-                  onClick={() => void onStatus(status.code)}
-                  className={cn(
-                    'rounded-full border border-border px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors duration-200 ease-apple hover:border-foreground/25 hover:text-foreground',
-                    ticket.status_code === status.code &&
-                      'border-primary bg-primary text-primary-foreground',
-                  )}
-                >
-                  {status.name}
-                </button>
-              ))}
-          </CardContent>
-        </Card>
-      )}
-
-      {ticket.type_is_root && totals && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('totals.title')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <TotalsPanel totals={totals} />
-          </CardContent>
-        </Card>
-      )}
-
-      {ticket.type_is_root && (
-        <ClosingPanel
-          ticket={ticket}
-          type={type}
-          canEdit={canEdit}
-          canSeal={can(PERMISSIONS.operationsSeal)}
-          onChanged={reload}
-        />
-      )}
-
-      {ticket.type_is_root && (
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <CardTitle className="label-strip">
-              {t('tickets.children')} ({children.length})
-            </CardTitle>
-            {childTypes.length > 0 && !isLocked && (
-              <Can permission={PERMISSIONS.ticketsCreate}>
-                <Button size="sm" variant="outline" onClick={() => setCreatingChild(true)}>
-                  <Plus className="h-4 w-4" />
-                  {t('tickets.addChild')}
-                </Button>
-              </Can>
-            )}
-          </CardHeader>
-          <CardContent>
-            <TicketsList items={children} isLoading={false} compact />
-          </CardContent>
-        </Card>
-      )}
-
-      {(ticket.rule_hits?.length ?? 0) > 0 && (
-        <Card className="border-warning/40 bg-warning/5">
-          <CardHeader>
-            <CardTitle className="label-strip text-warning">{t('tickets.ruleHits')}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {ticket.rule_hits?.map((hit) => (
-              <p key={hit.rule_id} className="flex items-start gap-2 text-sm">
-                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-                <span>
-                  <span className="font-medium">{hit.rule_name}.</span> {hit.message}
-                </span>
-              </p>
-            ))}
-            {ticket.rule_hits?.some((h) => h.action === 'require_authorization') && (
-              <div className="border-t border-warning/30 pt-3 text-sm">
-                {ticket.authorization &&
-                ticket.authorization.amount_base === (ticket.money?.amount_base ?? 0) ? (
-                  <p data-testid="authorization-stamp">
-                    {t('tickets.authorizedBy', {
-                      name: ticket.authorization.by,
-                      role: ticket.authorization.role,
-                      date: formatDateTime(ticket.authorization.at),
-                    })}
+          {(ticket.rule_hits?.length ?? 0) > 0 && (
+            <Card className="border-warning/40 bg-warning/5">
+              <CardHeader>
+                <CardTitle className="label-strip text-warning">{t('tickets.ruleHits')}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {ticket.rule_hits?.map((hit) => (
+                  <p key={hit.rule_id} className="flex items-start gap-2 text-sm">
+                    <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                    <span>
+                      <span className="font-medium">{hit.rule_name}.</span> {hit.message}
+                    </span>
                   </p>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <p className="text-muted-foreground">{t('tickets.authorizationPending')}</p>
-                    {!isLocked && can(PERMISSIONS.ticketsDecideAny) && (
-                      <Button
-                        size="sm"
-                        data-testid="authorize-button"
-                        onClick={async () => {
-                          const res = await authorizeTicket(ticket.id);
-                          if (res.ok) reload();
-                          else notify.fromApiError(res);
-                        }}
-                      >
-                        {t('tickets.authorize')}
-                      </Button>
+                ))}
+                {ticket.rule_hits?.some((h) => h.action === 'require_authorization') && (
+                  <div className="border-t border-warning/30 pt-3 text-sm">
+                    {ticket.authorization &&
+                    ticket.authorization.amount_base === (ticket.money?.amount_base ?? 0) ? (
+                      <p data-testid="authorization-stamp">
+                        {t('tickets.authorizedBy', {
+                          name: ticket.authorization.by,
+                          role: ticket.authorization.role,
+                          date: formatDateTime(ticket.authorization.at),
+                        })}
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <p className="text-muted-foreground">{t('tickets.authorizationPending')}</p>
+                        {!isLocked && can(PERMISSIONS.ticketsDecideAny) && (
+                          <Button
+                            size="sm"
+                            data-testid="authorize-button"
+                            onClick={async () => {
+                              const res = await authorizeTicket(ticket.id);
+                              if (res.ok) reload();
+                              else notify.fromApiError(res);
+                            }}
+                          >
+                            {t('tickets.authorize')}
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
-              </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {ticket.type_is_root &&
+            can(PERMISSIONS.clientsView) &&
+            (canEditShared || canReviseRequest) && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="label-strip">{t('passengers.client')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ClientSelect
+                    ticketId={ticket.id}
+                    clientId={ticket.client_id}
+                    clientName={ticket.client_name}
+                    readOnly={!canEditRequestForm}
+                    onSaved={reload}
+                  />
+                </CardContent>
+              </Card>
             )}
-          </CardContent>
-        </Card>
-      )}
 
-      {ticket.type_is_root && can(PERMISSIONS.clientsView) && (canEditShared || canReviseRequest) && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('passengers.client')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ClientSelect
-              ticketId={ticket.id}
-              clientId={ticket.client_id}
-              clientName={ticket.client_name}
-              readOnly={!canEditRequestForm}
-              onSaved={reload}
-            />
-          </CardContent>
-        </Card>
-      )}
+          {ticket.type_is_root && can(PERMISSIONS.invoicesView) && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('invoices.title')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <InvoicePanel
+                  ticketId={ticket.id}
+                  clientId={ticket.client_id}
+                  canManage={can(PERMISSIONS.invoicesManage)}
+                />
+              </CardContent>
+            </Card>
+          )}
 
-      {ticket.type_is_root && can(PERMISSIONS.invoicesView) && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('invoices.title')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <InvoicePanel
-              ticketId={ticket.id}
-              clientId={ticket.client_id}
-              canManage={can(PERMISSIONS.invoicesManage)}
-            />
-          </CardContent>
-        </Card>
-      )}
+          {ticket.type_is_root && can(PERMISSIONS.calendarManage) && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('calendar.title')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ReminderButton
+                  ticketId={ticket.id}
+                  code={ticket.code}
+                  title={ticket.title}
+                  date={typeof ticket.payload.date === 'string' ? ticket.payload.date : undefined}
+                  time={
+                    typeof ticket.payload.departure_time === 'string'
+                      ? ticket.payload.departure_time
+                      : undefined
+                  }
+                  inac={
+                    ticket.payload.inac_permit === true || ticket.payload.inac_permit === 'true'
+                  }
+                />
+              </CardContent>
+            </Card>
+          )}
 
-      {ticket.type_is_root && can(PERMISSIONS.calendarManage) && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('calendar.title')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ReminderButton
-              ticketId={ticket.id}
-              code={ticket.code}
-              title={ticket.title}
-              date={typeof ticket.payload.date === 'string' ? ticket.payload.date : undefined}
-              time={typeof ticket.payload.departure_time === 'string' ? ticket.payload.departure_time : undefined}
-              inac={ticket.payload.inac_permit === true || ticket.payload.inac_permit === 'true'}
-            />
-          </CardContent>
-        </Card>
-      )}
+          {ticket.type_is_root && seesPeople && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <PassengersPanel
+                  ticketId={ticket.id}
+                  files={ticket.files}
+                  clientId={ticket.client_id}
+                  international={ticket.payload.scope === 'international'}
+                  expected={operationHeadcount(ticket.payload)}
+                  readOnly={!canEdit}
+                  onSaved={reload}
+                />
+              </CardContent>
+            </Card>
+          )}
 
-      {ticket.type_is_root && seesPeople && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <PassengersPanel
-              ticketId={ticket.id}
-              files={ticket.files}
-              clientId={ticket.client_id}
-              international={ticket.payload.scope === 'international'}
-              expected={operationHeadcount(ticket.payload)}
-              readOnly={!canEdit}
-              onSaved={reload}
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {canEditRequestForm && shownLoose.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('tickets.data')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <DynamicForm
-              fields={shownLoose}
-              defaultValues={ticket.payload}
-              isSubmitting={isSubmitting}
-              readOnly={!canEditRequestForm}
-              serverErrors={fieldErrors}
-              comfortable={ticket.type_code === 'operation'}
-              operationHints={ticket.type_code === 'operation' && canEditRequestForm}
-              onSubmit={onSave}
-            />
-          </CardContent>
-        </Card>
-      )}
+          {canEditRequestForm && shownLoose.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('tickets.data')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DynamicForm
+                  fields={shownLoose}
+                  defaultValues={ticket.payload}
+                  isSubmitting={isSubmitting}
+                  readOnly={!canEditRequestForm}
+                  serverErrors={fieldErrors}
+                  comfortable={ticket.type_code === 'operation'}
+                  operationHints={ticket.type_code === 'operation' && canEditRequestForm}
+                  excludeTicketId={ticket.type_code === 'operation' ? ticket.id : undefined}
+                  onSubmit={onSave}
+                />
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
-      <Card>
-        <CardHeader>
-          <CardTitle className="label-strip">{t('attachments.title')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <AttachmentsPanel
-            ticketId={ticket.id}
-            files={ticket.files}
-            readOnly={!canAttach}
-            scan={scansReceipts(type?.fields)}
-            onUploaded={reload}
-          />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="label-strip">{t('tickets.comments')}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {ticket.comments.map((c) => (
-            <div key={c.id} className="rounded-md border border-border p-3">
-              <p className="text-sm">{c.body}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {c.author} · {formatDateTime(c.created_at)}
-              </p>
-            </div>
-          ))}
-          {ticket.comments.length === 0 && (
-            <p className="text-sm text-muted-foreground">{t('tickets.noComments')}</p>
-          )}
-          {canComment && (
-            <div className="flex gap-2">
-              <Textarea
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder={t('tickets.commentPlaceholder')}
-                className="min-h-[44px]"
+          <Card>
+            <CardHeader>
+              <CardTitle className="label-strip">{t('attachments.title')}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <AttachmentsPanel
+                ticketId={ticket.id}
+                files={ticket.files}
+                readOnly={!canAttach}
+                scan={scansReceipts(type?.fields)}
+                onUploaded={reload}
               />
-              <Button type="button" size="icon" onClick={() => void onComment()}>
-                <Send className="h-4 w-4" />
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
 
-      <Can permission={PERMISSIONS.auditView}>
-        <Card>
-          <CardHeader>
-            <CardTitle className="label-strip">{t('audit.ticketTitle')}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <AuditTimeline events={auditEvents} emptyLabel={t('audit.empty')} />
-          </CardContent>
-        </Card>
-      </Can>
+          <Card>
+            <CardHeader>
+              <CardTitle className="label-strip">{t('tickets.comments')}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {ticket.comments.map((c) => (
+                <div key={c.id} className="rounded-md border border-border p-3">
+                  <p className="text-sm">{c.body}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {c.author} · {formatDateTime(c.created_at)}
+                  </p>
+                </div>
+              ))}
+              {ticket.comments.length === 0 && (
+                <p className="text-sm text-muted-foreground">{t('tickets.noComments')}</p>
+              )}
+              {canComment && (
+                <div className="flex gap-2">
+                  <Textarea
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder={t('tickets.commentPlaceholder')}
+                    className="min-h-[44px]"
+                  />
+                  <Button type="button" size="icon" onClick={() => void onComment()}>
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Can permission={PERMISSIONS.auditView}>
+            <Card>
+              <CardHeader>
+                <CardTitle className="label-strip">{t('audit.ticketTitle')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <AuditTimeline events={auditEvents} emptyLabel={t('audit.empty')} />
+              </CardContent>
+            </Card>
+          </Can>
         </aside>
       </div>
 

@@ -2,8 +2,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { buildDynamicSchema, DynamicValues } from '../schemas/dynamicSchema';
-import { Extraction, FieldDef } from '../types/ticket.types';
+import { Extraction, FieldDef, Passenger } from '../types/ticket.types';
 import { DynamicField } from './DynamicField';
+import { BookingWatch, useBooking } from './BookingWatch';
+import { BusyWindow, describeClashes, formatBusyDate } from '../utils/occupation';
 import { withoutPersonNotices } from '../utils/personNotices';
 import { RouteEditor } from './RouteEditor';
 import { resolveAircraftAutofill } from '../utils/aircraftAutofill';
@@ -22,6 +24,7 @@ import { ExchangeRate, getExchangeRate } from '../api/exchangeRateApi';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { Button } from '@/shared/components/ui/button';
 import { useT } from '@/shared/hooks/useT';
+import { useAppSelector } from '@/shared/store/hooks';
 import { notify } from '@/shared/utils/notify';
 import { cn } from '@/shared/utils/cn';
 
@@ -67,7 +70,15 @@ interface Props {
   before?: React.ReactNode;
   /** El permiso mayor llena el paso de otro rol, aunque el campo pida otro permiso. */
   bypassFieldEdit?: boolean;
+  /** Impide enviar. El aviso se muestra junto al botón. */
+  submitDisabled?: boolean;
+  submitNote?: string | null;
+  /** Personas ya escritas en el alta. El manifiesto de una edición llega por `excludeTicketId`. */
+  watchPeople?: ReadonlyArray<Pick<Passenger, 'document' | 'passport_number'>>;
+  excludeTicketId?: string;
 }
+
+const NO_PEOPLE: ReadonlyArray<Pick<Passenger, 'document' | 'passport_number'>> = [];
 
 /**
  * Los campos de tipo archivo no se dibujan en el formulario.
@@ -95,9 +106,16 @@ export function DynamicForm({
   beforeKey,
   before,
   bypassFieldEdit,
+  submitDisabled,
+  submitNote,
+  watchPeople,
+  excludeTicketId,
 }: Props) {
   const t = useT();
+  const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
+  const windowsRef = useRef<BusyWindow[]>([]);
   const formFields = useMemo(() => withoutPersonNotices(fields), [fields]);
+  const watchesRoute = formFields.some((field) => field.key === 'origin');
   const fieldsRef = useRef(formFields);
   fieldsRef.current = formFields;
 
@@ -116,9 +134,11 @@ export function DynamicForm({
 
   const methods = useForm<DynamicValues>({
     resolver: (values, context, options) => {
-      const active = fieldsRef.current.filter(isFormField).map((field) =>
-        isWhenFieldVisible(field.depends_on, values) ? field : { ...field, required: false },
-      );
+      const active = fieldsRef.current
+        .filter(isFormField)
+        .map((field) =>
+          isWhenFieldVisible(field.depends_on, values) ? field : { ...field, required: false },
+        );
       return zodResolver(buildDynamicSchema(active))(values, context, options);
     },
     defaultValues: initial,
@@ -163,7 +183,12 @@ export function DynamicForm({
     if (captainField && !pilots.loaded) return;
     if (copilotField && !copilots.loaded) return;
     pendingAircraft.current = false;
-    const proposal = resolveAircraftAutofill({ fields: formFields, aircraftValue, aircrafts, models });
+    const proposal = resolveAircraftAutofill({
+      fields: formFields,
+      aircraftValue,
+      aircrafts,
+      models,
+    });
     if (proposal) {
       Object.entries(proposal).forEach(([key, value]) =>
         methods.setValue(key, value, { shouldDirty: true, shouldValidate: false }),
@@ -172,24 +197,45 @@ export function DynamicForm({
     const sheetExtra = tailSheets.options.find((sheet) => sheet.value === aircraftValue)?.extra;
     if (regimeField) {
       const regime = sheetRegime(sheetExtra);
-      if (regime) methods.setValue(regimeField.key, regime, { shouldDirty: true, shouldValidate: false });
+      if (regime)
+        methods.setValue(regimeField.key, regime, { shouldDirty: true, shouldValidate: false });
     }
     const people = sheetPeople(sheetExtra);
     const known = (options: { value: string }[], name: string) =>
       Boolean(name) && options.some((option) => option.value === name);
     if (captainField && known(pilots.options, people.captain)) {
-      methods.setValue(captainField.key, people.captain, { shouldDirty: true, shouldValidate: false });
+      methods.setValue(captainField.key, people.captain, {
+        shouldDirty: true,
+        shouldValidate: false,
+      });
     }
     if (copilotField && known(copilots.options, people.copilot)) {
-      methods.setValue(copilotField.key, people.copilot, { shouldDirty: true, shouldValidate: false });
+      methods.setValue(copilotField.key, people.copilot, {
+        shouldDirty: true,
+        shouldValidate: false,
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aircraftValue, aircrafts, models, tailSheets.loaded, tailSheets.options, pilots.loaded, pilots.options, copilots.loaded, copilots.options]);
+  }, [
+    aircraftValue,
+    aircrafts,
+    models,
+    tailSheets.loaded,
+    tailSheets.options,
+    pilots.loaded,
+    pilots.options,
+    copilots.loaded,
+    copilots.options,
+  ]);
 
   const hasScope = formFields.some((field) => field.key === 'scope');
   const airports = useCatalogOptions(hasScope ? 'airports' : undefined);
   const origin = useWatch({ control: methods.control, name: 'origin', disabled: !hasScope });
-  const destination = useWatch({ control: methods.control, name: 'destination', disabled: !hasScope });
+  const destination = useWatch({
+    control: methods.control,
+    name: 'destination',
+    disabled: !hasScope,
+  });
   const alternate = useWatch({ control: methods.control, name: 'alternate', disabled: !hasScope });
   const stops = useWatch({ control: methods.control, name: 'stops', disabled: !hasScope });
   useEffect(() => {
@@ -234,7 +280,8 @@ export function DynamicForm({
     setRateFailed(false);
     setProposedRate(res.data);
     const current = methods.getValues(rateKey);
-    const empty = current === '' || current === undefined || current === null || Number.isNaN(current);
+    const empty =
+      current === '' || current === undefined || current === null || Number.isNaN(current);
     if (overwrite || empty) {
       methods.setValue(rateKey, res.data.rate, { shouldDirty: true, shouldValidate: false });
     }
@@ -294,6 +341,15 @@ export function DynamicForm({
         notify.toast.warning(t(issue.key, { n: issue.n ?? 1 }));
         return;
       }
+      const clash = describeClashes(windowsRef.current, cleaned)[0];
+      if (clash) {
+        const aircraft = clash.aircraft || t('tickets.busy.otherAircraft');
+        const key = clash.kind === 'passenger' ? 'tickets.busy.passenger' : 'tickets.busy.aircraft';
+        notify.toast.warning(
+          t(key, { ...clash, aircraft, date: formatBusyDate(clash.date, locale) }),
+        );
+        return;
+      }
     }
     const aboard = headcountTotal(
       cleaned.passengers_adults,
@@ -324,118 +380,179 @@ export function DynamicForm({
     () =>
       formFields
         .filter(isFormField)
-        .filter((field) => field.key !== 'scope' && field.key !== 'passengers' && field.key !== 'control_number')
-        .filter((field) => field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>))
-        .filter((field) => isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>))
+        .filter(
+          (field) =>
+            field.key !== 'scope' && field.key !== 'passengers' && field.key !== 'control_number',
+        )
+        .filter(
+          (field) =>
+            field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>),
+        )
+        .filter((field) =>
+          isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>),
+        )
         .sort((a, b) => a.sort_order - b.sort_order),
     [formFields, watched],
   );
 
   return (
     <FormProvider {...methods}>
-      <form onSubmit={submit} className={cn('space-y-4', comfortable && 'text-base')}>
-        {children}
-        <div className="grid gap-4 sm:grid-cols-2">
-          {sorted.map((field) => {
-            const lead =
-              before && field.key === beforeKey ? (
-                <div key={`${field.id}-before`} className="sm:col-span-2">
-                  {before}
-                </div>
-              ) : null;
-            if (field.key === 'origin') {
-              return (
-                <Fragment key={field.id}>
-                  {lead}
-                  <div className="sm:col-span-2">
-                    <RouteEditor readOnly={readOnly} comfortable={comfortable} />
+      <BookingWatch
+        enabled={watchesRoute}
+        aircraftKey={aircraftField?.key ?? 'aircraft'}
+        people={watchPeople ?? NO_PEOPLE}
+        excludeId={excludeTicketId}
+        windowsRef={windowsRef}
+      >
+        <form onSubmit={submit} className={cn('space-y-4', comfortable && 'text-base')}>
+          {children}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {sorted.map((field) => {
+              const lead =
+                before && field.key === beforeKey ? (
+                  <div key={`${field.id}-before`} className="sm:col-span-2">
+                    {before}
                   </div>
-                </Fragment>
-              );
-            }
-            if (ROUTE_OWNED.has(field.key)) return null;
-            const read = proposed.get(field.key);
-            const low = read?.confidence === 'low' && !confirmed.has(field.key);
-            return (
-              <div
-                key={field.id}
-                className={cn(
-                  field.width !== 'half'
-                    ? 'sm:col-span-2'
-                    : 'sm:col-span-1',
-                  low && 'rounded-md ring-2 ring-warning/60 ring-offset-2',
-                )}
-              >
-                <DynamicField
-                  field={{ ...field, width: 'full' }}
-                  locked={readOnly}
-                  comfortable={comfortable}
-                  bypassFieldEdit={bypassFieldEdit}
-                />
-                {rateEditable && field.key === rateKey && (
-                  <p
-                    className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"
-                    data-testid="rate-note"
-                  >
-                    <span>
-                      {rateLoading
-                        ? t('tickets.rate.loading')
-                        : rateFailed
-                          ? t('tickets.rate.failed')
-                          : proposedRate
-                            ? t('tickets.rate.proposed', {
-                                date: proposedRate.effective_date ?? '—',
-                              })
-                            : ''}
-                    </span>
-                    <button
-                      type="button"
-                      className="font-medium text-primary underline"
-                      disabled={rateLoading}
-                      onClick={() => void loadRate(true)}
+                ) : null;
+              if (field.key === 'origin') {
+                return (
+                  <Fragment key={field.id}>
+                    {lead}
+                    <div className="sm:col-span-2">
+                      <RouteEditor readOnly={readOnly} comfortable={comfortable} />
+                    </div>
+                  </Fragment>
+                );
+              }
+              if (ROUTE_OWNED.has(field.key)) return null;
+              const read = proposed.get(field.key);
+              const low = read?.confidence === 'low' && !confirmed.has(field.key);
+              return (
+                <div
+                  key={field.id}
+                  className={cn(
+                    field.width !== 'half' ? 'sm:col-span-2' : 'sm:col-span-1',
+                    low && 'rounded-md ring-2 ring-warning/60 ring-offset-2',
+                  )}
+                >
+                  <DynamicField
+                    field={{ ...field, width: 'full' }}
+                    locked={readOnly}
+                    comfortable={comfortable}
+                    bypassFieldEdit={bypassFieldEdit}
+                  />
+                  {rateEditable && field.key === rateKey && (
+                    <p
+                      className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"
+                      data-testid="rate-note"
                     >
-                      {t('tickets.rate.refresh')}
-                    </button>
-                  </p>
-                )}
-                {read && (
-                  <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                    <span data-testid={`read-${field.key}`}>
-                      {low ? t('tickets.readLow') : t('tickets.readHigh')}
-                    </span>
-                    {low && (
+                      <span>
+                        {rateLoading
+                          ? t('tickets.rate.loading')
+                          : rateFailed
+                            ? t('tickets.rate.failed')
+                            : proposedRate
+                              ? t('tickets.rate.proposed', {
+                                  date: proposedRate.effective_date ?? '—',
+                                })
+                              : ''}
+                      </span>
                       <button
                         type="button"
                         className="font-medium text-primary underline"
-                        onClick={() => setConfirmed((c) => new Set(c).add(field.key))}
+                        disabled={rateLoading}
+                        onClick={() => void loadRate(true)}
                       >
-                        {t('tickets.readConfirm')}
+                        {t('tickets.rate.refresh')}
                       </button>
-                    )}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {conditionLabel && (
-          <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm" role="status">
-            {t('tickets.aircraftCondition', { label: conditionLabel })}
-          </p>
-        )}
-        {!readOnly && (
-          <div className="flex gap-3 pt-1">
-            {onCancel && (
-              <Button type="button" variant="outline" className="flex-1" onClick={onCancel}>
-                {t('common.cancel')}
-              </Button>
-            )}
-            <Button type="submit" className="flex-1" disabled={isSubmitting}>
-              {t(submitLabel)}
-            </Button>
+                    </p>
+                  )}
+                  {read && (
+                    <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                      <span data-testid={`read-${field.key}`}>
+                        {low ? t('tickets.readLow') : t('tickets.readHigh')}
+                      </span>
+                      {low && (
+                        <button
+                          type="button"
+                          className="font-medium text-primary underline"
+                          onClick={() => setConfirmed((c) => new Set(c).add(field.key))}
+                        >
+                          {t('tickets.readConfirm')}
+                        </button>
+                      )}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        )}
-      </form>
+          {conditionLabel && (
+            <p
+              className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+              role="status"
+            >
+              {t('tickets.aircraftCondition', { label: conditionLabel })}
+            </p>
+          )}
+          {!readOnly && (
+            <SaveActions
+              submitLabel={submitLabel}
+              isSubmitting={isSubmitting}
+              submitDisabled={submitDisabled}
+              submitNote={submitNote}
+              onCancel={onCancel}
+              blockWhenBusy={watchesRoute}
+            />
+          )}
+        </form>
+      </BookingWatch>
     </FormProvider>
+  );
+}
+
+function SaveActions({
+  submitLabel,
+  isSubmitting,
+  submitDisabled,
+  submitNote,
+  onCancel,
+  blockWhenBusy,
+}: {
+  submitLabel: string;
+  isSubmitting?: boolean;
+  submitDisabled?: boolean;
+  submitNote?: string | null;
+  onCancel?: () => void;
+  blockWhenBusy: boolean;
+}) {
+  const t = useT();
+  const { windows } = useBooking();
+  const values = useWatch();
+  const clash = blockWhenBusy
+    ? describeClashes(windows, (values ?? {}) as Record<string, unknown>)[0]
+    : undefined;
+  return (
+    <div className="space-y-3 pt-1">
+      {submitNote && (
+        <p className="text-sm text-warning" role="status">
+          {submitNote}
+        </p>
+      )}
+      <div className="flex gap-3">
+        {onCancel && (
+          <Button type="button" variant="outline" className="flex-1" onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+        )}
+        <Button
+          type="submit"
+          className="flex-1"
+          disabled={isSubmitting || submitDisabled || Boolean(clash)}
+        >
+          {t(submitLabel)}
+        </Button>
+      </div>
+    </div>
   );
 }

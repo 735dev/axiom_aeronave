@@ -158,7 +158,7 @@ export function PassengersPanel({
 
   const refuseExtra = () => {
     notify.toast.warning(
-      t('passengers.mustMatch', { count: expected as number, current: rows.length }),
+      t('passengers.listFull', { count: expected as number }),
     );
   };
 
@@ -339,7 +339,31 @@ export function PassengersPanel({
       {!clientId && (
         <p className="text-xs text-muted-foreground">{t('passengers.needClient')}</p>
       )}
-      {rows.map((row, index) => (
+      {rows.map((row, index) =>
+        row.person_id ? (
+          <div key={row.id} className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+            <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              {row.full_name}
+              {row.document ? (
+                <span className="font-normal text-muted-foreground"> · {row.document}</span>
+              ) : null}
+            </span>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label={t('common.delete')}
+              title={t('common.delete')}
+              onClick={() => {
+                edited.current = true;
+                setRows((prev) => prev.filter((_, i) => i !== index));
+              }}
+            >
+              <Trash2 className="h-4 w-4 text-destructive" />
+            </Button>
+          </div>
+        ) : (
         <div key={row.id} className="space-y-2 rounded-md border border-border p-3">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
             <div className="grid gap-2 sm:grid-cols-3">
@@ -452,7 +476,8 @@ export function PassengersPanel({
             ))}
           </div>
         </div>
-      ))}
+        ),
+      )}
 
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={atCapacity} onClick={add}>

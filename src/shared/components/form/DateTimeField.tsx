@@ -35,12 +35,20 @@ interface Props {
   yearFirst?: boolean;
   className?: string;
   disabled?: boolean;
+  /** Calendar days (`YYYY-MM-DD`) that already have a flight. They stay selectable. */
+  busyDays?: ReadonlySet<string>;
+  /** Clock hours, 0–23, that meet an occupied window on the related day. */
+  busyHours?: ReadonlySet<number>;
 }
 
 function displayValue(kind: DateTimeKind, value: string, locale: string): string | null {
   if (kind === 'date') {
     const date = parseIsoDate(value);
-    return date ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(date) : null;
+    return date
+      ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(
+          date,
+        )
+      : null;
   }
   if (kind === 'year') {
     const year = parseYear(value);
@@ -74,6 +82,8 @@ export function DateTimeField({
   yearFirst,
   className,
   disabled,
+  busyDays,
+  busyHours,
 }: Props) {
   const t = useT();
   const lang = useAppSelector((state) => state.lang.current);
@@ -182,21 +192,30 @@ export function DateTimeField({
                 locale={locale}
                 value={value}
                 yearFirst={yearFirst}
+                busyDays={busyDays}
                 onPick={(date) => commit(formatIsoDate(date))}
               />
             )}
-            {kind === 'year' && (
-              <YearPanel value={value} onPick={(year) => commit(String(year))} />
-            )}
+            {kind === 'year' && <YearPanel value={value} onPick={(year) => commit(String(year))} />}
             {kind === 'month' && (
-              <MonthPanel locale={locale} value={value} onPick={(year, month) => commit(formatMonth(year, month))} />
+              <MonthPanel
+                locale={locale}
+                value={value}
+                onPick={(year, month) => commit(formatMonth(year, month))}
+              />
             )}
             {kind === 'time' && (
-              <TimePanel value={value} onPick={(hour, minute) => commit(formatTime(hour, minute))} />
+              <TimePanel
+                value={value}
+                busyHours={busyHours}
+                onPick={(hour, minute) => commit(formatTime(hour, minute))}
+              />
             )}
             <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2">
               {kind === 'date' && (
-                <TextButton onClick={() => commit(formatIsoDate(new Date()))}>{t('common.today')}</TextButton>
+                <TextButton onClick={() => commit(formatIsoDate(new Date()))}>
+                  {t('common.today')}
+                </TextButton>
               )}
               <TextButton className="ml-auto" onClick={() => commit('')}>
                 {t('common.clearValue')}
@@ -219,7 +238,11 @@ function TextButton({
   className?: string;
 }) {
   return (
-    <button type="button" onClick={onClick} className={cn('text-xs font-medium text-muted-foreground hover:text-foreground', className)}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn('text-xs font-medium text-muted-foreground hover:text-foreground', className)}
+    >
       {children}
     </button>
   );
@@ -247,7 +270,11 @@ function Nav({
         <ChevronLeft className="h-4 w-4" />
       </IconButton>
       {onLabel ? (
-        <button type="button" onClick={onLabel} className="min-h-11 rounded-md px-2 text-sm font-semibold hover:bg-secondary">
+        <button
+          type="button"
+          onClick={onLabel}
+          className="min-h-11 rounded-md px-2 text-sm font-semibold hover:bg-secondary"
+        >
           {label}
         </button>
       ) : (
@@ -284,11 +311,15 @@ function IconButton({
   );
 }
 
-function cellClass(selected: boolean, muted = false) {
+function cellClass(selected: boolean, muted = false, busy = false) {
   return cn(
     'h-8 rounded-md text-xs',
-    selected ? 'bg-primary font-semibold text-primary-foreground' : 'hover:bg-secondary',
-    muted && !selected && 'text-muted-foreground',
+    selected
+      ? 'bg-primary font-semibold text-primary-foreground'
+      : busy
+        ? 'bg-destructive/15 text-destructive ring-1 ring-destructive/40'
+        : 'hover:bg-secondary',
+    muted && !selected && !busy && 'text-muted-foreground',
   );
 }
 
@@ -297,16 +328,25 @@ function DayPanel({
   value,
   onPick,
   yearFirst,
+  busyDays,
 }: {
   locale: string;
   value: string;
   onPick: (date: Date) => void;
   yearFirst?: boolean;
+  busyDays?: ReadonlySet<string>;
 }) {
+  const t = useT();
+  const occupied = t('common.occupied');
   const selected = parseIsoDate(value);
   const initial = selected ?? new Date();
-  const [cursor, setCursor] = useState({ year: initial.getFullYear(), monthIndex: initial.getMonth() });
-  const [step, setStep] = useState<'day' | 'year' | 'month'>(yearFirst && !selected ? 'year' : 'day');
+  const [cursor, setCursor] = useState({
+    year: initial.getFullYear(),
+    monthIndex: initial.getMonth(),
+  });
+  const [step, setStep] = useState<'day' | 'year' | 'month'>(
+    yearFirst && !selected ? 'year' : 'day',
+  );
   const thisYear = new Date().getFullYear();
   const minYear = 1900;
   const maxYear = yearFirst ? thisYear : thisYear + 20;
@@ -321,8 +361,10 @@ function DayPanel({
     if (year < minYear || year > maxYear) return;
     setCursor({ year, monthIndex: next.getMonth() });
   };
-  const atFirstMonth = cursor.year < minYear || (cursor.year === minYear && cursor.monthIndex === 0);
-  const atLastMonth = cursor.year > maxYear || (cursor.year === maxYear && cursor.monthIndex === 11);
+  const atFirstMonth =
+    cursor.year < minYear || (cursor.year === minYear && cursor.monthIndex === 0);
+  const atLastMonth =
+    cursor.year > maxYear || (cursor.year === maxYear && cursor.monthIndex === 11);
   if (step === 'year') {
     return (
       <YearChooser
@@ -344,7 +386,9 @@ function DayPanel({
           onLabel={() => setStep('year')}
           prevDisabled={cursor.year <= minYear}
           nextDisabled={cursor.year >= maxYear}
-          onPrev={() => setCursor((current) => ({ ...current, year: Math.max(minYear, current.year - 1) }))}
+          onPrev={() =>
+            setCursor((current) => ({ ...current, year: Math.max(minYear, current.year - 1) }))
+          }
           onNext={() =>
             setCursor((current) => ({
               ...current,
@@ -362,7 +406,11 @@ function DayPanel({
                 setStep('day');
               }}
               className={cn(
-                cellClass(Boolean(selected) && selected?.getFullYear() === cursor.year && selected.getMonth() === monthIndex),
+                cellClass(
+                  Boolean(selected) &&
+                    selected?.getFullYear() === cursor.year &&
+                    selected.getMonth() === monthIndex,
+                ),
                 'h-11 capitalize',
               )}
             >
@@ -392,8 +440,16 @@ function DayPanel({
         {cells.map(({ date, inMonth }) => {
           const key = formatIsoDate(date);
           const isSelected = selected ? sameDay(date, selected) : false;
+          const busy = busyDays?.has(key) ?? false;
           return (
-            <button key={key} type="button" onClick={() => onPick(date)} className={cellClass(isSelected, !inMonth)}>
+            <button
+              key={key}
+              type="button"
+              onClick={() => onPick(date)}
+              title={busy ? occupied : undefined}
+              aria-label={busy ? `${date.getDate()}, ${occupied}` : undefined}
+              className={cellClass(isSelected, !inMonth, busy)}
+            >
               {date.getDate()}
             </button>
           );
@@ -460,12 +516,24 @@ function YearChooser({
           nextDisabled={!canNext}
         />
       )}
-      <div className={cn('grid grid-cols-3 gap-1', digits && 'max-h-52 overflow-y-auto overscroll-contain')}>
+      <div
+        className={cn(
+          'grid grid-cols-3 gap-1',
+          digits && 'max-h-52 overflow-y-auto overscroll-contain',
+        )}
+      >
         {years.length === 0 && (
-          <p className="col-span-3 px-1 py-2 text-sm text-muted-foreground">{t('common.yearEmpty')}</p>
+          <p className="col-span-3 px-1 py-2 text-sm text-muted-foreground">
+            {t('common.yearEmpty')}
+          </p>
         )}
         {years.map((year) => (
-          <button key={year} type="button" onClick={() => onPick(year)} className={cn(cellClass(year === selected), 'h-11 text-sm')}>
+          <button
+            key={year}
+            type="button"
+            onClick={() => onPick(year)}
+            className={cn(cellClass(year === selected), 'h-11 text-sm')}
+          >
             {year}
           </button>
         ))}
@@ -498,14 +566,21 @@ function MonthPanel({
   const [year, setYear] = useState(parsed?.year ?? new Date().getFullYear());
   return (
     <div>
-      <Nav label={String(year)} onPrev={() => setYear((current) => current - 1)} onNext={() => setYear((current) => current + 1)} />
+      <Nav
+        label={String(year)}
+        onPrev={() => setYear((current) => current - 1)}
+        onNext={() => setYear((current) => current + 1)}
+      />
       <div className="grid grid-cols-3 gap-1">
         {monthLabels(locale).map((label, monthIndex) => (
           <button
             key={label}
             type="button"
             onClick={() => onPick(year, monthIndex)}
-            className={cn(cellClass(parsed?.year === year && parsed.monthIndex === monthIndex), 'capitalize')}
+            className={cn(
+              cellClass(parsed?.year === year && parsed.monthIndex === monthIndex),
+              'capitalize',
+            )}
           >
             {label}
           </button>
@@ -515,8 +590,17 @@ function MonthPanel({
   );
 }
 
-function TimePanel({ value, onPick }: { value: string; onPick: (hour: number, minute: number) => void }) {
+function TimePanel({
+  value,
+  onPick,
+  busyHours,
+}: {
+  value: string;
+  onPick: (hour: number, minute: number) => void;
+  busyHours?: ReadonlySet<number>;
+}) {
   const t = useT();
+  const occupied = t('common.occupied');
   const parsed = parseTime(value);
   const [hour, setHour] = useState(parsed?.hour ?? 8);
   const minute = parsed?.minute ?? 0;
@@ -525,11 +609,21 @@ function TimePanel({ value, onPick }: { value: string; onPick: (hour: number, mi
       <p className="text-center text-sm font-semibold">{formatTime(hour, minute)}</p>
       <p className="text-[10px] uppercase text-muted-foreground">{t('common.hour')}</p>
       <div className="grid grid-cols-6 gap-1">
-        {Array.from({ length: 24 }, (_, index) => (
-          <button key={index} type="button" onClick={() => setHour(index)} className={cellClass(index === hour)}>
-            {String(index).padStart(2, '0')}
-          </button>
-        ))}
+        {Array.from({ length: 24 }, (_, index) => {
+          const busy = busyHours?.has(index) ?? false;
+          return (
+            <button
+              key={index}
+              type="button"
+              title={busy ? occupied : undefined}
+              aria-label={busy ? `${String(index).padStart(2, '0')}, ${occupied}` : undefined}
+              onClick={() => setHour(index)}
+              className={cellClass(index === hour, false, busy)}
+            >
+              {String(index).padStart(2, '0')}
+            </button>
+          );
+        })}
       </div>
       <p className="text-[10px] uppercase text-muted-foreground">{t('common.minute')}</p>
       <div className="grid max-h-28 grid-cols-6 gap-1 overflow-y-auto">
