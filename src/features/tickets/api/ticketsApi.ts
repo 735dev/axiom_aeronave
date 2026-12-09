@@ -45,6 +45,7 @@ export interface CreateTicketPayload {
   relations?: Relation[];
   payload: Record<string, unknown>;
   client_id?: string | null;
+  passengers?: Array<Pick<Passenger, 'full_name' | 'document'> & Partial<Passenger>>;
 }
 
 export interface UpdateTicketPayload {

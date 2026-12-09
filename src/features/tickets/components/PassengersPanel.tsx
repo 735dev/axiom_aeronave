@@ -414,8 +414,11 @@ export function PassengersPanel({
               <IdCard className="h-4 w-4" />
             </Button>
             <Button
+              type="button"
               size="icon"
               variant="ghost"
+              aria-label={t('common.delete')}
+              title={t('common.delete')}
               onClick={() => {
                 edited.current = true;
                 setRows((prev) => prev.filter((_, i) => i !== index));

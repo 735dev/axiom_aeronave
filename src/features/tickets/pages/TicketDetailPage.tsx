@@ -84,14 +84,13 @@ export function TicketDetailPage() {
     location: user?.location,
   };
   const ownSteps = type ? visibleSteps(type.steps, { ...stepViewer, sees_full_ticket: false }) : [];
+  const showFlow = seesAll || canActForOthers;
   const shownSteps = type
-    ? ticket.type_is_root
-      ? type.steps
-      : visibleSteps(type.steps, {
-          ...stepViewer,
-          sees_full_ticket: seesAll,
-          canActForOthers,
-        })
+    ? visibleSteps(type.steps, {
+        ...stepViewer,
+        sees_full_ticket: seesAll,
+        canActForOthers,
+      })
     : [];
   const owned = type ? stepOwnedKeys(type.fields, type.steps) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
@@ -265,7 +264,7 @@ export function TicketDetailPage() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
-      {parentOperation?.type_is_root && parentType && (
+      {showFlow && parentOperation?.type_is_root && parentType && (
         <Card>
           <CardHeader>
             <CardTitle className="label-strip">
@@ -311,7 +310,7 @@ export function TicketDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="label-strip">
-              {ticket.type_is_root ? t('tickets.flowchart') : t('tickets.steps')}
+              {showFlow && ticket.type_is_root ? t('tickets.flowchart') : t('tickets.steps')}
             </CardTitle>
           </CardHeader>
           <CardContent>

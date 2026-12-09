@@ -1,8 +1,8 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { AttachmentInput, readReceipt, savePassengers } from '../api/ticketsApi';
 import { createWithAttachments } from '../api/createWithAttachments';
-import { getClients } from '@/features/clients/api';
-import { Client } from '@/features/clients/types';
+import { getClients, getPersons } from '@/features/clients/api';
+import { Client, Person } from '@/features/clients/types';
 import { Passenger } from '../types/ticket.types';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
@@ -171,6 +171,20 @@ export function NewTicketDialog({
         ),
       ),
       client_id: selected.is_root && clientId ? clientId : undefined,
+      passengers: filled.map((person) => ({
+        full_name: person.full_name,
+        document: person.document,
+        nationality: person.nationality,
+        birth_date: person.birth_date,
+        is_foreign: Boolean(person.is_foreign),
+        passport_number: person.passport_number || undefined,
+        passport_expires_on: person.passport_expires_on || undefined,
+        person_id: person.person_id,
+        is_minor: Boolean(person.is_minor),
+        has_disability: Boolean(person.has_disability),
+        needs_wheelchair: Boolean(person.needs_wheelchair),
+        has_minor_permit: Boolean(person.has_minor_permit),
+      })),
     };
     const key = newIdempotencyKey();
     // Una operación raíz no se difiere: su numeración correlativa la decide el
@@ -280,6 +294,7 @@ export function NewTicketDialog({
             {selected.is_root && !selected.fields.some((field) => field.key === 'origin') && (
               <DraftPeople
                 showClient={can(PERMISSIONS.clientsView)}
+                canPickPeople={can(PERMISSIONS.personsView)}
                 clients={clients}
                 clientId={clientId}
                 onClient={setClientId}
@@ -301,6 +316,7 @@ export function NewTicketDialog({
                 selected.is_root && selected.fields.some((field) => field.key === 'origin') ? (
                   <DraftPeople
                     showClient={can(PERMISSIONS.clientsView)}
+                    canPickPeople={can(PERMISSIONS.personsView)}
                     clients={clients}
                     clientId={clientId}
                     onClient={setClientId}
@@ -324,6 +340,7 @@ export function NewTicketDialog({
 
 function DraftPeople({
   showClient,
+  canPickPeople,
   clients,
   clientId,
   onClient,
@@ -333,6 +350,7 @@ function DraftPeople({
   flags,
 }: {
   showClient: boolean;
+  canPickPeople: boolean;
   clients: Client[];
   clientId: string;
   onClient: (id: string) => void;
@@ -342,8 +360,54 @@ function DraftPeople({
   flags: readonly (readonly ['has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
 }) {
   const t = useT();
+  const [saved, setSaved] = useState<Person[]>([]);
+  const [savedReady, setSavedReady] = useState(false);
   const patch = (index: number, values: Partial<Passenger>) =>
     onPeople((prev) => prev.map((person, item) => (item === index ? { ...person, ...values } : person)));
+
+  useEffect(() => {
+    if (!canPickPeople || !clientId) {
+      setSaved([]);
+      setSavedReady(true);
+      return;
+    }
+    let alive = true;
+    setSavedReady(false);
+    void getPersons({ client_id: clientId, is_active: true, limit: 100 }).then((res) => {
+      if (!alive) return;
+      setSaved(res.ok ? res.data.data : []);
+      setSavedReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [canPickPeople, clientId]);
+
+  const addSaved = (personId: string) => {
+    const found = saved.find((person) => person.id === personId);
+    if (!found) return;
+    onPeople((prev) => {
+      if (prev.some((row) => row.person_id === found.id)) return prev;
+      const row: Passenger = {
+        id: `persona-${found.id}`,
+        person_id: found.id,
+        full_name: found.full_name,
+        document: found.document,
+        nationality: found.nationality,
+        birth_date: found.birth_date,
+        is_foreign: found.is_foreign,
+        is_minor: false,
+        has_disability: false,
+        needs_wheelchair: false,
+        has_minor_permit: false,
+        passport_number: found.passport_number ?? '',
+        passport_expires_on: found.passport_expires_on ?? '',
+      };
+      const blank = prev.findIndex((item) => !item.full_name.trim() && !item.person_id);
+      if (blank >= 0) return prev.map((item, index) => (index === blank ? { ...row, id: item.id } : item));
+      return [...prev, row];
+    });
+  };
 
   return (
     <div className="space-y-4">
@@ -362,6 +426,29 @@ function DraftPeople({
       )}
       <div className="space-y-2">
         <p className="text-sm font-medium">{t('passengers.title')}</p>
+        {canPickPeople && clientId && saved.length > 0 && (
+          <LabeledField label={t('passengers.pickPerson')}>
+            <Select
+              aria-label={t('passengers.pickPerson')}
+              value=""
+              onChange={(event) => addSaved(event.target.value)}
+            >
+              <option value="">{t('passengers.pickPerson')}</option>
+              {saved.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.full_name}
+                  {person.document ? ` · ${person.document}` : ''}
+                </option>
+              ))}
+            </Select>
+          </LabeledField>
+        )}
+        {canPickPeople && clientId && savedReady && saved.length === 0 && (
+          <p className="text-xs text-muted-foreground">{t('passengers.noSavedPeople')}</p>
+        )}
+        {canPickPeople && !clientId && (
+          <p className="text-xs text-muted-foreground">{t('passengers.needClient')}</p>
+        )}
         {people.map((row, index) => (
           <div key={row.id} className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2">
             <LabeledField label={t('passengers.name')}>
@@ -428,6 +515,17 @@ function DraftPeople({
                 onChange={(passport_expires_on) => patch(index, { passport_expires_on })}
               />
             </LabeledField>
+            <div className="flex justify-end sm:col-span-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="text-destructive"
+                onClick={() => onPeople((prev) => prev.filter((_, item) => item !== index))}
+              >
+                {t('common.delete')}
+              </Button>
+            </div>
           </div>
         ))}
         <Button type="button" size="sm" variant="outline" onClick={onAdd}>
