@@ -529,6 +529,8 @@
     "onlyOpen": "Open",
     "onlyClosed": "Closed",
     "decideAsAdmin": "Record on behalf",
+    "stepWaits": "Waiting on this role's earlier step",
+    "signatureOwnRole": "That role records this signature",
     "stepHint": "Fill this in and press Record. That completes your step.",
     "stepPhoto": "If you have a photo of the fault, add it under Receipts.",
     "readOnlyField": "Read only",

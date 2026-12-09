@@ -529,6 +529,8 @@
     "onlyOpen": "Abiertos",
     "onlyClosed": "Cerrados",
     "decideAsAdmin": "Registrar por el rol",
+    "stepWaits": "Espera al paso anterior de este rol",
+    "signatureOwnRole": "Esta firma la registra ese rol",
     "stepHint": "Completa esto y pulsa Registrar. Con eso tu paso queda cumplido.",
     "stepPhoto": "Si tienes una foto de la falla, súbela en Comprobantes.",
     "readOnlyField": "Solo lectura",

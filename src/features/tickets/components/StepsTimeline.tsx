@@ -78,13 +78,18 @@ export function StepsTimeline({
     );
   };
   const decided = new Set(decisions.map((item) => item.step_code));
-  const firstWithFields = sorted.find(
-    (step) =>
-      canAct(step) &&
-      !decided.has(step.code) &&
-      (fieldsByStep.get(step.code)?.length ?? 0) > 0,
-  );
-  const openCode = opened ?? firstWithFields?.code ?? null;
+  const canOpenNow = (step: (typeof sorted)[number]) =>
+    canAct(step) &&
+    !decided.has(step.code) &&
+    !blockedByEarlierRoleStep(step, sorted, decided, canAct);
+  // El formulario abierto es el primer paso pendiente del flujo.
+  // Un paso posterior con campos no se adelanta a Planificación.
+  const firstPending = sorted.find((step) => canOpenNow(step));
+  const openCode =
+    opened ??
+    (firstPending && (fieldsByStep.get(firstPending.code)?.length ?? 0) > 0
+      ? firstPending.code
+      : null);
 
   const submit = async () => {
     if (!active) return;
@@ -191,6 +196,12 @@ export function StepsTimeline({
                 )}
               </div>
 
+              {isLater && !showingForm && (
+                <span className="shrink-0 text-xs text-muted-foreground">{t('tickets.stepWaits')}</span>
+              )}
+              {step.requires_signature && !allowed && canDecide && canDecideAny && (
+                <span className="shrink-0 text-xs text-muted-foreground">{t('tickets.signatureOwnRole')}</span>
+              )}
               {allowed && !showingForm && !isLater && (
                 <Button
                   size="sm"
