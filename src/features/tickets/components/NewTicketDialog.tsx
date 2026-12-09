@@ -17,7 +17,7 @@ import { scansReceipts } from '../utils/prepareFile';
 import { DynamicForm } from './DynamicForm';
 import { Extraction, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
-import { omitSystemFields } from '../utils/operationRules';
+import { headcountTotal, omitSystemFields } from '../utils/operationRules';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
 import { useT } from '@/shared/hooks/useT';
@@ -135,6 +135,13 @@ export function NewTicketDialog({
   const onSubmit = async (values: DynamicValues) => {
     if (!selected) return;
     const filled = selected.is_root ? people.filter((p) => p.full_name.trim()) : [];
+    const expected = selected.is_root
+      ? headcountTotal(values.passengers_adults, values.passengers_minors, values.passengers_seniors)
+      : null;
+    if (expected !== null && filled.length !== expected) {
+      notify.toast.warning(t('passengers.mustMatch', { count: expected, current: filled.length }));
+      return;
+    }
     const abroad = selected.is_root && internationalRoute(values);
     const incomplete = filled.some(
       (p) =>

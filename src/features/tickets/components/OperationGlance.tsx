@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { CatalogKey } from '@/features/catalogs/types/catalog.types';
 import { parseStops } from '../utils/operationRules';
+import { PERSON_NOTICE_KEYS } from '../utils/personNotices';
 import { getPassengers } from '../api/ticketsApi';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef, Passenger, StepDef } from '../types/ticket.types';
@@ -124,6 +125,7 @@ export function OperationGlance({
   const headline = [[origin, destination].filter(Boolean).join(' → '), departure].filter(Boolean).join(' · ');
 
   const filled = [...fields]
+    .filter((field) => !PERSON_NOTICE_KEYS.has(field.key))
     .sort((a, b) => a.sort_order - b.sort_order)
     .flatMap((field) => {
       const label = labelOf(field, payload[field.key]);

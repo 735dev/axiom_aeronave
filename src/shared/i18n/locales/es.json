@@ -409,7 +409,6 @@
       "empty": "Sin paradas",
       "help": "La fecha y la hora son opcionales. La escala puede ser otro día."
     },
-    "personFlagsHelp": "Discapacidad, silla de ruedas o permiso de menor. Va antes de la ruta.",
     "boarding": {
       "add": "Añadir grupo",
       "airport": "Aeropuerto donde se suben",
@@ -976,10 +975,14 @@
     "foreign": "Extranjero",
     "passportNumber": "Número de pasaporte",
     "passportExpires": "Vencimiento del pasaporte",
-    "pickPerson": "Elegir una persona del cliente",
+    "pickPerson": "Agregar una persona que ya existe",
+    "noSavedPeople": "Este cliente todavía no tiene personas guardadas.",
+    "needClient": "Asigna un cliente para elegir personas que ya existen.",
     "client": "Cliente",
     "noClient": "Sin cliente",
-    "check": "Revisa nombre, nacionalidad, fecha de nacimiento y el documento. Si es extranjero o el vuelo es internacional, falta el pasaporte o su vencimiento."
+    "check": "Revisa nombre, nacionalidad, fecha de nacimiento y el documento. Si es extranjero o el vuelo es internacional, falta el pasaporte o su vencimiento.",
+    "countOf": "{{current}} de {{count}} personas",
+    "mustMatch": "Seleccionaste {{count}} personas. Deben existir los datos de esas {{count}}. Ahora hay {{current}}."
   },
   "clients": {
     "title": "Clientes",

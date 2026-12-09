@@ -21,7 +21,7 @@ import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { stepOwnedKeys, visibleSteps } from '../utils/stepFields';
-import { omitSystemFields } from '../utils/operationRules';
+import { omitSystemFields, operationHeadcount } from '../utils/operationRules';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -299,6 +299,7 @@ export function TicketDetailPage() {
               files={parentOperation.files}
               clientId={parentOperation.client_id}
               international={parentOperation.payload.scope === 'international'}
+              expected={operationHeadcount(parentOperation.payload)}
               readOnly
               onSaved={reload}
             />
@@ -509,6 +510,7 @@ export function TicketDetailPage() {
               files={ticket.files}
               clientId={ticket.client_id}
               international={ticket.payload.scope === 'international'}
+              expected={operationHeadcount(ticket.payload)}
               readOnly={!canEdit}
               onSaved={reload}
             />

@@ -388,6 +388,15 @@ export function headcountTotal(...values: unknown[]): number | null {
   return seen ? total : null;
 }
 
+/** Personas elegidas en la operación: la suma de edades, o el total ya guardado. */
+export function operationHeadcount(payload: Record<string, unknown> | undefined | null): number | null {
+  if (!payload) return null;
+  return (
+    headcountTotal(payload.passengers_adults, payload.passengers_minors, payload.passengers_seniors) ??
+    headcountTotal(payload.passengers)
+  );
+}
+
 export function boardingTotal(value: unknown): number | null {
   const rows = parseBoarding(value);
   if (rows.length === 0) return null;

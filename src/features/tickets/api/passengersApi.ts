@@ -1,3 +1,4 @@
+import { Person } from '@/features/clients/types';
 import { apiAxios } from '@/shared/api/api';
 import { handleErrorAxios, handleMessageAxios, isSuccessfully, qs } from '@/shared/api/handlers';
 import { ApiResult } from '@/shared/api/types';
@@ -24,6 +25,17 @@ export interface PassengerMatch {
  * En qué operaciones viajó una persona. Un 404 es "sin acceso" o "sin datos":
  * al usuario le llega igual, una lista vacía, para no confirmar que existen.
  */
+/** People already saved for the client of this operation. */
+export async function getClientPeople(ticketId: string): Promise<ApiResult<Person[]>> {
+  try {
+    const res = await apiAxios.get({ url: `/tickets/${ticketId}/client-people/` });
+    if (isSuccessfully(res.status) && Array.isArray(res.data)) return { ok: true, data: res.data };
+    return handleMessageAxios(res.data);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
 export async function searchPassengers(q: string): Promise<ApiResult<PassengerMatch[]>> {
   try {
     const res = await apiAxios.get({ url: `/passengers/search/?${qs({ q })}` });

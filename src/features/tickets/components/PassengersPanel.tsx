@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IdCard, Plus, Trash2, UserRound } from 'lucide-react';
 import { getPassengers, savePassengers } from '../api/ticketsApi';
+import { getClientPeople } from '../api/passengersApi';
 import { getPersons } from '@/features/clients/api';
 import { Person } from '@/features/clients/types';
 import { Attachment, Passenger } from '../types/ticket.types';
@@ -31,6 +32,8 @@ interface Props {
   files?: Attachment[];
   clientId?: string;
   international?: boolean;
+  /** Personas elegidas en la operación. El manifiesto tiene que nombrar exactamente esas. */
+  expected?: number | null;
   readOnly?: boolean;
   onSaved: () => void;
 }
@@ -48,12 +51,14 @@ export function PassengersPanel({
   files = [],
   clientId,
   international,
+  expected,
   readOnly,
   onSaved,
 }: Props) {
   const t = useT();
   const [rows, setRows] = useState<Passenger[]>(passengers);
   const [directory, setDirectory] = useState<Person[]>([]);
+  const [directoryReady, setDirectoryReady] = useState(false);
   const [isSaving, setSaving] = useState(false);
   const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
   const passportInput = useRef<HTMLInputElement>(null);
@@ -76,12 +81,29 @@ export function PassengersPanel({
   useEffect(() => {
     if (!clientId) {
       setDirectory([]);
+      setDirectoryReady(true);
       return;
     }
-    void getPersons({ client_id: clientId, is_active: true, limit: 100 }).then((res) => {
-      if (res.ok) setDirectory(res.data.data);
-    });
-  }, [clientId]);
+    let current = true;
+    setDirectoryReady(false);
+    void (async () => {
+      const scoped = await getClientPeople(ticketId);
+      if (!current) return;
+      if (scoped.ok) {
+        setDirectory(scoped.data);
+        setDirectoryReady(true);
+        return;
+      }
+      // The published API still lists people only through the directory.
+      const listed = await getPersons({ client_id: clientId, is_active: true, limit: 100 });
+      if (!current) return;
+      setDirectory(listed.ok ? listed.data.data : []);
+      setDirectoryReady(true);
+    })();
+    return () => {
+      current = false;
+    };
+  }, [clientId, ticketId]);
 
   const passportOf = (p: Passenger) => files.find((f) => f.id === p.passport_file_id);
 
@@ -131,7 +153,20 @@ export function PassengersPanel({
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   };
 
+  const counted = typeof expected === 'number';
+  const atCapacity = counted && rows.length >= (expected as number);
+
+  const refuseExtra = () => {
+    notify.toast.warning(
+      t('passengers.mustMatch', { count: expected as number, current: rows.length }),
+    );
+  };
+
   const add = () => {
+    if (atCapacity) {
+      refuseExtra();
+      return;
+    }
     edited.current = true;
     setRows((prev) => [
       ...prev,
@@ -162,7 +197,11 @@ export function PassengersPanel({
         (p.is_foreign && !p.passport_number?.trim()) ||
         (international && (!p.passport_number?.trim() || !p.passport_expires_on)),
     );
-    if (incomplete) {
+    if (counted && rows.length !== expected) {
+      notify.toast.warning(t('passengers.mustMatch', { count: expected, current: rows.length }));
+      return;
+    }
+    if (incomplete || limpio.length !== rows.length) {
       notify.toast.warning(t('passengers.check'));
       return;
     }
@@ -178,18 +217,26 @@ export function PassengersPanel({
     onSaved();
   };
 
+  const countLine = counted ? (
+    <p className="text-sm text-muted-foreground" data-testid="passenger-count">
+      {t('passengers.countOf', { current: rows.length, count: expected })}
+    </p>
+  ) : null;
+
   if (readOnly) {
     if (rows.length === 0) {
       return (
-        <div>
+        <div className="space-y-2">
           {manifestBlock}
+          {countLine}
           <p className="text-sm text-muted-foreground">{t('passengers.empty')}</p>
         </div>
       );
     }
     return (
-      <div>
+      <div className="space-y-2">
         {manifestBlock}
+        {countLine}
         <ul className="divide-y divide-border rounded-lg border border-border">
           {rows.map((p) => {
             const facts = [
@@ -235,6 +282,7 @@ export function PassengersPanel({
   return (
     <div className="space-y-3">
       {manifestBlock}
+      {countLine}
       <input
         ref={passportInput}
         data-testid="passport-file-input"
@@ -248,38 +296,48 @@ export function PassengersPanel({
       />
       {clientId && directory.length > 0 && (
         <LabeledField label={t('passengers.pickPerson')}>
-        <Select
-          aria-label={t('passengers.pickPerson')}
-          defaultValue=""
-          onChange={(e) => {
-            const found = directory.find((p) => p.id === e.target.value);
-            e.target.value = '';
-            if (!found) return;
-            edited.current = true;
-            setRows((prev) => [
-              ...prev,
-              {
-                id: `nuevo-${prev.length + 1}`,
-                person_id: found.id,
-                full_name: found.full_name,
-                document: found.document,
-                nationality: found.nationality,
-                birth_date: found.birth_date,
-                is_foreign: found.is_foreign,
-                passport_number: found.passport_number ?? '',
-                passport_expires_on: found.passport_expires_on ?? '',
-              },
-            ]);
-          }}
-        >
-          <option value="">{t('passengers.pickPerson')}</option>
-          {directory.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.full_name}
-            </option>
-          ))}
-        </Select>
+          <Select
+            aria-label={t('passengers.pickPerson')}
+            value=""
+            onChange={(e) => {
+              const found = directory.find((p) => p.id === e.target.value);
+              if (!found) return;
+              if (atCapacity) {
+                refuseExtra();
+                return;
+              }
+              edited.current = true;
+              setRows((prev) => [
+                ...prev,
+                {
+                  id: `nuevo-${prev.length + 1}`,
+                  person_id: found.id,
+                  full_name: found.full_name,
+                  document: found.document,
+                  nationality: found.nationality,
+                  birth_date: found.birth_date,
+                  is_foreign: found.is_foreign,
+                  passport_number: found.passport_number ?? '',
+                  passport_expires_on: found.passport_expires_on ?? '',
+                },
+              ]);
+            }}
+          >
+            <option value="">{t('passengers.pickPerson')}</option>
+            {directory.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.full_name}
+                {p.document ? ` · ${p.document}` : ''}
+              </option>
+            ))}
+          </Select>
         </LabeledField>
+      )}
+      {clientId && directoryReady && directory.length === 0 && (
+        <p className="text-xs text-muted-foreground">{t('passengers.noSavedPeople')}</p>
+      )}
+      {!clientId && (
+        <p className="text-xs text-muted-foreground">{t('passengers.needClient')}</p>
       )}
       {rows.map((row, index) => (
         <div key={row.id} className="space-y-2 rounded-md border border-border p-3">
@@ -394,7 +452,7 @@ export function PassengersPanel({
       ))}
 
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={add}>
+        <Button size="sm" variant="outline" disabled={atCapacity} onClick={add}>
           <Plus className="h-4 w-4" />
           {t('passengers.add')}
         </Button>

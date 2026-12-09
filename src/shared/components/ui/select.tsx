@@ -158,8 +158,17 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
                       'w-full px-3.5 py-2 text-left text-sm hover:bg-secondary disabled:opacity-40',
                       active && 'bg-secondary',
                     )}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => pick(choice.value)}
+                    onMouseDown={(event) => {
+                      // Keep focus on the trigger, and do not let the surrounding
+                      // <label> treat this press as a click on the trigger.
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      pick(choice.value);
+                    }}
                   >
                     {choice.label}
                   </button>

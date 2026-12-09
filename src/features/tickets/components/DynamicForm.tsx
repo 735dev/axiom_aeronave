@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { buildDynamicSchema, DynamicValues } from '../schemas/dynamicSchema';
 import { Extraction, FieldDef } from '../types/ticket.types';
 import { DynamicField } from './DynamicField';
+import { withoutPersonNotices } from '../utils/personNotices';
 import { RouteEditor } from './RouteEditor';
 import { resolveAircraftAutofill } from '../utils/aircraftAutofill';
 import {
@@ -96,12 +97,13 @@ export function DynamicForm({
   bypassFieldEdit,
 }: Props) {
   const t = useT();
-  const fieldsRef = useRef(fields);
-  fieldsRef.current = fields;
+  const formFields = useMemo(() => withoutPersonNotices(fields), [fields]);
+  const fieldsRef = useRef(formFields);
+  fieldsRef.current = formFields;
 
   const initial = useMemo(() => {
     const base: DynamicValues = {};
-    fields.filter(isFormField).forEach((f) => {
+    formFields.filter(isFormField).forEach((f) => {
       const preset = defaultValues?.[f.key];
       if (preset !== undefined) {
         base[f.key] = preset;
@@ -110,7 +112,7 @@ export function DynamicForm({
       base[f.key] = f.type === 'checkbox' ? false : f.type === 'checkbox_group' ? [] : '';
     });
     return base;
-  }, [fields, defaultValues]);
+  }, [formFields, defaultValues]);
 
   const methods = useForm<DynamicValues>({
     resolver: (values, context, options) => {
@@ -124,12 +126,12 @@ export function DynamicForm({
 
   // Marca y modelo siguen a la matrícula (por rol de campo, sin claves a mano),
   // pero solo cuando la persona la cambia: un expediente abierto no se reescribe.
-  const aircraftField = fields.find((f) => f.role === 'aircraft');
-  const brandField = fields.find((f) => f.role === 'aircraft_brand');
-  const modelField = fields.find((f) => f.role === 'aircraft_model');
-  const regimeField = fields.find((f) => f.catalog === 'flight_regimes');
-  const captainField = fields.find((f) => f.catalog === 'users:pilot');
-  const copilotField = fields.find((f) => f.catalog === 'users:copilot');
+  const aircraftField = formFields.find((f) => f.role === 'aircraft');
+  const brandField = formFields.find((f) => f.role === 'aircraft_brand');
+  const modelField = formFields.find((f) => f.role === 'aircraft_model');
+  const regimeField = formFields.find((f) => f.catalog === 'flight_regimes');
+  const captainField = formFields.find((f) => f.catalog === 'users:pilot');
+  const copilotField = formFields.find((f) => f.catalog === 'users:copilot');
   const aircrafts = useCatalogOptions(aircraftField?.catalog);
   const models = useCatalogOptions(modelField?.catalog);
   const tailSheets = useCatalogLoad(aircraftField ? 'aircraft_sheets' : undefined);
@@ -161,7 +163,7 @@ export function DynamicForm({
     if (captainField && !pilots.loaded) return;
     if (copilotField && !copilots.loaded) return;
     pendingAircraft.current = false;
-    const proposal = resolveAircraftAutofill({ fields, aircraftValue, aircrafts, models });
+    const proposal = resolveAircraftAutofill({ fields: formFields, aircraftValue, aircrafts, models });
     if (proposal) {
       Object.entries(proposal).forEach(([key, value]) =>
         methods.setValue(key, value, { shouldDirty: true, shouldValidate: false }),
@@ -184,7 +186,7 @@ export function DynamicForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aircraftValue, aircrafts, models, tailSheets.loaded, tailSheets.options, pilots.loaded, pilots.options, copilots.loaded, copilots.options]);
 
-  const hasScope = fields.some((field) => field.key === 'scope');
+  const hasScope = formFields.some((field) => field.key === 'scope');
   const airports = useCatalogOptions(hasScope ? 'airports' : undefined);
   const origin = useWatch({ control: methods.control, name: 'origin', disabled: !hasScope });
   const destination = useWatch({ control: methods.control, name: 'destination', disabled: !hasScope });
@@ -214,7 +216,7 @@ export function DynamicForm({
 
   // La tasa oficial se propone al crear. Nunca pisa lo que la persona escribió ni lo que ya
   // trae un expediente abierto, y si la fuente no responde queda el campo para escribirla.
-  const rateField = fields.find((f) => f.role === 'exchange_rate');
+  const rateField = formFields.find((f) => f.role === 'exchange_rate');
   const [proposedRate, setProposedRate] = useState<ExchangeRate | null>(null);
   const [rateFailed, setRateFailed] = useState(false);
   const [rateLoading, setRateLoading] = useState(false);
@@ -283,26 +285,23 @@ export function DynamicForm({
       return;
     }
     const cleaned = { ...values };
-    for (const field of fields.filter(isFormField)) {
+    for (const field of formFields.filter(isFormField)) {
       if (!isWhenFieldVisible(field.depends_on, values)) cleaned[field.key] = emptyFor(field.type);
     }
-    if (Array.isArray(cleaned.person_flags)) {
-      cleaned.person_flags = cleaned.person_flags.filter((value) => value !== 'minor');
-    }
-    if (fields.some((field) => field.key === 'origin')) {
+    if (formFields.some((field) => field.key === 'origin')) {
       const issue = routeOrderIssue(cleaned, { requireDestination: true });
       if (issue) {
         notify.toast.warning(t(issue.key, { n: issue.n ?? 1 }));
         return;
       }
     }
-    if (fields.some((field) => field.key === 'passengers')) {
-      const total = headcountTotal(
-        cleaned.passengers_adults,
-        cleaned.passengers_minors,
-        cleaned.passengers_seniors,
-      );
-      if (total !== null) cleaned.passengers = total;
+    const aboard = headcountTotal(
+      cleaned.passengers_adults,
+      cleaned.passengers_minors,
+      cleaned.passengers_seniors,
+    );
+    if (formFields.some((field) => field.key === 'passengers') && aboard !== null) {
+      cleaned.passengers = aboard;
     }
     onSubmit(cleaned);
   });
@@ -310,7 +309,7 @@ export function DynamicForm({
   const watched = useWatch({ control: methods.control });
   useEffect(() => {
     const current = (watched ?? {}) as Record<string, unknown>;
-    for (const field of fields.filter(isFormField)) {
+    for (const field of formFields.filter(isFormField)) {
       if (isWhenFieldVisible(field.depends_on, current)) continue;
       if (isEmptyValue(methods.getValues(field.key), field.type)) continue;
       methods.setValue(field.key, emptyFor(field.type) as never, {
@@ -319,17 +318,17 @@ export function DynamicForm({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watched, fields]);
+  }, [watched, formFields]);
 
   const sorted = useMemo(
     () =>
-      fields
+      formFields
         .filter(isFormField)
         .filter((field) => field.key !== 'scope' && field.key !== 'passengers' && field.key !== 'control_number')
         .filter((field) => field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>))
         .filter((field) => isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>))
         .sort((a, b) => a.sort_order - b.sort_order),
-    [fields, watched],
+    [formFields, watched],
   );
 
   return (
@@ -361,7 +360,9 @@ export function DynamicForm({
               <div
                 key={field.id}
                 className={cn(
-                  field.width === 'half' ? 'sm:col-span-1' : 'sm:col-span-2',
+                  field.width !== 'half'
+                    ? 'sm:col-span-2'
+                    : 'sm:col-span-1',
                   low && 'rounded-md ring-2 ring-warning/60 ring-offset-2',
                 )}
               >

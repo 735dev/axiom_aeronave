@@ -409,7 +409,6 @@
       "empty": "No stops",
       "help": "Date and time are optional. A stop can be on another day."
     },
-    "personFlagsHelp": "Disability, wheelchair, or a minor's travel permit. It comes before the route.",
     "boarding": {
       "add": "Add group",
       "airport": "Airport where they board",
@@ -976,10 +975,14 @@
     "foreign": "Foreign",
     "passportNumber": "Passport number",
     "passportExpires": "Passport expiry",
-    "pickPerson": "Choose a person of this client",
+    "pickPerson": "Add a person who already exists",
+    "noSavedPeople": "This client has no saved people yet.",
+    "needClient": "Assign a client to choose people who already exist.",
     "client": "Client",
     "noClient": "No client",
-    "check": "Check name, nationality, date of birth and the document. A foreign person, or an international flight, also needs the passport and its expiry."
+    "check": "Check name, nationality, date of birth and the document. A foreign person, or an international flight, also needs the passport and its expiry.",
+    "countOf": "{{current}} of {{count}} people",
+    "mustMatch": "You selected {{count}} people. Those {{count}} need their own records. There are {{current}} now."
   },
   "clients": {
     "title": "Clients",

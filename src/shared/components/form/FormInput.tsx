@@ -16,8 +16,9 @@ interface FormInputProps<T extends FieldValues> {
   labelClassName?: string;
   readOnly?: boolean;
   autoComplete?: string;
-  /** Solo para `type="number"`: límite inferior y paso del control. */
+  /** Solo para `type="number"`: límite inferior, límite superior y paso del control. */
   min?: number;
+  max?: number;
   step?: number | 'any';
 }
 
@@ -32,6 +33,7 @@ export function FormInput<T extends FieldValues>({
   readOnly,
   autoComplete,
   min,
+  max,
   step,
 }: FormInputProps<T>) {
   const { control } = useFormContext<T>();
@@ -58,6 +60,7 @@ export function FormInput<T extends FieldValues>({
               type={isPassword && revealed ? 'text' : type}
               readOnly={readOnly}
               min={type === 'number' ? min : undefined}
+              max={type === 'number' ? max : undefined}
               step={type === 'number' ? step : undefined}
               autoComplete={autoComplete}
               placeholder={placeholder ? t(placeholder) : undefined}
