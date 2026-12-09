@@ -6,6 +6,7 @@ import { CatalogItemForm } from '../components/CatalogItemForm';
 import { DailyRateForm } from '../components/DailyRateForm';
 import { formatQuote, parseDailyRate } from '../utils/dailyRate';
 import { deleteCatalogItem, getCatalogItems, importCatalogItems, syncDailyRate, updateCatalogItem } from '../api/catalogsApi';
+import { deleteServicesOfFbo } from '../utils/fboServices';
 import { CatalogItem, CatalogKey } from '../types/catalog.types';
 import { Badge } from '@/shared/components/ui/badge';
 import { Card } from '@/shared/components/ui/card';
@@ -37,6 +38,7 @@ const IMPORT_COLUMNS = ['code', 'name', 'extra'];
 const IMPORT_REQUIRED = ['code', 'name'];
 const FOLDED_INTO: Partial<Record<CatalogKey, CatalogKey>> = {
   aircraft_sheets: 'aircrafts',
+  fbo_services: 'fbos',
 };
 
 function reachLabel(extra: string | undefined, t: (key: string) => string) {
@@ -117,6 +119,9 @@ export function CatalogListPanel() {
     notify.confirm('catalogs.confirmDelete', async () => {
       const res = await deleteCatalogItem(item.id);
       if (res.ok) {
+        if (active === 'fbos' && !(await deleteServicesOfFbo(item.code))) {
+          notify.toast.error(t('catalogs.servicesLoadError'));
+        }
         notify.toast.success(t('catalogs.deletedOk'));
         refresh();
         return;

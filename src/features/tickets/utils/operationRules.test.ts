@@ -5,7 +5,6 @@ import {
   airportOptionLabel,
   filterAircraftByRegime,
   orderAirportsByReach,
-  fboServicesBesideName,
   isWhenFieldVisible,
   buildBoarding,
   formatStops,
@@ -46,18 +45,6 @@ describe('when:', () => {
     expect(isWhenFieldVisible('when:clearance', { clearance: false })).toBe(false);
     expect(isWhenFieldVisible('when:clearance', { clearance: true })).toBe(true);
     expect(isWhenFieldVisible('aircraft_brand', {})).toBe(true);
-  });
-
-  it('abre los servicios cuando ya hay un FBO elegido', () => {
-    expect(isWhenFieldVisible('when:fbo_name', { fbo_name: '' })).toBe(false);
-    expect(isWhenFieldVisible('when:fbo_name', { fbo_name: 'caracas_flight_service' })).toBe(true);
-  });
-
-  it('deja los servicios del FBO junto al nombre', () => {
-    const services = fboServicesBesideName([
-      { key: 'fbo_services', depends_on: 'when:fbo_processed', step_code: 'requirements', sort_order: 46 },
-    ])[0];
-    expect(services).toMatchObject({ depends_on: 'when:fbo_name', step_code: undefined });
   });
 });
 

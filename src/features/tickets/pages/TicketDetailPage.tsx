@@ -21,7 +21,7 @@ import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { stepOwnedKeys, visibleSteps } from '../utils/stepFields';
-import { fboServicesBesideName, omitSystemFields, operationHeadcount } from '../utils/operationRules';
+import { omitSystemFields, operationHeadcount } from '../utils/operationRules';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -51,7 +51,7 @@ export function TicketDetailPage() {
   const seesAll = user?.sees_full_ticket !== false;
   const canActForOthers = can(PERMISSIONS.ticketsDecideAny);
   const { ticket, children, isLoading, reload: reloadTicket } = useTicketDetail(id);
-  const { ticket: parentOperation } = useTicketDetail(ticket?.parent_id);
+  const { ticket: parentOperation, reload: reloadParent } = useTicketDetail(ticket?.parent_id);
   const [revision, setRevision] = useState(0);
   const totalsQuery = useMemo<TotalsQuery>(() => ({ parent_id: id }), [id]);
   const { totals } = useTicketTotals(totalsQuery, Boolean(id), revision);
@@ -91,14 +91,15 @@ export function TicketDetailPage() {
   };
   const ownSteps = type ? visibleSteps(type.steps, { ...stepViewer, sees_full_ticket: false }) : [];
   const showFlow = seesAll || canActForOthers;
-  const shownSteps = type
-    ? visibleSteps(type.steps, {
-        ...stepViewer,
-        sees_full_ticket: seesAll,
-        canActForOthers,
-      })
-    : [];
-  const formFields = type ? fboServicesBesideName(type.fields) : [];
+  // El superusuario (y quien puede actuar por otro rol) ve cada acción.
+  // Cualquier otro cargo solo ve la suya, aunque coordine el ticket completo.
+  const flowViewer = {
+    ...stepViewer,
+    sees_full_ticket: false,
+    canActForOthers,
+  };
+  const shownSteps = type ? visibleSteps(type.steps, flowViewer) : [];
+  const formFields = type?.fields ?? [];
   const owned = type ? stepOwnedKeys(formFields, type.steps) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
   const statusFollowsSteps = Boolean(type?.statuses.some((status) => status.advance_rules?.length));
@@ -113,11 +114,16 @@ export function TicketDetailPage() {
   const parentType = parentOperation
     ? types.find((item) => item.code === parentOperation.type_code)
     : undefined;
-  // El reporte técnico nace dentro de la operación. Sus pasos son los del vuelo,
-  // la misma lista del flujograma, no un procedimiento aparte.
+  // El reporte técnico nace dentro de la operación. Sus acciones son las del vuelo.
   const mirrorsOperation =
     ticket.type_code === 'technical_report' &&
     Boolean(parentOperation?.type_is_root && parentType);
+  const operationFields = parentType?.fields ?? [];
+  const operationSteps = parentType ? visibleSteps(parentType.steps, flowViewer) : [];
+  const parentOpen = Boolean(parentOperation && !parentOperation.status_is_final);
+  const canRunOperation =
+    parentOpen &&
+    (canActForOthers || canForType('edit', parentOperation?.type_code ?? 'operation'));
   // Un expediente en estado final es inmutable: el servidor responde 409 a
   // cualquier cambio, así que la pantalla deja de ofrecerlo.
   const isLocked = ticket.status_is_final;
@@ -138,10 +144,13 @@ export function TicketDetailPage() {
     !isLocked && (canActForOthers || canEditShared || (canEdit && ownSteps.length > 0));
   const canComment = !isLocked && (canEdit || canActForOthers);
 
-  const persist = async (values: DynamicValues): Promise<boolean> => {
+  const savePayload = async (
+    ticketId: string,
+    fields: typeof formFields,
+    values: DynamicValues,
+  ): Promise<boolean> => {
     setSubmitting(true);
-    const fields = formFields;
-    const res = await updateTicket(ticket.id, {
+    const res = await updateTicket(ticketId, {
       payload: omitSystemFields(
         fields,
         Object.fromEntries(
@@ -165,6 +174,12 @@ export function TicketDetailPage() {
     notify.fromApiError(res);
     return false;
   };
+
+  const persist = (values: DynamicValues) => savePayload(ticket.id, formFields, values);
+  const persistOperation = (values: DynamicValues) =>
+    parentOperation
+      ? savePayload(parentOperation.id, operationFields, values)
+      : Promise.resolve(false);
 
   const onSave = async (values: DynamicValues) => {
     const ok = await persist(values);
@@ -287,9 +302,9 @@ export function TicketDetailPage() {
               <CardContent>
                 <StepsTimeline
                   ticketId={parentOperation.id}
-                  steps={parentType.steps}
+                  steps={operationSteps}
                   decisions={parentOperation.decisions}
-                  fields={parentType.fields}
+                  fields={operationFields}
                   payload={parentOperation.payload}
                   canDecide={false}
                   canDecideAny={false}
@@ -320,7 +335,8 @@ export function TicketDetailPage() {
             </Card>
           )}
 
-          {((mirrorsOperation && parentType) || (type && shownSteps.length > 0)) && (
+          {((mirrorsOperation && operationSteps.length > 0) ||
+            (!mirrorsOperation && shownSteps.length > 0)) && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">
@@ -334,22 +350,19 @@ export function TicketDetailPage() {
               <CardContent>
                 <StepsTimeline
                   ticketId={mirrorsOperation ? parentOperation!.id : ticket.id}
-                  steps={
-                    mirrorsOperation
-                      ? parentType!.steps
-                      : ticket.type_is_root && type
-                        ? type.steps
-                        : shownSteps
-                  }
+                  steps={mirrorsOperation ? operationSteps : shownSteps}
                   decisions={mirrorsOperation ? parentOperation!.decisions : ticket.decisions}
-                  fields={mirrorsOperation ? parentType!.fields : formFields}
+                  fields={mirrorsOperation ? operationFields : formFields}
                   payload={mirrorsOperation ? parentOperation!.payload : ticket.payload}
-                  canDecide={mirrorsOperation ? false : canEdit || canActForOthers}
-                  canDecideAny={mirrorsOperation ? false : canActForOthers}
+                  canDecide={mirrorsOperation ? canRunOperation : canEdit || canActForOthers}
+                  canDecideAny={canActForOthers}
                   serverErrors={fieldErrors}
                   comfortable={ticket.type_code === 'operation' || mirrorsOperation}
-                  onSave={mirrorsOperation ? async () => false : persist}
-                  onDecided={reload}
+                  onSave={mirrorsOperation ? persistOperation : persist}
+                  onDecided={() => {
+                    reload();
+                    if (mirrorsOperation) void reloadParent();
+                  }}
                 />
               </CardContent>
             </Card>

@@ -5,6 +5,14 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CatalogItemInput, catalogItemSchema } from '../schemas/catalogSchema';
 import { createCatalogItem, getCatalogItems, updateCatalogItem } from '../api/catalogsApi';
+import { FboServicesEditor } from './FboServicesEditor';
+import {
+  FboServiceDraft,
+  applyFboServiceChanges,
+  draftsFromStored,
+  loadFboServices,
+  planFboServices,
+} from '../utils/fboServices';
 import { CatalogItem, CatalogKey } from '../types/catalog.types';
 import {
   AircraftSheetData,
@@ -13,7 +21,7 @@ import {
   parseAircraftSheet,
   serializeAircraftSheet,
 } from '../utils/aircraftSheet';
-import { aircraftModelToStore } from '../utils/modelLink';
+import { aircraftModelToStore, renamedCatalogName } from '../utils/modelLink';
 import { useCatalogOptions } from '../hooks/useCatalog';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { FormInput } from '@/shared/components/form/FormInput';
@@ -68,6 +76,14 @@ function withFallback(
   });
 }
 
+async function renameCatalogRow(catalog: CatalogKey, code: string, name: string) {
+  const listed = await getCatalogItems({ catalog, limit: 100 });
+  if (!listed.ok) return listed;
+  const row = listed.data.data.find((entry) => entry.code === code);
+  if (!row || row.name === name) return listed;
+  return updateCatalogItem(row.id, { name, extra: row.extra ?? '' });
+}
+
 export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
   const t = useT();
   const editing = Boolean(item);
@@ -99,16 +115,57 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
   const [newModel, setNewModel] = useState('');
   const [brandWrite, setBrandWrite] = useState(false);
   const [modelWrite, setModelWrite] = useState(false);
+  const [brandName, setBrandName] = useState('');
+  const [modelName, setModelName] = useState('');
+  const [brandPicking, setBrandPicking] = useState(false);
+  const [modelPicking, setModelPicking] = useState(false);
 
   useEffect(() => {
     if (!isAircraft) return;
     const linked = models.find((model) => model.value === (item?.extra ?? ''));
     if (linked?.extra) setBrandCode(linked.extra);
   }, [isAircraft, item?.extra, models]);
+  const selectedBrandLabel = brands.find((brand) => brand.value === brandCode)?.label ?? '';
+  const selectedModelLabel = models.find((model) => model.value === (extraValue ?? ''))?.label ?? '';
+  useEffect(() => {
+    if (!brandWrite) setBrandName(selectedBrandLabel);
+  }, [brandWrite, selectedBrandLabel]);
+  useEffect(() => {
+    if (!modelWrite && !brandWrite) setModelName(selectedModelLabel);
+  }, [brandWrite, modelWrite, selectedModelLabel]);
   const regimes = useCatalogOptions(isAircraft ? 'flight_regimes' : undefined);
   const statuses = useCatalogOptions(isAircraft ? 'aircraft_statuses' : undefined);
   const pilots = useCatalogOptions(isAircraft ? 'users:pilot' : undefined);
   const copilots = useCatalogOptions(isAircraft ? 'users:copilot' : undefined);
+
+  const isFbo = catalog === 'fbos';
+  const [serviceRows, setServiceRows] = useState<FboServiceDraft[]>([]);
+  const [removedServiceIds, setRemovedServiceIds] = useState<string[]>([]);
+  const [storedServices, setStoredServices] = useState<FboServiceDraft[]>([]);
+  const [servicesPhase, setServicesPhase] = useState<'ready' | 'loading' | 'error'>(
+    isFbo && editing ? 'loading' : 'ready',
+  );
+  const serviceSeq = useRef(1);
+
+  useEffect(() => {
+    if (!isFbo || !item) return;
+    let alive = true;
+    void loadFboServices(item.code).then((loaded) => {
+      if (!alive) return;
+      if (!loaded.ok) {
+        setServicesPhase('error');
+        return;
+      }
+      const drafts = draftsFromStored(loaded.rows);
+      setStoredServices(drafts);
+      setServiceRows(drafts);
+      setRemovedServiceIds([]);
+      setServicesPhase('ready');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isFbo, item]);
 
   const [sheet, setSheet] = useState<AircraftSheetData>({ ...EMPTY_AIRCRAFT_SHEET });
   const [sheetId, setSheetId] = useState<string | null>(null);
@@ -161,9 +218,50 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
       methods.setError('extra', { message: 'catalogs.reachRequired' });
       return;
     }
+    const servicePlan =
+      isFbo && servicesPhase === 'ready'
+        ? planFboServices(
+            storedServices.flatMap((row) =>
+              row.id && row.code ? [{ id: row.id, code: row.code, name: row.name, extra: item?.code }] : [],
+            ),
+            serviceRows,
+            removedServiceIds,
+            item?.code || 'pending',
+          )
+        : null;
+    if (servicePlan?.error) {
+      notify.toast.warning(t(servicePlan.error === 'duplicate' ? 'catalogs.serviceDuplicate' : 'catalogs.serviceShort'));
+      return;
+    }
     let name = input.name;
     let extra = input.extra?.trim() ?? '';
     if (isAircraft) {
+      if (!brandWrite && brandCode) {
+        const nextBrand = renamedCatalogName(
+          brands.find((brand) => brand.value === brandCode)?.label,
+          brandName,
+        );
+        if (nextBrand) {
+          const renamed = await renameCatalogRow('aircraft_brands', brandCode, nextBrand);
+          if (!renamed.ok) {
+            notify.fromApiError(renamed);
+            return;
+          }
+        }
+      }
+      if (!modelWrite && !brandWrite && extra) {
+        const nextModel = renamedCatalogName(
+          models.find((model) => model.value === extra)?.label,
+          modelName,
+        );
+        if (nextModel) {
+          const renamed = await renameCatalogRow('aircraft_models', extra, nextModel);
+          if (!renamed.ok) {
+            notify.fromApiError(renamed);
+            return;
+          }
+        }
+      }
       let brand = newBrand.trim() ? '' : brandCode;
       if (newBrand.trim()) {
         const created = await createCatalogItem({ catalog: 'aircraft_brands', name: newBrand.trim() });
@@ -210,7 +308,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
           notify.toast.error(t('catalogs.modelRequired'));
           return;
         }
-        name = chosen.label;
+        name = modelName.trim() || chosen.label;
       }
       extra = modelCode;
     }
@@ -246,6 +344,23 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     if (isAircraft) {
       if (sheetPhase === 'error') notify.toast.error(t('catalogs.sheetLoadError'));
       else await saveSheet(res.data.code, res.data.name);
+    }
+    if (isFbo && servicesPhase === 'error') {
+      notify.toast.error(t('catalogs.servicesLoadError'));
+    } else if (servicePlan && res.data.code) {
+      const planned = planFboServices(
+        storedServices.flatMap((row) =>
+          row.id && row.code ? [{ id: row.id, code: row.code, name: row.name, extra: item?.code }] : [],
+        ),
+        serviceRows,
+        removedServiceIds,
+        res.data.code,
+      );
+      if (planned.error || !(await applyFboServiceChanges(planned.changes))) {
+        notify.toast.error(t('catalogs.servicesSaveError'));
+        onSuccess();
+        return;
+      }
     }
     notify.toast.success(t(item ? 'catalogs.updatedOk' : 'catalogs.createdOk'));
     onSuccess();
@@ -294,62 +409,156 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
         {!editing && !isAircraft && <p className="text-xs text-muted-foreground">{t('catalogs.codeHint')}</p>}
         {isAircraft ? (
           <>
-            <LinkField
-              label={t('catalogs.fields.brand')}
-              writing={brandWrite}
-              value={brandWrite ? newBrand : brandCode}
-              options={brandOptions.filter((option) => option.value)}
-              placeholder={t('catalogs.brandPlaceholder')}
-              onChange={(value) => {
-                if (brandWrite) {
-                  setNewBrand(value);
-                  return;
-                }
-                setBrandCode(value);
-                setModelWrite(false);
-                setNewModel('');
-                const chosen = models.find((model) => model.value === methods.getValues('extra'));
-                if (chosen && chosen.extra !== value) methods.setValue('extra', '');
-              }}
-              onWrite={() => {
-                setBrandWrite(true);
-                setBrandCode('');
-                setModelWrite(true);
-                setNewModel('');
-                methods.setValue('extra', '');
-              }}
-              onPick={() => {
-                setBrandWrite(false);
-                setNewBrand('');
-                setModelWrite(false);
-              }}
-            />
-            <LinkField
-              label={t('catalogs.fields.model')}
-              writing={modelWrites}
-              value={modelWrites ? newModel : extraValue ?? ''}
-              options={modelsOfBrand.map((model) => ({ value: model.value, label: model.label }))}
-              placeholder={t('catalogs.modelPlaceholder')}
-              locked={!brandChosen}
-              lockedHint={t('catalogs.brandFirst')}
-              onChange={(value) => {
-                if (modelWrites) setNewModel(value);
-                else methods.setValue('extra', value);
-              }}
-              onWrite={() => {
-                setModelWrite(true);
-                setNewModel('');
-                methods.setValue('extra', '');
-              }}
-              onPick={
-                brandWrite
-                  ? undefined
-                  : () => {
+            <div>
+              <Label className="mb-1.5 block">{t('catalogs.fields.brand')}</Label>
+              {brandWrite ? (
+                <Input
+                  value={newBrand}
+                  placeholder={t('catalogs.brandPlaceholder')}
+                  onChange={(event) => setNewBrand(event.target.value)}
+                />
+              ) : brandPicking || !brandCode ? (
+                <Select
+                  value={brandCode}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setBrandCode(value);
+                    setBrandPicking(false);
+                    setModelWrite(false);
+                    setNewModel('');
+                    const chosen = models.find((model) => model.value === methods.getValues('extra'));
+                    if (chosen && chosen.extra !== value) methods.setValue('extra', '');
+                  }}
+                >
+                  <option value="">{t('common.selectRequired')}</option>
+                  {brandOptions
+                    .filter((option) => option.value)
+                    .map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                </Select>
+              ) : (
+                <Input value={brandName} onChange={(event) => setBrandName(event.target.value)} />
+              )}
+              <div className="mt-1.5 flex gap-3 text-xs text-muted-foreground">
+                {brandWrite ? (
+                  <button
+                    type="button"
+                    className="underline-offset-2 hover:text-foreground hover:underline"
+                    onClick={() => {
+                      setBrandWrite(false);
+                      setNewBrand('');
                       setModelWrite(false);
+                    }}
+                  >
+                    {t('catalogs.pickFromList')}
+                  </button>
+                ) : (
+                  <>
+                    {brandCode && (
+                      <button
+                        type="button"
+                        className="underline-offset-2 hover:text-foreground hover:underline"
+                        onClick={() => setBrandPicking((current) => !current)}
+                      >
+                        {brandPicking ? t('catalogs.backToName') : t('catalogs.pickAnother')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="underline-offset-2 hover:text-foreground hover:underline"
+                      onClick={() => {
+                        setBrandWrite(true);
+                        setBrandCode('');
+                        setBrandPicking(false);
+                        setModelWrite(true);
+                        setNewModel('');
+                        methods.setValue('extra', '');
+                      }}
+                    >
+                      {t('catalogs.createAnother')}
+                    </button>
+                  </>
+                )}
+              </div>
+              {!brandWrite && Boolean(brandCode) && !brandPicking && (
+                <p className="mt-1 text-xs text-muted-foreground">{t('catalogs.nameShared')}</p>
+              )}
+            </div>
+            <div>
+              <Label className="mb-1.5 block">{t('catalogs.fields.model')}</Label>
+              {!brandChosen ? (
+                <Select value="" disabled>
+                  <option value="">{t('catalogs.brandFirst')}</option>
+                </Select>
+              ) : modelWrites ? (
+                <Input
+                  value={newModel}
+                  placeholder={t('catalogs.modelPlaceholder')}
+                  onChange={(event) => setNewModel(event.target.value)}
+                />
+              ) : modelPicking || !extraValue ? (
+                <Select
+                  value={extraValue ?? ''}
+                  onChange={(event) => {
+                    methods.setValue('extra', event.target.value);
+                    setModelPicking(false);
+                  }}
+                >
+                  <option value="">{t('common.selectRequired')}</option>
+                  {modelsOfBrand.map((model) => (
+                    <option key={model.value} value={model.value}>
+                      {model.label}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Input value={modelName} onChange={(event) => setModelName(event.target.value)} />
+              )}
+              {brandChosen && !brandWrite && (
+                <div className="mt-1.5 flex gap-3 text-xs text-muted-foreground">
+                  {extraValue && !modelWrite && (
+                    <button
+                      type="button"
+                      className="underline-offset-2 hover:text-foreground hover:underline"
+                      onClick={() => setModelPicking((current) => !current)}
+                    >
+                      {modelPicking ? t('catalogs.backToName') : t('catalogs.pickAnother')}
+                    </button>
+                  )}
+                  {modelWrite && (
+                    <button
+                      type="button"
+                      className="underline-offset-2 hover:text-foreground hover:underline"
+                      onClick={() => {
+                        setModelWrite(false);
+                        setNewModel('');
+                        if (item?.extra) methods.setValue('extra', item.extra);
+                      }}
+                    >
+                      {t('catalogs.pickFromList')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="underline-offset-2 hover:text-foreground hover:underline"
+                    onClick={() => {
+                      setModelWrite(true);
+                      setModelPicking(false);
                       setNewModel('');
-                    }
-              }
-            />
+                      methods.setValue('extra', '');
+                    }}
+                  >
+                    {t('catalogs.createAnother')}
+                  </button>
+                </div>
+              )}
+              {brandChosen && !modelWrites && Boolean(extraValue) && !modelPicking && (
+                <p className="mt-1 text-xs text-muted-foreground">{t('catalogs.nameShared')}</p>
+              )}
+            </div>
           </>
         ) : catalog === 'airports' || catalog === 'aircraft_models' ? (
           <>
@@ -360,6 +569,27 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
           </>
         ) : catalog === 'aircraft_brands' ? null : (
           <FormInput<CatalogItemInput> name="extra" label={extraLabel} />
+        )}
+
+        {isFbo && (
+          <FboServicesEditor
+            rows={serviceRows}
+            loading={servicesPhase === 'loading'}
+            failed={servicesPhase === 'error'}
+            onChange={(key, name) =>
+              setServiceRows((rows) => rows.map((row) => (row.key === key ? { ...row, name } : row)))
+            }
+            onAdd={() => {
+              const key = `new-${serviceSeq.current}`;
+              serviceSeq.current += 1;
+              setServiceRows((rows) => [...rows, { key, name: '' }]);
+            }}
+            onRemove={(key) => {
+              const row = serviceRows.find((itemRow) => itemRow.key === key);
+              if (row?.id) setRemovedServiceIds((ids) => [...ids, row.id as string]);
+              setServiceRows((rows) => rows.filter((itemRow) => itemRow.key !== key));
+            }}
+          />
         )}
 
         {isAircraft && (
@@ -381,7 +611,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
           <Button
             type="submit"
             className="flex-1"
-            disabled={methods.formState.isSubmitting || sheetPhase === 'loading'}
+            disabled={methods.formState.isSubmitting || sheetPhase === 'loading' || servicesPhase === 'loading'}
           >
             {t('common.save')}
           </Button>
@@ -662,70 +892,6 @@ function AircraftSheetFields({
           />
         )}
       </div>
-    </div>
-  );
-}
-
-function LinkField({
-  label,
-  writing,
-  value,
-  options,
-  placeholder,
-  locked,
-  lockedHint,
-  onChange,
-  onWrite,
-  onPick,
-}: {
-  label: string;
-  writing: boolean;
-  value: string;
-  options: { value: string; label: string }[];
-  placeholder: string;
-  locked?: boolean;
-  lockedHint?: string;
-  onChange: (value: string) => void;
-  onWrite: () => void;
-  onPick?: () => void;
-}) {
-  const t = useT();
-  const listed =
-    value && !options.some((option) => option.value === value)
-      ? [{ value, label: value }, ...options]
-      : options;
-  return (
-    <div>
-      <Label className="mb-1.5 block">{label}</Label>
-      {locked ? (
-        <Select value="" disabled>
-          <option value="">{lockedHint}</option>
-        </Select>
-      ) : writing ? (
-        <Input
-          value={value}
-          placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      ) : (
-        <Select value={value} onChange={(event) => onChange(event.target.value)}>
-          <option value="">{t('common.selectRequired')}</option>
-          {listed.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-      )}
-      {!locked && options.length > 0 && (writing ? onPick : true) && (
-        <button
-          type="button"
-          className="mt-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          onClick={writing ? onPick : onWrite}
-        >
-          {writing ? t('catalogs.pickFromList') : t('catalogs.notInList')}
-        </button>
-      )}
     </div>
   );
 }

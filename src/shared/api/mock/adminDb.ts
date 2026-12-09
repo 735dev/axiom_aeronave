@@ -449,6 +449,7 @@ export const CATALOG_DEFINITIONS: Array<{ key: CatalogKey; name: string; descrip
   { key: 'operation_scopes', name: 'Alcances', description: 'Nacional o internacional' },
   { key: 'service_types', name: 'Tipos de servicio', description: 'Clases de la RAV 119: pasajeros, carga, correo, a demanda, pacientes y valores' },
   { key: 'fbos', name: 'FBO', description: 'Operadores de apoyo en tierra (FBO) con los que se trabaja' },
+  { key: 'fbo_services', name: 'Servicios del FBO', description: 'Servicios de cada FBO. El dato adicional es el código del FBO' },
   { key: 'fuel_suppliers', name: 'Proveedores de combustible', description: 'Brokers y proveedores de combustible de las operaciones' },
   { key: 'suppliers', name: 'Proveedores', description: 'Quienes emiten los comprobantes de un gasto' },
   { key: 'aircraft_statuses', name: 'Estados de aeronave', description: 'Condición posible de una aeronave' },

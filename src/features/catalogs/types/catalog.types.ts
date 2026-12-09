@@ -14,6 +14,7 @@ export type CatalogKey =
   | 'flight_regimes'
   | 'airports'
   | 'fbos'
+  | 'fbo_services'
   | 'fuel_suppliers'
   | 'suppliers'
   /** Personas activas de un rol (`users:pilot` = capitanes), no un catálogo editable. */

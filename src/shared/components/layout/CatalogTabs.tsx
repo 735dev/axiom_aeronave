@@ -55,7 +55,7 @@ export function CatalogTabs() {
       isActive ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground',
     );
 
-  const FOLDED = new Set(['aircraft_sheets']);
+  const FOLDED = new Set(['aircraft_sheets', 'fbo_services']);
 
   const chip = (key: string, name: string, count?: number) => {
     const isActive = active === key;
