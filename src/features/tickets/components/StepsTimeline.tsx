@@ -37,6 +37,8 @@ interface Props {
   /** Guarda solo los datos del paso. El registro del paso lo hace esta línea de tiempo. */
   onSave: (values: DynamicValues) => Promise<boolean>;
   onDecided: () => void;
+  /** El tipo dueño de estos campos. La operación no vuelve a pedir la falla del reporte. */
+  typeCode?: string | null;
 }
 
 export function StepsTimeline({
@@ -51,6 +53,7 @@ export function StepsTimeline({
   comfortable,
   onSave,
   onDecided,
+  typeCode,
 }: Props) {
   const t = useT();
   const { user } = useAuth();
@@ -61,7 +64,7 @@ export function StepsTimeline({
   const [isSubmitting, setSubmitting] = useState(false);
 
   const sorted = [...steps].sort((a, b) => a.sort_order - b.sort_order);
-  const fieldsByStep = groupStepFields(fields, steps);
+  const fieldsByStep = groupStepFields(fields, steps, typeCode);
   const canAct = (step: Pick<StepDef, 'role_id' | 'code'> & { requires_signature?: boolean }) => {
     if (!canDecide) return false;
     const isMine = !step.role_id || step.role_id === user?.role_id;

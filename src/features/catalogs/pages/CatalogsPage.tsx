@@ -41,6 +41,17 @@ const FOLDED_INTO: Partial<Record<CatalogKey, CatalogKey>> = {
   fbo_services: 'fbos',
 };
 
+function fixedPriceLabel(extra: string | undefined): string {
+  if (!extra?.trim().startsWith('{')) return '';
+  try {
+    const data = JSON.parse(extra) as { amount?: number; currency?: string };
+    if (!data.amount || !data.currency) return '';
+    return `${data.amount} ${data.currency}`;
+  } catch {
+    return '';
+  }
+}
+
 function reachLabel(extra: string | undefined, t: (key: string) => string) {
   if (extra === 'domestic') return t('catalogs.domestic');
   if (extra === 'international') return t('catalogs.international');
@@ -200,7 +211,9 @@ export function CatalogListPanel() {
                   ? brandOf(i.extra)
                   : active === 'airports'
                     ? reachLabel(i.extra, t)
-                    : i.extra,
+                    : active === 'expense_concepts'
+                      ? fixedPriceLabel(i.extra) || i.extra
+                      : i.extra,
           },
         ]),
     {
@@ -242,7 +255,9 @@ export function CatalogListPanel() {
                           ? brandOf(item.extra)
                           : active === 'airports'
                             ? reachLabel(item.extra, t)
-                            : item.extra || '—'}
+                            : active === 'expense_concepts'
+                              ? fixedPriceLabel(item.extra) || item.extra || '—'
+                              : item.extra || '—'}
                     </span>
                   ),
                 },

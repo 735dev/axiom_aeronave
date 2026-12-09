@@ -1,14 +1,64 @@
 import { FieldDef, StepDef } from '../types/ticket.types';
 
+/** The tail already names this person, or the request already chose this regulation. */
+export function alreadyKnown(
+  field: { key: string; catalog?: string | null },
+  typeCode?: string | null,
+): boolean {
+  if (
+    field.key === 'governing_rav' ||
+    field.catalog === 'users:pilot' ||
+    field.catalog === 'users:copilot'
+  ) {
+    return true;
+  }
+  // The technical report is the failure record. The operation must not ask it again.
+  return (
+    typeCode === 'operation' &&
+    (field.key === 'ata_failure_code' || field.key === 'failure_description')
+  );
+}
+
+/** A child asks this again even though the parent flight already has the field. */
+const HELD_BY_PARENT = new Set(['actual_departure', 'scope']);
+
+/**
+ * Hide a child question the parent flight already owns.
+ * Alcance stays visible until the operation has calculated it, because the permit requires it.
+ */
+export function heldByParent(
+  field: { key: string },
+  parentKeys: ReadonlySet<string> | undefined,
+  parentPayload?: Record<string, unknown> | null,
+): boolean {
+  if (
+    !parentKeys ||
+    parentKeys.size === 0 ||
+    !HELD_BY_PARENT.has(field.key) ||
+    !parentKeys.has(field.key)
+  ) {
+    return false;
+  }
+  if (field.key !== 'scope') return true;
+  const scope = parentPayload?.scope;
+  return typeof scope === 'string' && scope.trim() !== '';
+}
+
 /**
  * Agrupa los campos por el paso que el tipo les asigna. Un campo sin paso,
  * o con un paso que el tipo ya no tiene, sigue en el formulario general.
+ * La tripulación fija, la regulación y la falla del reporte no se vuelven a pedir en el paso.
  */
-export function groupStepFields(fields: FieldDef[], steps: Pick<StepDef, 'code'>[]): Map<string, FieldDef[]> {
+export function groupStepFields(
+  fields: FieldDef[],
+  steps: Pick<StepDef, 'code'>[],
+  typeCode?: string | null,
+): Map<string, FieldDef[]> {
   const codes = new Set(steps.map((step) => step.code));
   const grouped = new Map<string, FieldDef[]>();
 
   for (const field of [...fields].sort((a, b) => a.sort_order - b.sort_order)) {
+    if (alreadyKnown(field, typeCode)) continue;
     const code = field.step_code?.trim();
     if (!code || !codes.has(code)) continue;
     const own = grouped.get(code) ?? [];
@@ -71,9 +121,13 @@ export function visibleSteps<T extends { code: string; role_id?: string | null }
   });
 }
 
-export function stepOwnedKeys(fields: FieldDef[], steps: Pick<StepDef, 'code'>[]): Set<string> {
+export function stepOwnedKeys(
+  fields: FieldDef[],
+  steps: Pick<StepDef, 'code'>[],
+  typeCode?: string | null,
+): Set<string> {
   const keys = new Set<string>();
-  for (const own of groupStepFields(fields, steps).values()) {
+  for (const own of groupStepFields(fields, steps, typeCode).values()) {
     for (const field of own) keys.add(field.key);
   }
   return keys;
@@ -87,8 +141,9 @@ export function stepOwnedKeys(fields: FieldDef[], steps: Pick<StepDef, 'code'>[]
 export function statusRoleIds(
   fields: FieldDef[],
   steps: Pick<StepDef, 'code' | 'role_id'>[],
+  typeCode?: string | null,
 ): Set<string> | null {
-  const grouped = groupStepFields(fields, steps);
+  const grouped = groupStepFields(fields, steps, typeCode);
   if (grouped.size === 0) return null;
   const roles = new Set<string>();
   for (const [code, own] of grouped) {

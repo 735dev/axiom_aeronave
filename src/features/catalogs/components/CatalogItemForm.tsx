@@ -84,6 +84,17 @@ async function renameCatalogRow(catalog: CatalogKey, code: string, name: string)
   return updateCatalogItem(row.id, { name, extra: row.extra ?? '' });
 }
 
+function parseFixedPrice(extra: string | undefined): { amount: string; currency: string } | null {
+  if (!extra?.trim().startsWith('{')) return null;
+  try {
+    const data = JSON.parse(extra) as { amount?: number; currency?: string };
+    if (!data.amount || !data.currency) return null;
+    return { amount: String(data.amount), currency: data.currency };
+  } catch {
+    return null;
+  }
+}
+
 export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
   const t = useT();
   const editing = Boolean(item);
@@ -117,6 +128,10 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
   const [modelWrite, setModelWrite] = useState(false);
   const [brandName, setBrandName] = useState('');
   const [modelName, setModelName] = useState('');
+  const isConcept = catalog === 'expense_concepts';
+  const storedFixed = parseFixedPrice(item?.extra);
+  const [fixedAmount, setFixedAmount] = useState(storedFixed?.amount ?? '');
+  const [fixedCurrency, setFixedCurrency] = useState(storedFixed?.currency ?? 'USD');
   const [brandPicking, setBrandPicking] = useState(false);
   const [modelPicking, setModelPicking] = useState(false);
 
@@ -235,6 +250,19 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     }
     let name = input.name;
     let extra = input.extra?.trim() ?? '';
+    if (isConcept) {
+      const written = fixedAmount.trim();
+      if (written) {
+        const amount = Number(written.replace(',', '.'));
+        if (!Number.isFinite(amount) || amount <= 0) {
+          notify.toast.warning(t('catalogs.fixedInvalid'));
+          return;
+        }
+        extra = JSON.stringify({ amount, currency: fixedCurrency });
+      } else if (extra.startsWith('{')) {
+        extra = '';
+      }
+    }
     if (isAircraft) {
       if (!brandWrite && brandCode) {
         const nextBrand = renamedCatalogName(
@@ -567,7 +595,33 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
               <FormSelect<CatalogItemInput> name="control" label="catalogs.control" options={controlOptions} />
             )}
           </>
-        ) : catalog === 'aircraft_brands' ? null : (
+        ) : catalog === 'aircraft_brands' ? null : isConcept ? (
+          <div className="space-y-2 sm:col-span-2">
+            <p className="text-xs text-muted-foreground">{t('catalogs.fixedHint')}</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm">
+                <span>{t('catalogs.fixedAmount')}</span>
+                <Input
+                  inputMode="decimal"
+                  value={fixedAmount}
+                  onChange={(event) => setFixedAmount(event.target.value)}
+                />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span>{t('catalogs.fixedCurrency')}</span>
+                <select
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={fixedCurrency}
+                  onChange={(event) => setFixedCurrency(event.target.value)}
+                >
+                  <option value="USD">USD</option>
+                  <option value="VES">VES</option>
+                  <option value="EUR">EUR</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        ) : (
           <FormInput<CatalogItemInput> name="extra" label={extraLabel} />
         )}
 

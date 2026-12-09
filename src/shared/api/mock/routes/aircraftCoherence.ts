@@ -49,6 +49,9 @@ export function alignAircraftLink(
     else delete payload[modelKey];
   }
   if (regimeKey && regime && !current) payload[regimeKey] = regime;
+  const governingKey = type.fields.find((field) => field.key === 'governing_rav')?.key;
+  const chosen = regimeKey ? text(payload[regimeKey]) : '';
+  if (governingKey && chosen) payload[governingKey] = chosen;
   return undefined;
 }
 

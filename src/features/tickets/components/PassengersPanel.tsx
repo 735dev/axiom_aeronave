@@ -6,7 +6,7 @@ import { getPersons } from '@/features/clients/api';
 import { Person } from '@/features/clients/types';
 import { Attachment, Passenger } from '../types/ticket.types';
 import { attachPassport, manifestFiles } from '../passengers/passport';
-import { firstExpiredPassport } from '../passengers/passportExpiry';
+import { firstPassportTripIssue, passportTripCopy, passportTripIssue } from '../passengers/passportExpiry';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { LabeledField } from '@/shared/components/form/LabeledField';
 import { NationalityField } from '@/shared/components/form/NationalityField';
@@ -209,15 +209,10 @@ export function PassengersPanel({
       notify.toast.warning(t('passengers.check'));
       return;
     }
-    const expired = firstExpiredPassport(limpio, tripDates);
+    const expired = firstPassportTripIssue(limpio, tripDates, international === true);
     if (expired) {
-      notify.toast.warning(
-        t('passengers.passportBeforeTrip', {
-          name: expired.person.full_name.trim(),
-          expires: expired.expires,
-          trip: expired.trip,
-        }),
-      );
+      const copy = passportTripCopy(expired);
+      notify.toast.warning(t(copy.key, copy.vars));
       return;
     }
     setSaving(true);
@@ -428,6 +423,16 @@ export function PassengersPanel({
                   onChange={(passport_expires_on) => set(index, { passport_expires_on })}
                 />
               </LabeledField>
+              {(() => {
+                const issue = passportTripIssue(row, tripDates, international === true);
+                if (!issue) return null;
+                const copy = passportTripCopy(issue);
+                return (
+                  <p className="text-xs text-warning sm:col-span-3" role="status">
+                    {t(copy.key, copy.vars)}
+                  </p>
+                );
+              })()}
             </div>
             <div className="flex items-center gap-1">
             {passportOf(row) && (

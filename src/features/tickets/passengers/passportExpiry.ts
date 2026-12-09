@@ -1,3 +1,5 @@
+import { nationalityByValue } from '@/shared/data/nationalities';
+
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export function todayIso(now = new Date()): string {
@@ -20,7 +22,71 @@ export function shownDay(iso: string): string {
 
 export interface PassportPerson {
   full_name: string;
+  nationality?: string | null;
+  is_foreign?: boolean;
   passport_expires_on?: string | null;
+}
+
+export interface PassportTripIssue<T extends PassportPerson = PassportPerson> {
+  person: T;
+  kind: 'missing' | 'before';
+  expires: string;
+  trip: string;
+}
+
+/** A Venezuelan travels with the cédula. A foreigner, or any person on an international flight, needs a passport that covers the trip. */
+export function passportCoverRequired(person: PassportPerson, international: boolean): boolean {
+  if (international || person.is_foreign) return true;
+  const nation = (person.nationality ?? '').trim();
+  if (!nation) return false;
+  const known = nationalityByValue(nation);
+  return !known || known.code !== 'VE';
+}
+
+/** The passport problem for one person, or null when the cédula is enough or the passport covers the trip. */
+export function passportTripIssue<T extends PassportPerson>(
+  person: T,
+  dates: Array<string | null | undefined>,
+  international: boolean,
+  today = todayIso(),
+): PassportTripIssue<T> | null {
+  if (!person.full_name.trim() || !passportCoverRequired(person, international)) return null;
+  const trip = tripDay(dates);
+  const raw = person.passport_expires_on ?? '';
+  if (!ISO_DAY.test(raw)) {
+    return { person, kind: 'missing', expires: '', trip: trip ? shownDay(trip) : '' };
+  }
+  if (!passportExpiresBeforeTrip(raw, trip, today)) return null;
+  return { person, kind: 'before', expires: shownDay(raw), trip: shownDay(trip ?? today) };
+}
+
+/** First person whose passport is missing or ends before the last trip day. */
+export function firstPassportTripIssue<T extends PassportPerson>(
+  people: T[],
+  dates: Array<string | null | undefined>,
+  international: boolean,
+  today = todayIso(),
+): PassportTripIssue<T> | null {
+  for (const person of people) {
+    const issue = passportTripIssue(person, dates, international, today);
+    if (issue) return issue;
+  }
+  return null;
+}
+
+export function passportTripCopy(issue: PassportTripIssue): {
+  key: string;
+  vars: Record<string, string>;
+} {
+  const name = issue.person.full_name.trim();
+  if (issue.kind === 'before') {
+    return {
+      key: 'passengers.passportBeforeTrip',
+      vars: { name, expires: issue.expires, trip: issue.trip },
+    };
+  }
+  if (issue.trip) return { key: 'passengers.passportMustCover', vars: { name, trip: issue.trip } };
+  return { key: 'passengers.passportDateMissing', vars: { name } };
 }
 
 /** First person whose passport ends before the last trip day. */
@@ -28,17 +94,11 @@ export function firstExpiredPassport<T extends PassportPerson>(
   people: T[],
   dates: Array<string | null | undefined>,
   today = todayIso(),
+  international = false,
 ): { person: T; expires: string; trip: string } | null {
-  const trip = tripDay(dates);
-  const person = people.find((item) =>
-    passportExpiresBeforeTrip(item.passport_expires_on, trip, today),
-  );
-  if (!person?.passport_expires_on) return null;
-  return {
-    person,
-    expires: shownDay(person.passport_expires_on),
-    trip: shownDay(trip ?? today),
-  };
+  const issue = firstPassportTripIssue(people, dates, international, today);
+  if (!issue || issue.kind !== 'before') return null;
+  return { person: issue.person, expires: issue.expires, trip: issue.trip };
 }
 
 /** The expiry is before the trip, or before today when the trip has no date. */

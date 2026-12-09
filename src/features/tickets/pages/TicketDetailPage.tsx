@@ -20,8 +20,9 @@ import { ClosingPanel } from '../components/ClosingPanel';
 import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
 import { DynamicValues } from '../schemas/dynamicSchema';
-import { stepOwnedKeys, visibleSteps } from '../utils/stepFields';
+import { alreadyKnown, heldByParent, stepOwnedKeys, visibleSteps } from '../utils/stepFields';
 import { omitSystemFields, operationHeadcount } from '../utils/operationRules';
+import { expenseGaps } from '../utils/pendingExpenses';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -73,6 +74,7 @@ export function TicketDetailPage() {
   const [isSubmitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | undefined>();
   const [creatingChild, setCreatingChild] = useState(false);
+  const [expenseConcept, setExpenseConcept] = useState<string | null>(null);
   const [operationOpen, setOperationOpen] = useState(false);
 
   useEffect(() => {
@@ -100,16 +102,15 @@ export function TicketDetailPage() {
   };
   const shownSteps = type ? visibleSteps(type.steps, flowViewer) : [];
   const formFields = type?.fields ?? [];
-  const owned = type ? stepOwnedKeys(formFields, type.steps) : new Set<string>();
+  const owned = type ? stepOwnedKeys(formFields, type.steps, type.code) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
   const statusFollowsSteps = Boolean(type?.statuses.some((status) => status.advance_rules?.length));
-  const looseFields = formFields.filter((field) => !owned.has(field.key));
+  const looseFields = formFields.filter(
+    (field) => !owned.has(field.key) && !alreadyKnown(field, type?.code),
+  );
   const canInstruct = can('operations.instruction');
   const canRequest = can(PERMISSIONS.operationsRequest);
   const seesPeople = can(PERMISSIONS.passengersView);
-  const shownLoose = looseFields.filter(
-    (field) => seesAll || canInstruct || !field.edit_permission || can(field.edit_permission),
-  );
   const childTypes = types.filter((x) => type?.child_type_codes.includes(x.code));
   const parentType = parentOperation
     ? types.find((item) => item.code === parentOperation.type_code)
@@ -119,6 +120,16 @@ export function TicketDetailPage() {
     ticket.type_code === 'technical_report' &&
     Boolean(parentOperation?.type_is_root && parentType);
   const operationFields = parentType?.fields ?? [];
+  const parentKeys = new Set(operationFields.map((field) => field.key));
+  const reportFields = formFields.filter(
+    (field) =>
+      !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
+  );
+  const shownLoose = looseFields.filter(
+    (field) =>
+      (seesAll || canInstruct || !field.edit_permission || can(field.edit_permission)) &&
+      !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
+  );
   const operationSteps = parentType ? visibleSteps(parentType.steps, flowViewer) : [];
   const parentOpen = Boolean(parentOperation && !parentOperation.status_is_final);
   const canRunOperation =
@@ -208,6 +219,8 @@ export function TicketDetailPage() {
     notify.fromApiError(res);
   };
 
+  const gaps = ticket.type_code === 'operation' ? expenseGaps(ticket.payload, children) : [];
+
   return (
     <section className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
       <BackLink fallback="/tickets" />
@@ -260,6 +273,7 @@ export function TicketDetailPage() {
           href={`/tickets/${parentOperation.id}`}
           payload={parentOperation.payload}
           fields={parentType?.fields ?? []}
+          typeCode={parentOperation.type_code}
           steps={parentType?.steps}
           ticketId={parentOperation.id}
           showPeople={seesPeople}
@@ -275,6 +289,7 @@ export function TicketDetailPage() {
           code={ticket.code}
           payload={ticket.payload}
           fields={type?.fields ?? []}
+          typeCode={ticket.type_code}
           steps={type?.steps}
           ticketId={ticket.id}
           showPeople={seesPeople}
@@ -302,6 +317,7 @@ export function TicketDetailPage() {
               <CardContent>
                 <StepsTimeline
                   ticketId={parentOperation.id}
+                  typeCode={parentOperation.type_code}
                   steps={operationSteps}
                   decisions={parentOperation.decisions}
                   fields={operationFields}
@@ -350,6 +366,7 @@ export function TicketDetailPage() {
               <CardContent>
                 <StepsTimeline
                   ticketId={mirrorsOperation ? parentOperation!.id : ticket.id}
+                  typeCode={mirrorsOperation ? parentOperation?.type_code : ticket.type_code}
                   steps={mirrorsOperation ? operationSteps : shownSteps}
                   decisions={mirrorsOperation ? parentOperation!.decisions : ticket.decisions}
                   fields={mirrorsOperation ? operationFields : formFields}
@@ -414,6 +431,49 @@ export function TicketDetailPage() {
               onChanged={reload}
             />
           )}
+
+          {gaps.length > 0 && (
+              <Card className="border-warning/40">
+                <CardHeader>
+                  <CardTitle className="label-strip text-warning">
+                    {t('tickets.pendingExpenses.title')}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-muted-foreground">{t('tickets.pendingExpenses.intro')}</p>
+                  {gaps.map((gap) => (
+                    <div key={gap.concept} className="flex items-start justify-between gap-3">
+                      <p className="text-sm">
+                        {t(
+                          gap.needsProof
+                            ? 'tickets.pendingExpenses.needsProof'
+                            : 'tickets.pendingExpenses.missing',
+                          { name: gap.name },
+                        )}{' '}
+                        <span className="text-muted-foreground">
+                          {t('tickets.pendingExpenses.by', { role: gap.role })}
+                        </span>
+                      </p>
+                      {!isLocked && (
+                        <Can permission={PERMISSIONS.ticketsCreate}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="shrink-0"
+                            onClick={() => {
+                              setExpenseConcept(gap.concept);
+                              setCreatingChild(true);
+                            }}
+                          >
+                            {t('tickets.pendingExpenses.upload')}
+                          </Button>
+                        </Can>
+                      )}
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
 
           {ticket.type_is_root && (
             <Card>
@@ -564,14 +624,14 @@ export function TicketDetailPage() {
           )}
 
           {((canEditRequestForm && shownLoose.length > 0) ||
-            (mirrorsOperation && formFields.length > 0)) && (
+            (mirrorsOperation && reportFields.length > 0)) && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">{t('tickets.data')}</CardTitle>
               </CardHeader>
               <CardContent>
                 <DynamicForm
-                  fields={mirrorsOperation ? formFields : shownLoose}
+                  fields={mirrorsOperation ? reportFields : shownLoose}
                   defaultValues={ticket.payload}
                   isSubmitting={isSubmitting}
                   readOnly={mirrorsOperation ? !canEdit : !canEditRequestForm}
@@ -652,7 +712,14 @@ export function TicketDetailPage() {
         types={childTypes}
         parentId={ticket.id}
         parentCode={ticket.code}
-        onOpenChange={setCreatingChild}
+        parentFieldKeys={type?.fields.map((field) => field.key)}
+        parentPayload={ticket.payload}
+        initialTypeCode={expenseConcept ? 'expense' : undefined}
+        initialPayload={expenseConcept ? { concept: expenseConcept } : undefined}
+        onOpenChange={(open) => {
+          setCreatingChild(open);
+          if (!open) setExpenseConcept(null);
+        }}
         onCreated={reload}
       />
     </section>

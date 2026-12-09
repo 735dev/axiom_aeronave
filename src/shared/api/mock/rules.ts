@@ -86,7 +86,7 @@ function valueOf(rule: BusinessRule, ticket: Ticket, type: TicketType): number |
     return field ? String(ticket.payload[field.key] ?? '') : undefined;
   }
   if (rule.field === 'passengers') {
-    const regime = String(ticket.payload.governing_rav ?? '');
+    const regime = String(ticket.payload.regime ?? ticket.payload.governing_rav ?? '');
     if (regime && regime !== 'rav_135') return undefined;
     const count = Number(ticket.payload.passengers);
     return Number.isFinite(count) ? count : undefined;

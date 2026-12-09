@@ -4,6 +4,7 @@ import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { CatalogKey } from '@/features/catalogs/types/catalog.types';
 import { parseStops } from '../utils/operationRules';
 import { PERSON_NOTICE_KEYS } from '../utils/personNotices';
+import { alreadyKnown } from '../utils/stepFields';
 import { getPassengers } from '../api/ticketsApi';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef, Passenger, StepDef } from '../types/ticket.types';
@@ -46,6 +47,7 @@ export function OperationGlance({
   showPeople,
   open,
   onOpenChange,
+  typeCode,
 }: {
   code: string;
   href?: string;
@@ -56,6 +58,7 @@ export function OperationGlance({
   showPeople: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  typeCode?: string | null;
 }) {
   const t = useT();
   const catalogs = {
@@ -125,7 +128,7 @@ export function OperationGlance({
   const headline = [[origin, destination].filter(Boolean).join(' → '), departure].filter(Boolean).join(' · ');
 
   const filled = [...fields]
-    .filter((field) => !PERSON_NOTICE_KEYS.has(field.key))
+    .filter((field) => !PERSON_NOTICE_KEYS.has(field.key) && !alreadyKnown(field, typeCode))
     .sort((a, b) => a.sort_order - b.sort_order)
     .flatMap((field) => {
       const label = labelOf(field, payload[field.key]);

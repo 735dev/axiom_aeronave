@@ -162,13 +162,13 @@ describe('edición de reglas', () => {
     const over = s.post('/tickets/', {
       type_code: 'operation',
       title: 'Vuelo',
-      payload: { date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323', passengers: 20 },
+      payload: { date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2528', passengers: 20 },
     });
     expect(over.data.rule_hits.map((h: { rule_id: string }) => h.rule_id)).toContain('rav-seats');
     const within = s.post('/tickets/', {
       type_code: 'operation',
       title: 'Vuelo',
-      payload: { date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323', passengers: 8 },
+      payload: { date: '2026-12-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2528', passengers: 8 },
     });
     expect(within.data.rule_hits.map((h: { rule_id: string }) => h.rule_id)).not.toContain('rav-seats');
     const part121 = s.post('/tickets/', {

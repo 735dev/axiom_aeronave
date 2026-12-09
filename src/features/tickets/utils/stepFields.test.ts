@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { FieldDef, StepDef } from '../types/ticket.types';
 import {
+  alreadyKnown,
   blockedByEarlierRoleStep,
   formatStepValue,
   groupStepFields,
+  heldByParent,
   statusRoleIds,
   stepOwnedKeys,
   visibleSteps,
@@ -48,6 +50,54 @@ describe('groupStepFields', () => {
     ];
     expect(groupStepFields(fields, steps).size).toBe(0);
     expect(stepOwnedKeys(fields, steps).size).toBe(0);
+  });
+
+  it('deja fuera la tripulación de la matrícula y la regulación ya elegida', () => {
+    const fields = [
+      field('captain', { catalog: 'users:pilot', step_code: 'report' }),
+      field('copilot', { catalog: 'users:copilot', step_code: 'report' }),
+      field('governing_rav', { step_code: 'report' }),
+      field('flight_rules', { step_code: 'report' }),
+    ];
+    expect(fields.filter((item) => alreadyKnown(item)).map((item) => item.key)).toEqual([
+      'captain',
+      'copilot',
+      'governing_rav',
+    ]);
+    expect(groupStepFields(fields, steps).get('report')?.map((item) => item.key)).toEqual([
+      'flight_rules',
+    ]);
+  });
+
+  it('en la operación no vuelve a pedir la falla que guarda el reporte', () => {
+    const fields = [
+      field('ata_failure_code', { step_code: 'report' }),
+      field('failure_description', { step_code: 'report' }),
+      field('aircraft_availability', { step_code: 'report' }),
+    ];
+    expect(groupStepFields(fields, steps, 'operation').get('report')?.map((item) => item.key)).toEqual([
+      'aircraft_availability',
+    ]);
+    expect(groupStepFields(fields, steps, 'technical_report').get('report')?.map((item) => item.key)).toEqual([
+      'ata_failure_code',
+      'failure_description',
+      'aircraft_availability',
+    ]);
+  });
+});
+
+describe('heldByParent', () => {
+  const parent = new Set(['scope', 'actual_departure', 'ata_failure_code']);
+
+  it('el permiso no vuelve a pedir el alcance ya calculado', () => {
+    expect(heldByParent(field('scope'), parent, { scope: 'international' })).toBe(true);
+    expect(heldByParent(field('scope'), parent, { scope: '' })).toBe(false);
+    expect(heldByParent(field('scope'), new Set(), { scope: 'national' })).toBe(false);
+  });
+
+  it('el reporte no vuelve a pedir la salida real del vuelo', () => {
+    expect(heldByParent(field('actual_departure'), parent, {})).toBe(true);
+    expect(heldByParent(field('description'), parent, { failure_description: 'Falla' })).toBe(false);
   });
 });
 
