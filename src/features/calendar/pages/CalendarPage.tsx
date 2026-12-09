@@ -69,6 +69,7 @@ export function CalendarPage() {
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [people, setPeople] = useState<CalendarPerson[]>([]);
   const [busy, setBusy] = useState(false);
+  const [mine, setMine] = useState(false);
   const me = useAppSelector((state) => state.auth.user);
 
   useEffect(() => {
@@ -99,6 +100,21 @@ export function CalendarPage() {
     if (!me || people.some((person) => person.id === me.id)) return people;
     return [{ id: me.id, full_name: me.full_name || me.email, role_name: me.role_name }, ...people];
   }, [people, me]);
+
+  const shown = useMemo(() => {
+    if (!mine || !me) return events;
+    return events.filter((event) => (event.duties ?? []).some((duty) => duty.user_id === me.id));
+  }, [events, mine, me]);
+
+  const emptyAreas = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const event of events) {
+      for (const gap of event.gaps ?? []) {
+        if (!names.has(gap.role_code)) names.set(gap.role_code, gap.role_name);
+      }
+    }
+    return [...names.values()];
+  }, [events]);
 
   function shift(direction: -1 | 1) {
     setAnchor((current) => {
@@ -208,6 +224,17 @@ export function CalendarPage() {
             </button>
           ))}
         </div>
+        {me && (
+          <Button
+            type="button"
+            size="sm"
+            variant={mine ? 'default' : 'outline'}
+            aria-pressed={mine}
+            onClick={() => setMine((value) => !value)}
+          >
+            {t('calendar.mine')}
+          </Button>
+        )}
         {manage && (
           <Button type="button" size="sm" onClick={() => openCreate(anchor, '09:00')}>
             {t('calendar.new')}
@@ -215,10 +242,19 @@ export function CalendarPage() {
         )}
       </header>
 
+      {emptyAreas.length > 0 && (
+        <p className="mx-3 mb-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning md:mx-4" role="status">
+          {t('calendar.emptyAreas', { areas: emptyAreas.join(', ') })}
+        </p>
+      )}
+      {mine && shown.length === 0 && (
+        <p className="px-3 pb-2 text-sm text-muted-foreground md:px-4">{t('calendar.mineEmpty')}</p>
+      )}
+
       <CalendarBoard
         view={view}
         anchor={anchor}
-        events={events}
+        events={shown}
         locale={locale}
         weekStartsOn={weekStartsOn}
         canCreate={manage}
@@ -273,6 +309,25 @@ export function CalendarPage() {
                 <p>{formatDateTime(selected.starts_at, lang)}</p>
                 <p className="text-muted-foreground">{reminderLabel(selected.remind_minutes, t)}</p>
                 {selected.notes && <p>{selected.notes}</p>}
+                {(selected.duties ?? []).length > 0 && (
+                  <div>
+                    <p className="font-semibold">{t('calendar.pendingTitle')}</p>
+                    <ul className="mt-1 space-y-1.5">
+                      {(selected.duties ?? []).map((duty) => {
+                        const files = duty.pending.filter((label) => label !== duty.step_name);
+                        return (
+                          <li key={duty.step_code}>
+                            <span className="font-medium">{duty.full_name || t('calendar.noUser')}</span>
+                            <span className="text-muted-foreground"> · {duty.step_name}</span>
+                            {files.length > 0 && (
+                              <span className="block text-muted-foreground">{files.join(' · ')}</span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
                 {!manage && (selected.assignees ?? []).length > 0 && (
                   <p>{(selected.assignees ?? []).map((person) => person.full_name).join(', ')}</p>
                 )}

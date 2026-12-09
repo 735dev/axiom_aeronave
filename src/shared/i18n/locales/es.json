@@ -1270,6 +1270,12 @@
     "delete": "Eliminar",
     "fromTicket": "Poner en el calendario",
     "ticketHint": "El permiso del INAC y cualquier otra fecha se anotan aquí, con su recordatorio.",
-    "open": "Ver operación"
+    "open": "Ver operación",
+    "pendingTitle": "Pendiente por subir",
+    "pendingCount": "{n} pendientes",
+    "noUser": "Sin usuario",
+    "emptyAreas": "Falta al menos un usuario en {areas}.",
+    "mine": "Mis pendientes",
+    "mineEmpty": "No tienes nada pendiente por subir en estas fechas."
   }
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CalendarEvent } from '../api';
+import { dutyLine, uncovered } from '../dutyLine';
 import {
   HOUR_PX,
   addDays,
@@ -34,9 +35,7 @@ function pad(hour: number): string {
   return String(hour).padStart(2, '0');
 }
 
-function assigneeNames(event: CalendarEvent): string {
-  return (event.assignees ?? []).map((person) => person.full_name).join(', ');
-}
+
 
 function headingDate(day: Date, locale: string): string {
   const label = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(day);
@@ -133,28 +132,42 @@ function EventChip({
   locale: string;
   onOpen: (event: CalendarEvent) => void;
 }) {
+  const t = useT();
+  const line = dutyLine(event, t('calendar.noUser'), (n) => t('calendar.pendingCount', { n }));
+  const open = uncovered(event);
   return (
     <button
       type="button"
       data-event
       className={cn(
-        'flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-[11px] font-medium leading-4',
-        event.ticket_id ? 'bg-info/15 text-info' : 'bg-primary/15 text-primary',
+        'flex w-full flex-col gap-0.5 rounded-md border-l-2 px-1.5 py-1 text-left leading-tight',
+        open
+          ? 'border-warning bg-warning/15 text-warning'
+          : event.ticket_id
+            ? 'border-info bg-info/15 text-info'
+            : 'border-primary bg-primary/15 text-primary',
       )}
-      title={assigneeNames(event)}
+      title={line || event.title}
       onClick={(click) => {
         click.stopPropagation();
         onOpen(event);
       }}
     >
-      <span className="hidden shrink-0 font-mono tabular-nums sm:inline">{clockLabel(event.starts_at, locale)}</span>
-      <span className="truncate">{event.title}</span>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="hidden shrink-0 font-mono text-[10px] tabular-nums sm:inline">
+          {clockLabel(event.starts_at, locale)}
+        </span>
+        <span className="truncate text-[11px] font-semibold">{event.title}</span>
+      </span>
+      {line && <span className="truncate text-[10px] font-medium opacity-90">{line}</span>}
     </button>
   );
 }
 
 function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, onCreate, onOpen }: Props) {
   const t = useT();
+  const lineOf = (event: CalendarEvent) =>
+    dutyLine(event, t('calendar.noUser'), (n) => t('calendar.pendingCount', { n }));
   const scroller = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
   const days = view === 'day' ? [startOfDay(anchor)] : Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(anchor, weekStartsOn), index));
@@ -246,10 +259,12 @@ function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, onCre
                     type="button"
                     data-event
                     className={cn(
-                      'absolute z-10 overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight',
-                      item.event.ticket_id
-                        ? 'border-info/40 bg-info/20 text-info hover:bg-info/30'
-                        : 'border-primary/40 bg-primary/20 text-primary hover:bg-primary/30',
+                      'absolute z-10 overflow-hidden rounded-md border-l-2 px-1.5 py-0.5 text-left text-[11px] leading-tight',
+                      uncovered(item.event)
+                        ? 'border-warning bg-warning/20 text-warning hover:bg-warning/30'
+                        : item.event.ticket_id
+                          ? 'border-info bg-info/20 text-info hover:bg-info/30'
+                          : 'border-primary bg-primary/20 text-primary hover:bg-primary/30',
                     )}
                     style={{
                       top: item.top,
@@ -261,8 +276,8 @@ function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, onCre
                   >
                     <span className="font-mono tabular-nums">{clockLabel(item.event.starts_at, locale)}</span>{' '}
                     <span className="font-semibold">{item.event.title}</span>
-                    {assigneeNames(item.event) && (
-                      <span className="block truncate font-normal opacity-80">{assigneeNames(item.event)}</span>
+                    {lineOf(item.event) && (
+                      <span className="block truncate font-normal opacity-80">{lineOf(item.event)}</span>
                     )}
                   </button>
                 ))}
@@ -277,6 +292,8 @@ function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, onCre
 
 function AgendaList({ events, locale, onOpen }: Props) {
   const t = useT();
+  const lineOf = (event: CalendarEvent) =>
+    dutyLine(event, t('calendar.noUser'), (n) => t('calendar.pendingCount', { n }));
   const groups = useMemo(() => {
     const map = new Map<string, { day: Date; events: CalendarEvent[] }>();
     for (const item of events) {
@@ -323,8 +340,10 @@ function AgendaList({ events, locale, onOpen }: Props) {
                       <span className={cn('h-2 w-2 shrink-0 rounded-full', item.ticket_id ? 'bg-info' : 'bg-primary')} />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium">{item.title}</span>
-                        {assigneeNames(item) && (
-                          <span className="block truncate text-xs text-muted-foreground">{assigneeNames(item)}</span>
+                        {lineOf(item) && (
+                          <span className={cn('block truncate text-xs', uncovered(item) ? 'text-warning' : 'text-muted-foreground')}>
+                            {lineOf(item)}
+                          </span>
                         )}
                         {item.notes && <span className="block truncate text-xs text-muted-foreground">{item.notes}</span>}
                       </span>

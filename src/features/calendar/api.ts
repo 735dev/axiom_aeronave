@@ -7,6 +7,21 @@ export interface CalendarAssignee {
   full_name: string;
 }
 
+export interface CalendarDuty {
+  step_code: string;
+  step_name: string;
+  role_code: string;
+  role_name: string;
+  user_id?: string | null;
+  full_name?: string | null;
+  pending: string[];
+}
+
+export interface CalendarGap {
+  role_code: string;
+  role_name: string;
+}
+
 export interface CalendarPerson {
   id: string;
   full_name: string;
@@ -24,6 +39,8 @@ export interface CalendarEvent {
   created_by_name: string;
   reminded_at?: string | null;
   assignees?: CalendarAssignee[];
+  duties?: CalendarDuty[];
+  gaps?: CalendarGap[];
 }
 
 export interface CalendarEventInput {

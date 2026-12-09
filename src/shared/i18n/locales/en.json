@@ -1270,6 +1270,12 @@
     "delete": "Delete",
     "fromTicket": "Add to the calendar",
     "ticketHint": "The INAC permit and any other date go here, with a reminder.",
-    "open": "Open operation"
+    "open": "Open operation",
+    "pendingTitle": "Still to upload",
+    "pendingCount": "{n} pending",
+    "noUser": "No user",
+    "emptyAreas": "At least one user is missing in {areas}.",
+    "mine": "My pending",
+    "mineEmpty": "You have nothing left to upload in these dates."
   }
 }
