@@ -35,7 +35,9 @@ function todayCode(): string {
 
 const IMPORT_COLUMNS = ['code', 'name', 'extra'];
 const IMPORT_REQUIRED = ['code', 'name'];
-const FOLDED = new Set(['aircraft_brands', 'aircraft_models', 'aircraft_sheets']);
+const FOLDED_INTO: Partial<Record<CatalogKey, CatalogKey>> = {
+  aircraft_sheets: 'aircrafts',
+};
 
 function reachLabel(extra: string | undefined, t: (key: string) => string) {
   if (extra === 'domestic') return t('catalogs.domestic');
@@ -48,13 +50,13 @@ export function CatalogListPanel() {
   const { definitions, reload: reloadDefinitions } = useCatalogDefinitions();
   const [params, setParams] = useSearchParams();
   const requested = (params.get('tipo') as CatalogKey) ?? 'expense_concepts';
-  const active = (FOLDED.has(requested) ? 'aircrafts' : requested) as CatalogKey;
+  const active = (FOLDED_INTO[requested] ?? requested) as CatalogKey;
   const [links, setLinks] = useState<{ models: CatalogItem[]; brands: CatalogItem[] }>({
     models: [],
     brands: [],
   });
   useEffect(() => {
-    if (active !== 'aircrafts') return;
+    if (active !== 'aircrafts' && active !== 'aircraft_models') return;
     let alive = true;
     void Promise.all([
       getCatalogItems({ catalog: 'aircraft_models', limit: 100 }),
@@ -71,7 +73,8 @@ export function CatalogListPanel() {
     };
   }, [active]);
   useEffect(() => {
-    if (FOLDED.has(requested)) setParams({ tipo: 'aircrafts' }, { replace: true });
+    const folded = FOLDED_INTO[requested];
+    if (folded) setParams({ tipo: folded }, { replace: true });
   }, [requested, setParams]);
   const items = useCatalogItems(active);
   const { can } = useCan();
@@ -129,9 +132,21 @@ export function CatalogListPanel() {
       : current?.name;
   const statusHeader = active === 'aircraft_statuses' ? 'catalogs.condition' : 'list.col.status';
   const extraHeader =
-    active === 'airports' ? 'catalogs.reach' : active === 'aircrafts' ? 'catalogs.fields.brand' : 'list.col.extra';
+    active === 'airports'
+      ? 'catalogs.reach'
+      : active === 'aircrafts' || active === 'aircraft_models'
+        ? 'catalogs.fields.brand'
+        : 'list.col.extra';
   const codeHeader = active === 'aircrafts' ? 'catalogs.fields.tail' : active === 'airports' ? 'catalogs.fields.icao' : 'list.col.code';
-  const nameHeader = isDailyRate ? 'catalogs.rateDate' : active === 'aircrafts' ? 'catalogs.fields.model' : 'list.col.name';
+  const nameHeader = isDailyRate
+    ? 'catalogs.rateDate'
+    : active === 'aircrafts' || active === 'aircraft_models'
+      ? 'catalogs.fields.model'
+      : active === 'aircraft_brands'
+        ? 'catalogs.fields.brand'
+        : 'list.col.name';
+  const brandOf = (code: string | undefined) =>
+    links.brands.find((row) => row.code === code)?.name || code || '—';
   const quoteText = (item: CatalogItem, side: 'usd' | 'eur') => {
     const quotes = parseDailyRate(item.extra);
     return quotes ? formatQuote(quotes[side]) : '—';
@@ -168,10 +183,21 @@ export function CatalogListPanel() {
     : [
     { header: t(nameHeader), value: (i) => (active === 'aircrafts' ? modelName(i) : i.name) },
     { header: t(codeHeader), value: (i) => i.code },
-    {
-      header: t(extraHeader),
-      value: (i) => (active === 'aircrafts' ? brandName(i) : active === 'airports' ? reachLabel(i.extra, t) : i.extra),
-    },
+    ...(active === 'aircraft_brands'
+      ? []
+      : [
+          {
+            header: t(extraHeader),
+            value: (i: CatalogItem) =>
+              active === 'aircrafts'
+                ? brandName(i)
+                : active === 'aircraft_models'
+                  ? brandOf(i.extra)
+                  : active === 'airports'
+                    ? reachLabel(i.extra, t)
+                    : i.extra,
+          },
+        ]),
     {
       header: t(statusHeader),
       value: (i) => (i.is_active ? t('list.filter.active') : t('list.filter.inactive')),
@@ -197,15 +223,25 @@ export function CatalogListPanel() {
         ] satisfies Column<CatalogItem>[])
       : [
           { key: 'code', header: codeHeader, cell: (item: CatalogItem) => <code className="text-xs">{item.code}</code> },
-          {
-            key: 'extra',
-            header: extraHeader,
-            cell: (item: CatalogItem) => (
-              <span className="text-muted-foreground">
-                {active === 'aircrafts' ? brandName(item) : active === 'airports' ? reachLabel(item.extra, t) : item.extra || '—'}
-              </span>
-            ),
-          },
+          ...(active === 'aircraft_brands'
+            ? []
+            : [
+                {
+                  key: 'extra',
+                  header: extraHeader,
+                  cell: (item: CatalogItem) => (
+                    <span className="text-muted-foreground">
+                      {active === 'aircrafts'
+                        ? brandName(item)
+                        : active === 'aircraft_models'
+                          ? brandOf(item.extra)
+                          : active === 'airports'
+                            ? reachLabel(item.extra, t)
+                            : item.extra || '—'}
+                    </span>
+                  ),
+                },
+              ]),
         ]),
     {
       key: 'status',

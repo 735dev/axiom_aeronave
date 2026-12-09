@@ -358,7 +358,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
               <FormSelect<CatalogItemInput> name="control" label="catalogs.control" options={controlOptions} />
             )}
           </>
-        ) : (
+        ) : catalog === 'aircraft_brands' ? null : (
           <FormInput<CatalogItemInput> name="extra" label={extraLabel} />
         )}
 
