@@ -37,6 +37,12 @@ import { notify } from '@/shared/utils/notify';
 import { formatDateTime } from '@/shared/utils/formatters';
 import { cn } from '@/shared/utils/cn';
 
+function tripDatesOf(payload: Record<string, unknown>): Array<string | null> {
+  return ['date', 'destination_date', 'return_date'].map((key) =>
+    typeof payload[key] === 'string' ? payload[key] : null,
+  );
+}
+
 export function TicketDetailPage() {
   const t = useT();
   const { id } = useParams<{ id: string }>();
@@ -299,6 +305,7 @@ export function TicketDetailPage() {
                   files={parentOperation.files}
                   clientId={parentOperation.client_id}
                   international={parentOperation.payload.scope === 'international'}
+                  tripDates={tripDatesOf(parentOperation.payload)}
                   expected={operationHeadcount(parentOperation.payload)}
                   readOnly
                   onSaved={reload}
@@ -518,6 +525,7 @@ export function TicketDetailPage() {
                   files={ticket.files}
                   clientId={ticket.client_id}
                   international={ticket.payload.scope === 'international'}
+                  tripDates={tripDatesOf(ticket.payload)}
                   expected={operationHeadcount(ticket.payload)}
                   readOnly={!canEdit}
                   onSaved={reload}

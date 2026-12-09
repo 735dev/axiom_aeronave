@@ -18,6 +18,7 @@ import { scansReceipts } from '../utils/prepareFile';
 import { DynamicForm } from './DynamicForm';
 import { Extraction, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
+import { firstExpiredPassport } from '../passengers/passportExpiry';
 import { headcountTotal, omitSystemFields } from '../utils/operationRules';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
@@ -160,6 +161,22 @@ export function NewTicketDialog({
     );
     if (incomplete) {
       notify.toast.warning(t('passengers.check'));
+      return;
+    }
+    const dayOf = (value: unknown) => (typeof value === 'string' ? value : null);
+    const expired = firstExpiredPassport(filled, [
+      dayOf(values.date),
+      dayOf(values.destination_date),
+      dayOf(values.return_date),
+    ]);
+    if (expired) {
+      notify.toast.warning(
+        t('passengers.passportBeforeTrip', {
+          name: expired.person.full_name.trim(),
+          expires: expired.expires,
+          trip: expired.trip,
+        }),
+      );
       return;
     }
     setSubmitting(true);

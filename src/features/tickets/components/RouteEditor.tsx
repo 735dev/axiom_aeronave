@@ -140,7 +140,19 @@ export function RouteEditor({
     buildBoarding(typeof origin === 'string' ? origin : '', originPeople, stops),
   );
   const booking = useBooking();
-  const takenDays = useMemo(() => busyDays(booking.windows), [booking.windows]);
+  const selectedAircraft = useWatch({ name: 'aircraft' });
+  const tail = typeof selectedAircraft === 'string' ? selectedAircraft.trim().toUpperCase() : '';
+  // The calendar paints a tail only after that registration is chosen.
+  const planeWindows = useMemo(
+    () =>
+      tail
+        ? booking.windows.filter(
+            (window) => window.kind === 'aircraft' && window.aircraft.trim().toUpperCase() === tail,
+          )
+        : [],
+    [booking.windows, tail],
+  );
+  const takenDays = useMemo(() => busyDays(planeWindows), [planeWindows]);
   const flightPayload = {
     date: departureDate,
     departure_time: departureClock,
@@ -149,12 +161,21 @@ export function RouteEditor({
     return_date: returnDate,
     return_time: returnClock,
   };
+  const noticeWindows = useMemo(
+    () =>
+      booking.windows.filter((window) =>
+        window.kind === 'passenger'
+          ? true
+          : tail !== '' && window.kind === 'aircraft' && window.aircraft.trim().toUpperCase() === tail,
+      ),
+    [booking.windows, tail],
+  );
   const clashes = useMemo(
-    () => describeClashes(booking.windows, flightPayload),
+    () => describeClashes(noticeWindows, flightPayload),
     // The payload object is rebuilt each render; its fields are the real inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      booking.windows,
+      noticeWindows,
       departureDate,
       departureClock,
       destinationDate,
@@ -165,12 +186,13 @@ export function RouteEditor({
   );
   const dayCodes = useMemo(
     () =>
-      typeof departureDate === 'string'
-        ? freeDayCodes(booking.windows, departureDate, flightPayload)
+      tail && typeof departureDate === 'string'
+        ? freeDayCodes(planeWindows, departureDate, flightPayload)
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      booking.windows,
+      planeWindows,
+      tail,
       departureDate,
       departureClock,
       destinationDate,
@@ -180,7 +202,7 @@ export function RouteEditor({
     ],
   );
   const hoursFor = (iso: unknown) =>
-    typeof iso === 'string' && iso ? busyHours(booking.windows, iso) : undefined;
+    tail && typeof iso === 'string' && iso ? busyHours(planeWindows, iso) : undefined;
 
   const routeIssue = routeOrderIssue(
     {

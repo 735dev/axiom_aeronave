@@ -420,7 +420,7 @@
       "empty": "Sin grupos",
       "help": "Si hay escala, indica en qué aeropuerto se sube cada grupo.",
       "total": "Total a bordo: {count}, sin la tripulación.",
-      "mismatch": "Por aeropuerto suman {count} y el total de arriba es {total}."
+      "mismatch": "Las personas por aeropuerto suman {count} y el total de arriba es {total}."
     },
     "route": {
       "origin": "Origen",
@@ -993,6 +993,7 @@
     "client": "Cliente",
     "noClient": "Sin cliente",
     "check": "Revisa nombre, nacionalidad, fecha de nacimiento y el documento. Si es extranjero o el vuelo es internacional, falta el pasaporte o su vencimiento.",
+    "passportBeforeTrip": "El pasaporte de {name} vence el {expires}, antes del viaje del {trip}.",
     "countOf": "{current} de {count} personas",
     "mustMatch": "Hay {count} personas a bordo y {current} en pasajeros. Tienen que coincidir.",
     "listFull": "Este vuelo lleva {count} personas. Para agregar otra, sube adultos, menores o tercera edad."

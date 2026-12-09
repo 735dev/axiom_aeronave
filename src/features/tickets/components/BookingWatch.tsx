@@ -48,7 +48,16 @@ export function BookingWatch({
   const documentList = documents.join(',');
   const [windows, setWindows] = useState<BusyWindow[]>([]);
   const [loading, setLoading] = useState(false);
-  windowsRef.current = windows;
+  const tail = typeof aircraft === 'string' ? aircraft.trim().toUpperCase() : '';
+  const visible = useMemo(
+    () =>
+      windows.filter((window) => {
+        if (window.kind === 'passenger') return true;
+        return tail !== '' && window.aircraft.trim().toUpperCase() === tail;
+      }),
+    [windows, tail],
+  );
+  windowsRef.current = visible;
 
   useEffect(() => {
     const tail = typeof aircraft === 'string' ? aircraft.trim() : '';
@@ -76,5 +85,9 @@ export function BookingWatch({
     };
   }, [aircraft, documentList, documents, enabled, excludeId]);
 
-  return <BookingContext.Provider value={{ windows, loading }}>{children}</BookingContext.Provider>;
+  return (
+    <BookingContext.Provider value={{ windows: visible, loading: tail ? loading : false }}>
+      {children}
+    </BookingContext.Provider>
+  );
 }

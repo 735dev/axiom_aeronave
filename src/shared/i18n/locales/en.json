@@ -420,7 +420,7 @@
       "empty": "No groups",
       "help": "On a stop, say which airport each group boards at.",
       "total": "On board: {count}, crew not included.",
-      "mismatch": "The airports add up to {count} and the total above is {total}."
+      "mismatch": "People at the airports add up to {count} and the total above is {total}."
     },
     "route": {
       "origin": "Origin",
@@ -993,6 +993,7 @@
     "client": "Client",
     "noClient": "No client",
     "check": "Check name, nationality, date of birth and the document. A foreign person, or an international flight, also needs the passport and its expiry.",
+    "passportBeforeTrip": "The passport of {name} expires on {expires}, before the trip on {trip}.",
     "countOf": "{current} of {count} people",
     "mustMatch": "There are {count} people on board and {current} in the passenger list. The numbers have to match.",
     "listFull": "This flight carries {count} people. To add another, raise the adult, minor, or senior count."

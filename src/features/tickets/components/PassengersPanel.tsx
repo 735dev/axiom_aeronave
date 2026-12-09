@@ -6,6 +6,7 @@ import { getPersons } from '@/features/clients/api';
 import { Person } from '@/features/clients/types';
 import { Attachment, Passenger } from '../types/ticket.types';
 import { attachPassport, manifestFiles } from '../passengers/passport';
+import { firstExpiredPassport } from '../passengers/passportExpiry';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { LabeledField } from '@/shared/components/form/LabeledField';
 import { NationalityField } from '@/shared/components/form/NationalityField';
@@ -32,6 +33,8 @@ interface Props {
   files?: Attachment[];
   clientId?: string;
   international?: boolean;
+  /** Días del vuelo (salida, destino, regreso). El pasaporte tiene que cubrir el último. */
+  tripDates?: Array<string | null | undefined>;
   /** Personas elegidas en la operación. El manifiesto tiene que nombrar exactamente esas. */
   expected?: number | null;
   readOnly?: boolean;
@@ -51,6 +54,7 @@ export function PassengersPanel({
   files = [],
   clientId,
   international,
+  tripDates = [],
   expected,
   readOnly,
   onSaved,
@@ -203,6 +207,17 @@ export function PassengersPanel({
     }
     if (incomplete || limpio.length !== rows.length) {
       notify.toast.warning(t('passengers.check'));
+      return;
+    }
+    const expired = firstExpiredPassport(limpio, tripDates);
+    if (expired) {
+      notify.toast.warning(
+        t('passengers.passportBeforeTrip', {
+          name: expired.person.full_name.trim(),
+          expires: expired.expires,
+          trip: expired.trip,
+        }),
+      );
       return;
     }
     setSaving(true);
