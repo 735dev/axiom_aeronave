@@ -20,7 +20,13 @@ import { ClosingPanel } from '../components/ClosingPanel';
 import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
 import { useEntityAudit } from '@/features/audit/hooks/useAudit';
 import { DynamicValues } from '../schemas/dynamicSchema';
-import { alreadyKnown, heldByParent, stepOwnedKeys, visibleSteps } from '../utils/stepFields';
+import {
+  alreadyKnown,
+  applicableSteps,
+  heldByParent,
+  stepOwnedKeys,
+  visibleSteps,
+} from '../utils/stepFields';
 import { omitSystemFields, operationHeadcount } from '../utils/operationRules';
 import { expenseGaps } from '../utils/pendingExpenses';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -100,7 +106,9 @@ export function TicketDetailPage() {
     sees_full_ticket: false,
     canActForOthers,
   };
-  const shownSteps = type ? visibleSteps(type.steps, flowViewer) : [];
+  const shownSteps = type
+    ? applicableSteps(visibleSteps(type.steps, flowViewer), ticket.payload)
+    : [];
   const formFields = type?.fields ?? [];
   const owned = type ? stepOwnedKeys(formFields, type.steps, type.code) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
@@ -130,7 +138,9 @@ export function TicketDetailPage() {
       (seesAll || canInstruct || !field.edit_permission || can(field.edit_permission)) &&
       !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
   );
-  const operationSteps = parentType ? visibleSteps(parentType.steps, flowViewer) : [];
+  const operationSteps = parentType
+    ? applicableSteps(visibleSteps(parentType.steps, flowViewer), parentOperation?.payload)
+    : [];
   const parentOpen = Boolean(parentOperation && !parentOperation.status_is_final);
   const canRunOperation =
     parentOpen &&

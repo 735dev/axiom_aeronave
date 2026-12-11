@@ -105,6 +105,17 @@ export interface StepViewer {
  * Un rol que no ve todo el ticket solo recibe los pasos de su rol.
  * Fuera de Caracas, el piloto o el copiloto también carga el apoyo en tierra.
  */
+const FBO_STEPS = new Set(['avsec', 'sign_avsec']);
+
+/** AVSEC entra solo cuando la salida va por un FBO. */
+export function applicableSteps<T extends { code: string }>(
+  steps: T[],
+  payload: { fbo_processed?: unknown } | null | undefined,
+): T[] {
+  if (payload?.fbo_processed === true) return steps;
+  return steps.filter((step) => !FBO_STEPS.has(step.code));
+}
+
 export function visibleSteps<T extends { code: string; role_id?: string | null }>(
   steps: T[],
   viewer: StepViewer,

@@ -7,6 +7,7 @@ import {
   groupStepFields,
   heldByParent,
   statusRoleIds,
+  applicableSteps,
   stepOwnedKeys,
   visibleSteps,
 } from './stepFields';
@@ -201,5 +202,18 @@ describe('formatStepValue', () => {
         'engine',
       ),
     ).toBe('Motor');
+  });
+});
+
+describe('applicableSteps', () => {
+  const flow = [{ code: 'planning' }, { code: 'avsec' }, { code: 'sign_avsec' }];
+
+  it('esconde AVSEC cuando la salida no va por un FBO', () => {
+    expect(applicableSteps(flow, {}).map((step) => step.code)).toEqual(['planning']);
+    expect(applicableSteps(flow, { fbo_processed: true }).map((step) => step.code)).toEqual([
+      'planning',
+      'avsec',
+      'sign_avsec',
+    ]);
   });
 });
