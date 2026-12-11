@@ -24,6 +24,7 @@ import { Button } from '@/shared/components/ui/button';
 import { nationalityLabel } from '@/shared/data/nationalities';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
+import { ageGroup } from '../utils/passengerMode';
 
 interface Props {
   ticketId: string;
@@ -35,6 +36,10 @@ interface Props {
   international?: boolean;
   /** Días del vuelo (salida, destino, regreso). El pasaporte tiene que cubrir el último. */
   tripDates?: Array<string | null | undefined>;
+  /** Día de salida. Con él, la fecha de nacimiento dice si es menor, adulto o de tercera edad. */
+  flightDate?: string;
+  /** Paradas y destino, en orden. Si hay más de uno, cada persona elige dónde se baja. */
+  landings?: { value: string; label: string }[];
   /** Personas elegidas en la operación. El manifiesto tiene que nombrar exactamente esas. */
   expected?: number | null;
   readOnly?: boolean;
@@ -55,6 +60,8 @@ export function PassengersPanel({
   clientId,
   international,
   tripDates = [],
+  flightDate,
+  landings = [],
   expected,
   readOnly,
   onSaved,
@@ -252,6 +259,16 @@ export function PassengersPanel({
             const facts = [
               [t('passengers.nationality'), p.nationality ? nationalityLabel(p.nationality) : ''],
               [t('passengers.birthDate'), p.birth_date],
+              [
+                t('passengers.classified'),
+                p.birth_date && flightDate
+                  ? t(`passengers.group.${ageGroup(p.birth_date, flightDate)}`)
+                  : '',
+              ],
+              [
+                t('passengers.alights'),
+                p.alights_at || (landings.length > 1 ? t('passengers.alightsFinal') : ''),
+              ],
               [t('passengers.document'), p.document],
               [t('passengers.passportNumber'), p.passport_number],
               [t('passengers.passportExpires'), p.passport_expires_on],
@@ -407,6 +424,27 @@ export function PassengersPanel({
                   onChange={(birth_date) => set(index, { birth_date })}
                 />
               </LabeledField>
+              {row.birth_date && flightDate && (
+                <p className="self-end text-sm text-muted-foreground">
+                  {t('passengers.classified')}: {t(`passengers.group.${ageGroup(row.birth_date, flightDate)}`)}
+                </p>
+              )}
+              {landings.length > 1 && (
+                <LabeledField label={t('passengers.alights')}>
+                  <Select
+                    aria-label={t('passengers.alights')}
+                    value={row.alights_at ?? ''}
+                    onChange={(event) => set(index, { alights_at: event.target.value })}
+                  >
+                    <option value="">{t('passengers.alightsFinal')}</option>
+                    {landings.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </LabeledField>
+              )}
               <LabeledField label={t('passengers.passportNumber')}>
                 <Input
                   className="data"

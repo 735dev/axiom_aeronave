@@ -19,6 +19,7 @@ import {
   resolveOperationScope,
   routeOrderIssue,
 } from '../utils/operationRules';
+import { hiddenByPassengerMode } from '../utils/passengerMode';
 import { sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
 import { ExchangeRate, getExchangeRate } from '../api/exchangeRateApi';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
@@ -333,7 +334,9 @@ export function DynamicForm({
     }
     const cleaned = { ...values };
     for (const field of formFields.filter(isFormField)) {
-      if (!isWhenFieldVisible(field.depends_on, values)) cleaned[field.key] = emptyFor(field.type);
+      if (!isWhenFieldVisible(field.depends_on, values) || hiddenByPassengerMode(field.key, values)) {
+        cleaned[field.key] = emptyFor(field.type);
+      }
     }
     if (formFields.some((field) => field.key === 'origin')) {
       const issue = routeOrderIssue(cleaned, { requireDestination: true });
@@ -366,7 +369,9 @@ export function DynamicForm({
   useEffect(() => {
     const current = (watched ?? {}) as Record<string, unknown>;
     for (const field of formFields.filter(isFormField)) {
-      if (isWhenFieldVisible(field.depends_on, current)) continue;
+      if (isWhenFieldVisible(field.depends_on, current) && !hiddenByPassengerMode(field.key, current)) {
+        continue;
+      }
       if (isEmptyValue(methods.getValues(field.key), field.type)) continue;
       methods.setValue(field.key, emptyFor(field.type) as never, {
         shouldDirty: true,
@@ -387,6 +392,9 @@ export function DynamicForm({
         .filter(
           (field) =>
             field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>),
+        )
+        .filter(
+          (field) => !hiddenByPassengerMode(field.key, (watched ?? {}) as Record<string, unknown>),
         )
         .filter((field) =>
           isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>),

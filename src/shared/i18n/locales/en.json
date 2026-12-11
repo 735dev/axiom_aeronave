@@ -440,6 +440,13 @@
       "total": "On board: {count}, crew not included.",
       "mismatch": "People at the airports add up to {count} and the total above is {total}."
     },
+    "alighting": {
+      "adults": "Adults getting off",
+      "minors": "Minors getting off",
+      "seniors": "Seniors getting off",
+      "tooMany": "{count} get off at the stops and the flight carries {total}.",
+      "rest": "{count} continue to {airport}."
+    },
     "route": {
       "origin": "Origin",
       "destination": "Destination",
@@ -1015,6 +1022,14 @@
     "foreign": "Foreign",
     "passportNumber": "Passport number",
     "passportExpires": "Passport expiry",
+    "group": {
+      "minor": "Minor",
+      "adult": "Adult",
+      "senior": "Senior"
+    },
+    "classified": "Classification",
+    "alights": "Gets off at",
+    "alightsFinal": "Continues to the final destination",
     "pickPerson": "Add a person who already exists",
     "noSavedPeople": "This client has no saved people yet.",
     "needClient": "Assign a client to choose people who already exist.",

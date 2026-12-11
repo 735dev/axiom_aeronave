@@ -5,7 +5,9 @@ import {
   airportOptionLabel,
   boardingTotal,
   buildBoarding,
+  formatBoarding,
   formatStops,
+  parseBoarding,
   headcountTotal,
   orderAirportsByReach,
   orderStops,
@@ -85,6 +87,9 @@ export function RouteEditor({
   const adults = useWatch({ name: 'passengers_adults' });
   const minors = useWatch({ name: 'passengers_minors' });
   const seniors = useWatch({ name: 'passengers_seniors' });
+  const passengerMode = useWatch({ name: 'passenger_mode' });
+  const countsMode = passengerMode === 'counts';
+  const peopleMode = passengerMode === 'people';
   const showReturn = hasRoundTrip(condition);
   const wasReturn = useRef<boolean | null>(null);
   const stopover = Array.isArray(condition) && condition.includes('stopover');
@@ -92,6 +97,28 @@ export function RouteEditor({
 
   function readDrafts() {
     const parsed = parseStops(getValues('stops'));
+    const mode = getValues('passenger_mode');
+    if (mode === 'counts') {
+      const lines = parseBoarding(getValues('boarding'));
+      setOriginPeople(EMPTY_PEOPLE);
+      setStops(
+        parsed.map((row) => {
+          const line = lines.find((item) => item.airport === row.airport);
+          return {
+            ...row,
+            adults: line?.adults ?? '',
+            minors: line?.minors ?? '',
+            seniors: line?.seniors ?? '',
+          };
+        }),
+      );
+      return;
+    }
+    if (mode === 'people') {
+      setOriginPeople(EMPTY_PEOPLE);
+      setStops(parsed.map((row) => ({ ...row, ...EMPTY_PEOPLE })));
+      return;
+    }
     const split = takeBoarding(
       typeof getValues('origin') === 'string' ? getValues('origin') : '',
       parsed,
@@ -112,6 +139,13 @@ export function RouteEditor({
   }, [showReturn, setValue]);
 
   useEffect(() => {
+    if (passengerMode !== 'counts' && passengerMode !== 'people') return;
+    readDrafts();
+    // The mode decides which numbers the route keeps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passengerMode]);
+
+  useEffect(() => {
     const stamp = `${getValues('stops') ?? ''}\n${getValues('boarding') ?? ''}`;
     if (written.current === null || stamp !== written.current) {
       readDrafts();
@@ -128,7 +162,13 @@ export function RouteEditor({
     nextStops = ordered;
     const code = originCode ?? (typeof getValues('origin') === 'string' ? getValues('origin') : '');
     const stopText = formatStops(nextStops);
-    const boardText = buildBoarding(code, nextPeople, nextStops);
+    const mode = getValues('passenger_mode');
+    const boardText =
+      mode === 'people'
+        ? ''
+        : mode === 'counts'
+          ? formatBoarding(nextStops)
+          : buildBoarding(code, nextPeople, nextStops);
     written.current = `${stopText}\n${boardText}`;
     setValue('stops', stopText, { shouldDirty: true, shouldValidate: true });
     setValue('boarding', boardText, { shouldDirty: true, shouldValidate: true });
@@ -239,15 +279,19 @@ export function RouteEditor({
     );
   }
 
-  function peopleInputs(people: LegPeople, onChange: (patch: Partial<LegPeople>) => void) {
+  function peopleInputs(
+    people: LegPeople,
+    onChange: (patch: Partial<LegPeople>) => void,
+    group: 'boarding' | 'alighting',
+  ) {
     return (['adults', 'minors', 'seniors'] as const).map((key) => (
-      <FieldSlot key={key} label={t(`tickets.boarding.${key}`)}>
+      <FieldSlot key={key} label={t(`tickets.${group}.${key}`)}>
         <Input
           type="number"
           min={0}
           step={1}
           inputMode="numeric"
-          aria-label={t(`tickets.boarding.${key}`)}
+          aria-label={t(`tickets.${group}.${key}`)}
           disabled={readOnly}
           className={controlClass}
           value={people[key]}
@@ -289,7 +333,14 @@ export function RouteEditor({
               t('tickets.route.origin'),
             )}
           </div>
-          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))]">
+          <div
+            className={cn(
+              'grid grid-cols-2 items-end gap-2',
+              peopleMode || countsMode
+                ? 'sm:grid-cols-[10rem_8.5rem]'
+                : 'sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))]',
+            )}
+          >
             <FieldSlot label={t('tickets.route.originDate')}>
               <Controller
                 name="date"
@@ -338,9 +389,11 @@ export function RouteEditor({
                 )}
               />
             </FieldSlot>
-            <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
-              {peopleInputs(originPeople, (patch) => commit({ ...originPeople, ...patch }, stops))}
-            </div>
+            {!peopleMode && !countsMode && (
+              <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
+                {peopleInputs(originPeople, (patch) => commit({ ...originPeople, ...patch }, stops), 'boarding')}
+              </div>
+            )}
           </div>
           {booking.loading && (
             <p className="text-sm text-muted-foreground">{t('tickets.busy.checking')}</p>
@@ -479,7 +532,14 @@ export function RouteEditor({
                   },
                   t('tickets.stops.airport'),
                 )}
-                <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))_auto]">
+                <div
+                  className={cn(
+                    'grid grid-cols-2 items-end gap-2',
+                    peopleMode
+                      ? 'sm:grid-cols-[10rem_8.5rem_auto]'
+                      : 'sm:grid-cols-[10rem_8.5rem_repeat(3,minmax(4.25rem,1fr))_auto]',
+                  )}
+                >
                   <FieldSlot label={t('tickets.route.stopDate')}>
                     <DateTimeField
                       kind="date"
@@ -510,13 +570,19 @@ export function RouteEditor({
                       }}
                     />
                   </FieldSlot>
-                  <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
-                    {peopleInputs(row, (patch) => {
-                      const next = stops.slice();
-                      next[index] = { ...row, ...patch };
-                      commit(originPeople, next);
-                    })}
-                  </div>
+                  {!peopleMode && (
+                    <div className="col-span-2 grid grid-cols-3 items-end gap-2 sm:contents">
+                      {peopleInputs(
+                        row,
+                        (patch) => {
+                          const next = stops.slice();
+                          next[index] = { ...row, ...patch };
+                          commit(originPeople, next);
+                        },
+                        countsMode ? 'alighting' : 'boarding',
+                      )}
+                    </div>
+                  )}
                   {!readOnly && (
                     <Button
                       type="button"
@@ -562,7 +628,23 @@ export function RouteEditor({
           {t(routeIssue.key, { n: routeIssue.n ?? 1 })}
         </p>
       )}
-      {total !== null && byAirport !== null && total !== byAirport && (
+      {countsMode && total !== null && byAirport !== null && byAirport > total && (
+        <p className="text-xs text-warning">
+          {t('tickets.alighting.tooMany', { count: byAirport, total })}
+        </p>
+      )}
+      {countsMode && total !== null && byAirport !== null && byAirport <= total && (
+        <p className="text-xs text-muted-foreground">
+          {t('tickets.alighting.rest', {
+            count: total - byAirport,
+            airport:
+              typeof destination === 'string' && destination
+                ? destination
+                : t('tickets.route.destination'),
+          })}
+        </p>
+      )}
+      {!countsMode && total !== null && byAirport !== null && total !== byAirport && (
         <p className="text-xs text-warning">
           {t('tickets.boarding.mismatch', { count: byAirport, total })}
         </p>

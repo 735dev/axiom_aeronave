@@ -28,6 +28,7 @@ import {
   visibleSteps,
 } from '../utils/stepFields';
 import { omitSystemFields, operationHeadcount } from '../utils/operationRules';
+import { landingChoices } from '../utils/passengerMode';
 import { expenseGaps } from '../utils/pendingExpenses';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
@@ -341,7 +342,9 @@ export function TicketDetailPage() {
             </Card>
           )}
 
-          {parentOperation?.type_is_root && seesPeople && (
+          {parentOperation?.type_is_root &&
+            seesPeople &&
+            parentOperation.payload.passenger_mode !== 'counts' && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
@@ -353,7 +356,17 @@ export function TicketDetailPage() {
                   clientId={parentOperation.client_id}
                   international={parentOperation.payload.scope === 'international'}
                   tripDates={tripDatesOf(parentOperation.payload)}
-                  expected={operationHeadcount(parentOperation.payload)}
+                  flightDate={
+                    typeof parentOperation.payload.date === 'string'
+                      ? parentOperation.payload.date
+                      : undefined
+                  }
+                  landings={landingChoices(parentOperation.payload)}
+                  expected={
+                    parentOperation.payload.passenger_mode === 'people'
+                      ? null
+                      : operationHeadcount(parentOperation.payload)
+                  }
                   readOnly
                   onSaved={reload}
                 />
@@ -613,7 +626,7 @@ export function TicketDetailPage() {
             </Card>
           )}
 
-          {ticket.type_is_root && seesPeople && (
+          {ticket.type_is_root && seesPeople && ticket.payload.passenger_mode !== 'counts' && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">{t('tickets.people')}</CardTitle>
@@ -625,7 +638,13 @@ export function TicketDetailPage() {
                   clientId={ticket.client_id}
                   international={ticket.payload.scope === 'international'}
                   tripDates={tripDatesOf(ticket.payload)}
-                  expected={operationHeadcount(ticket.payload)}
+                  flightDate={typeof ticket.payload.date === 'string' ? ticket.payload.date : undefined}
+                  landings={landingChoices(ticket.payload)}
+                  expected={
+                    ticket.payload.passenger_mode === 'people'
+                      ? null
+                      : operationHeadcount(ticket.payload)
+                  }
                   readOnly={!canEdit}
                   onSaved={reload}
                 />

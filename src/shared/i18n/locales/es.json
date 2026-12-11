@@ -440,6 +440,13 @@
       "total": "Total a bordo: {count}, sin la tripulación.",
       "mismatch": "Las personas por aeropuerto suman {count} y el total de arriba es {total}."
     },
+    "alighting": {
+      "adults": "Adultos que se bajan",
+      "minors": "Menores que se bajan",
+      "seniors": "Tercera edad que se baja",
+      "tooMany": "En las paradas se bajan {count} y el vuelo lleva {total}.",
+      "rest": "{count} siguen hasta {airport}."
+    },
     "route": {
       "origin": "Origen",
       "destination": "Destino",
@@ -1015,6 +1022,14 @@
     "foreign": "Extranjero",
     "passportNumber": "Número de pasaporte",
     "passportExpires": "Vencimiento del pasaporte",
+    "group": {
+      "minor": "Menor",
+      "adult": "Adulto",
+      "senior": "Tercera edad"
+    },
+    "classified": "Clasificación",
+    "alights": "Se baja en",
+    "alightsFinal": "Sigue hasta el destino final",
     "pickPerson": "Agregar una persona que ya existe",
     "noSavedPeople": "Este cliente todavía no tiene personas guardadas.",
     "needClient": "Asigna un cliente para elegir personas que ya existen.",

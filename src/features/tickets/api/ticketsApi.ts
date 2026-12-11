@@ -420,6 +420,7 @@ export async function savePassengers(
           has_disability: Boolean(p.has_disability),
           needs_wheelchair: Boolean(p.needs_wheelchair),
           has_minor_permit: Boolean(p.has_minor_permit),
+          alights_at: p.alights_at || undefined,
         })),
       } as never,
     });

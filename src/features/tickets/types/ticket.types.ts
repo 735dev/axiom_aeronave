@@ -347,6 +347,8 @@ export interface Passenger {
   has_disability?: boolean;
   needs_wheelchair?: boolean;
   has_minor_permit?: boolean;
+  /** Aeropuerto donde se baja. Vacío: sigue hasta el destino final. */
+  alights_at?: string;
 }
 
 /** Total por moneda. El desglose se conserva además del total en base. */

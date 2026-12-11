@@ -1,3 +1,4 @@
+import { armNoticeSound, onUnreadChanged } from '@/features/notifications/noticeSound';
 import { useReloadOnSync } from '@/shared/offline/syncEvents';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -34,6 +35,7 @@ export function NotificationsBell() {
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const heard = useRef<number | null>(null);
 
   const allowed = can(PERMISSIONS.notificationsView);
 
@@ -42,11 +44,20 @@ export function NotificationsBell() {
     if (res.ok) {
       setItems(res.data.data);
       // El conteo viene del servidor: sobre las 8 filas visibles subcontaría.
-      setUnread(res.data.unread);
+      const next = res.data.unread;
+      const newest = res.data.data.find((item) => !item.read);
+      heard.current = onUnreadChanged(
+        heard.current,
+        next,
+        t('notifications.title'),
+        newest?.body ?? t('notifications.title'),
+      );
+      setUnread(next);
     }
   };
 
   useEffect(() => {
+    armNoticeSound();
     if (allowed) void load();
   }, [allowed]);
 
