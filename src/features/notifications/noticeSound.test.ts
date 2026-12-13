@@ -61,7 +61,7 @@ describe('aviso sonoro', () => {
     const samples = noticeSamples();
     const peak = (from: number, to: number) => {
       let max = 0;
-      for (let i = from; i < to; i++) max = Math.max(max, Math.abs(samples[i]));
+      for (let i = from; i < to; i++) max = Math.max(max, Math.abs(samples[i] ?? 0));
       return max;
     };
     expect(peak(0, Math.floor(22050 * 0.15))).toBe(0);

@@ -64,7 +64,7 @@ function noticeWavUrl(): string {
   view.setUint32(40, bytes, true);
   let offset = 44;
   for (let i = 0; i < pcm.length; i++) {
-    view.setInt16(offset, pcm[i], true);
+    view.setInt16(offset, pcm[i] ?? 0, true);
     offset += 2;
   }
   const raw = new Uint8Array(buffer);
