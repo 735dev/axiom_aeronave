@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Check } from 'lucide-react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { FieldDef } from '../types/ticket.types';
@@ -16,7 +16,9 @@ import {
   isTruthyGate,
 } from '../utils/operationRules';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { busyDays, busyHours, freeDayCodes } from '../utils/occupation';
 import { BoardingField } from './BoardingField';
+import { useBooking } from './BookingWatch';
 import { HeadcountNote } from './HeadcountNote';
 import { StopsField } from './StopsField';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
@@ -28,6 +30,113 @@ import { Label } from '@/shared/components/ui/label';
 import { useT } from '@/shared/hooks/useT';
 import { useCan } from '@/shared/hooks/useCan';
 import { cn } from '@/shared/utils/cn';
+
+/** Ida y vuelta: el retorno ve los mismos días y horas ocupados que los otros tramos. */
+function RoundTripReturn({
+  readOnly,
+  controlClass,
+  labelClass,
+}: {
+  readOnly?: boolean;
+  controlClass?: string;
+  labelClass?: string;
+}) {
+  const t = useT();
+  const { control } = useFormContext();
+  const booking = useBooking();
+  const aircraft = useWatch({ control, name: 'aircraft' });
+  const returnDate = useWatch({ control, name: 'return_date' });
+  const returnTime = useWatch({ control, name: 'return_time' });
+  const departureDate = useWatch({ control, name: 'date' });
+  const departureTime = useWatch({ control, name: 'departure_time' });
+  const destinationDate = useWatch({ control, name: 'destination_date' });
+  const destinationTime = useWatch({ control, name: 'destination_time' });
+  const tail = typeof aircraft === 'string' ? aircraft.trim().toUpperCase() : '';
+  const planeWindows = useMemo(
+    () =>
+      tail
+        ? booking.windows.filter(
+            (window) => window.kind === 'aircraft' && window.aircraft.trim().toUpperCase() === tail,
+          )
+        : [],
+    [booking.windows, tail],
+  );
+  const takenDays = useMemo(() => busyDays(planeWindows), [planeWindows]);
+  const hours =
+    tail && typeof returnDate === 'string' && returnDate
+      ? busyHours(planeWindows, returnDate)
+      : undefined;
+  const dayCodes = useMemo(() => {
+    if (!tail || typeof returnDate !== 'string' || !returnDate) return [];
+    return freeDayCodes(planeWindows, returnDate, {
+      date: departureDate,
+      departure_time: departureTime,
+      destination_date: destinationDate,
+      destination_time: destinationTime,
+      return_date: returnDate,
+      return_time: returnTime,
+    });
+  }, [
+    planeWindows,
+    tail,
+    returnDate,
+    returnTime,
+    departureDate,
+    departureTime,
+    destinationDate,
+    destinationTime,
+  ]);
+
+  return (
+    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <div>
+        <Label className={labelClass}>{t('tickets.route.returnDate')}</Label>
+        <Controller
+          name="return_date"
+          control={control}
+          render={({ field: dateField }) => (
+            <DateTimeField
+              kind="date"
+              ariaLabel={t('tickets.route.returnDate')}
+              value={typeof dateField.value === 'string' ? dateField.value : ''}
+              disabled={readOnly}
+              className={controlClass}
+              busyDays={takenDays}
+              onChange={dateField.onChange}
+            />
+          )}
+        />
+      </div>
+      <div>
+        <Label className={labelClass}>{t('tickets.route.return')}</Label>
+        <Controller
+          name="return_time"
+          control={control}
+          render={({ field: timeField }) => (
+            <DateTimeField
+              kind="time"
+              ariaLabel={t('tickets.route.return')}
+              value={typeof timeField.value === 'string' ? timeField.value : ''}
+              disabled={readOnly}
+              className={controlClass}
+              busyHours={hours}
+              onChange={timeField.onChange}
+            />
+          )}
+        />
+      </div>
+      {dayCodes.length > 0 && (
+        <p
+          className="rounded-md bg-secondary px-3 py-2 text-sm leading-5 text-muted-foreground sm:col-span-2"
+          role="status"
+        >
+          {t('tickets.busy.day', { codes: dayCodes.join(', ') })}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground sm:col-span-2">{t('tickets.route.returnHint')}</p>
+    </div>
+  );
+}
 
 /** Caja chica, del mismo tono que los campos. La fila sigue siendo el área de toque. */
 function ChoiceBox({
@@ -266,41 +375,7 @@ export function DynamicField({
         />
         {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
         {field.key === 'service_condition' && hasRoundTrip(ownValue) && (
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div>
-              <Label className={labelClass}>{t('tickets.route.returnDate')}</Label>
-              <Controller
-                name="return_date"
-                control={control}
-                render={({ field: dateField }) => (
-                  <DateTimeField
-                    kind="date"
-                    value={typeof dateField.value === 'string' ? dateField.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={dateField.onChange}
-                  />
-                )}
-              />
-            </div>
-            <div>
-              <Label className={labelClass}>{t('tickets.route.return')}</Label>
-              <Controller
-                name="return_time"
-                control={control}
-                render={({ field: timeField }) => (
-                  <DateTimeField
-                    kind="time"
-                    value={typeof timeField.value === 'string' ? timeField.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    onChange={timeField.onChange}
-                  />
-                )}
-              />
-            </div>
-            <p className="text-xs text-muted-foreground sm:col-span-2">{t('tickets.route.returnHint')}</p>
-          </div>
+          <RoundTripReturn readOnly={readOnly} controlClass={controlClass} labelClass={labelClass} />
         )}
       </div>
     );
