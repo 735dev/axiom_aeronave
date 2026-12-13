@@ -1,7 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { notify } from '@/shared/utils/notify';
 
-const RATE = 22050;
 const GESTURES = ['pointerdown', 'mousedown', 'click', 'touchend', 'keydown'] as const;
 
 type Clip = {
@@ -12,74 +11,26 @@ type Clip = {
 };
 
 let clip: Clip | null = null;
-let clipUrl: string | null = null;
 let unlocked = false;
 let pending = false;
 let priming = false;
 let listening = false;
 let askedPermission = false;
 
-/** Muestras del aviso: silencio inicial (el equipo tarda en abrir el audio) y dos tonos. */
-export function noticeSamples(): Int16Array {
-  const seconds = 1.15;
-  const total = Math.floor(RATE * seconds);
-  const data = new Int16Array(total);
-  const tone = (start: number, end: number, frequency: number) => {
-    const from = Math.floor(start * RATE);
-    const to = Math.min(total, Math.floor(end * RATE));
-    for (let i = from; i < to; i++) {
-      const t = i / RATE;
-      const u = (t - start) / (end - start);
-      const edge = Math.min(u / 0.08, (1 - u) / 0.12, 1);
-      data[i] = Math.round(Math.sin(2 * Math.PI * frequency * t) * edge * 0.72 * 32767);
-    }
-  };
-  tone(0.22, 0.42, 880);
-  tone(0.48, 0.72, 1175);
-  tone(0.8, 1.05, 880);
-  return data;
-}
-
-function noticeWavUrl(): string {
-  if (clipUrl) return clipUrl;
-  const pcm = noticeSamples();
-  const bytes = pcm.length * 2;
-  const buffer = new ArrayBuffer(44 + bytes);
-  const view = new DataView(buffer);
-  const text = (offset: number, value: string) => {
-    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
-  };
-  text(0, 'RIFF');
-  view.setUint32(4, 36 + bytes, true);
-  text(8, 'WAVE');
-  text(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, RATE, true);
-  view.setUint32(28, RATE * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  text(36, 'data');
-  view.setUint32(40, bytes, true);
-  let offset = 44;
-  for (let i = 0; i < pcm.length; i++) {
-    view.setInt16(offset, pcm[i] ?? 0, true);
-    offset += 2;
-  }
-  const raw = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < raw.length; i += 8192) {
-    binary += String.fromCharCode(...raw.subarray(i, i + 8192));
-  }
-  clipUrl = `data:audio/wav;base64,${btoa(binary)}`;
-  return clipUrl;
+/**
+ * El CSP del sitio es default-src 'self' y no deja cargar un audio en data:.
+ * El wav vive en el propio origen, que sí está permitido.
+ */
+export function noticeSoundUrl(): string {
+  const base = import.meta.env.BASE_URL || '/';
+  return `${base.endsWith('/') ? base : `${base}/`}sounds/notice.wav`;
 }
 
 function element(): Clip | null {
   if (clip) return clip;
   if (typeof Audio === 'undefined') return null;
-  const created = new Audio(noticeWavUrl());
+  const created = new Audio(noticeSoundUrl());
+  created.preload = 'auto';
   created.volume = 1;
   clip = created;
   return clip;
@@ -98,7 +49,7 @@ function startClip(volume: number): void {
   try {
     current.currentTime = 0;
   } catch {
-    // El elemento todavía no tiene duración. play() igual arranca desde el inicio.
+    // El archivo todavía no tiene duración. play() igual arranca desde el inicio.
   }
   const started = current.play();
   priming = true;
@@ -146,7 +97,9 @@ function unlockFromGesture(): void {
  * el audio si la pestaña estuvo oculta. Los gestos se escuchan toda la sesión.
  */
 export function armNoticeSound(): void {
-  if (listening || typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return;
+  element();
+  if (listening) return;
   listening = true;
   for (const type of GESTURES) window.addEventListener(type, unlockFromGesture, true);
 }

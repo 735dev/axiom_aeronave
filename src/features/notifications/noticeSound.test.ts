@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { armNoticeSound, noticeSamples, playNoticeSound, resetNoticeSoundForTests } from './noticeSound';
+import { armNoticeSound, noticeSoundUrl, playNoticeSound, resetNoticeSoundForTests } from './noticeSound';
 
 type Play = { volume: number };
 
@@ -57,15 +58,18 @@ describe('aviso sonoro', () => {
     Reflect.deleteProperty(globalThis, 'window');
   });
 
-  it('deja silencio al inicio y un tono audible después', () => {
-    const samples = noticeSamples();
+  it('usa un wav del propio sitio, con silencio al inicio y un tono audible', () => {
+    expect(noticeSoundUrl()).toBe('/sounds/notice.wav');
+    const bytes = readFileSync(new URL('../../../public/sounds/notice.wav', import.meta.url));
+    expect(bytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset + 44, (bytes.length - 44) / 2);
     const peak = (from: number, to: number) => {
       let max = 0;
-      for (let i = from; i < to; i++) max = Math.max(max, Math.abs(samples[i] ?? 0));
+      for (let i = from; i < to; i++) max = Math.max(max, Math.abs(pcm[i] ?? 0));
       return max;
     };
     expect(peak(0, Math.floor(22050 * 0.15))).toBe(0);
-    expect(peak(Math.floor(22050 * 0.25), samples.length)).toBeGreaterThan(10000);
+    expect(peak(Math.floor(22050 * 0.25), pcm.length)).toBeGreaterThan(10000);
   });
 
   it('no suena hasta el gesto y entonces reproduce el aviso pendiente', async () => {
