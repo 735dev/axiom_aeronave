@@ -20,6 +20,7 @@ import { Extraction, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { firstPassportTripIssue, passportTripCopy, passportTripIssue } from '../passengers/passportExpiry';
 import { headcountTotal, omitSystemFields } from '../utils/operationRules';
+import { listOwnsPeople } from '../utils/passengerMode';
 import { alreadyKnown, heldByParent } from '../utils/stepFields';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
@@ -158,6 +159,7 @@ export function NewTicketDialog({
   const onSubmit = async (values: DynamicValues) => {
     if (!selected) return;
     const filled = selected.is_root ? people.filter((p) => p.full_name.trim()) : [];
+    const listed = listOwnsPeople(values.passenger_mode, filled.length);
     const expected = selected.is_root
       ? headcountTotal(
           values.passengers_adults,
@@ -165,7 +167,7 @@ export function NewTicketDialog({
           values.passengers_seniors,
         )
       : null;
-    if (expected !== null && filled.length !== expected) {
+    if (!listed && expected !== null && filled.length !== expected) {
       notify.toast.warning(t('passengers.mustMatch', { count: expected, current: filled.length }));
       return;
     }
@@ -215,6 +217,18 @@ export function NewTicketDialog({
         (payload[key] == null || payload[key] === '')
       ) {
         payload[key] = inherited.trim();
+      }
+    }
+    if (filled.length > 0 && payload.passenger_mode !== 'counts') {
+      payload.passenger_mode = 'people';
+      for (const key of [
+        'passengers',
+        'passengers_adults',
+        'passengers_minors',
+        'passengers_seniors',
+        'boarding',
+      ]) {
+        delete payload[key];
       }
     }
     const input = {
@@ -415,6 +429,7 @@ function LivePassengerGap({
   onGap?: (message: string | null) => void;
 }) {
   const t = useT();
+  const mode = useWatch({ name: 'passenger_mode' });
   const adults = useWatch({ name: 'passengers_adults' });
   const minors = useWatch({ name: 'passengers_minors' });
   const seniors = useWatch({ name: 'passengers_seniors' });
@@ -427,7 +442,7 @@ function LivePassengerGap({
   const expected = headcountTotal(adults, minors, seniors);
   const named = people.filter((person) => person.full_name.trim());
   const headcount =
-    expected !== null && named.length !== expected
+    !listOwnsPeople(mode, named.length) && expected !== null && named.length !== expected
       ? t('passengers.mustMatch', { count: expected, current: named.length })
       : null;
   const international = [origin, destination, alternate].some(
@@ -480,20 +495,30 @@ function PassportHint({
   );
 }
 
-function DraftPeople({
-  showClient,
-  canPickPeople,
-  clients,
-  clientId,
-  onClient,
-  people,
-  onPeople,
-  onAdd,
-  flags,
-  airports = [],
-  live,
-  onGap,
-}: {
+function DraftPeople(props: {
+  showClient: boolean;
+  canPickPeople: boolean;
+  clients: Client[];
+  clientId: string;
+  onClient: (id: string) => void;
+  people: Passenger[];
+  onPeople: Dispatch<SetStateAction<Passenger[]>>;
+  onAdd: () => void;
+  flags: readonly (readonly ['has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
+  airports?: { value: string; extra?: string | null }[];
+  live?: boolean;
+  onGap?: (message: string | null) => void;
+}) {
+  if (!props.live) return <PeopleEditor {...props} mode={undefined} />;
+  return <PeopleEditorInForm {...props} />;
+}
+
+function PeopleEditorInForm(props: Omit<PeopleEditorProps, 'mode'>) {
+  const mode = useWatch({ name: 'passenger_mode' });
+  return <PeopleEditor {...props} mode={typeof mode === 'string' ? mode : undefined} />;
+}
+
+interface PeopleEditorProps {
   showClient: boolean;
   canPickPeople: boolean;
   clients: Client[];
@@ -507,7 +532,24 @@ function DraftPeople({
   /** Compara el conteo de a bordo con la lista mientras se escribe. Solo dentro del formulario. */
   live?: boolean;
   onGap?: (message: string | null) => void;
-}) {
+  mode?: string;
+}
+
+function PeopleEditor({
+  showClient,
+  canPickPeople,
+  clients,
+  clientId,
+  onClient,
+  people,
+  onPeople,
+  onAdd,
+  flags,
+  airports = [],
+  live,
+  onGap,
+  mode,
+}: PeopleEditorProps) {
   const t = useT();
   const [saved, setSaved] = useState<Person[]>([]);
   const [savedReady, setSavedReady] = useState(false);
@@ -515,6 +557,11 @@ function DraftPeople({
     onPeople((prev) =>
       prev.map((person, item) => (item === index ? { ...person, ...values } : person)),
     );
+
+  useEffect(() => {
+    if (mode !== 'counts') return;
+    onPeople((prev) => (prev.length === 0 ? prev : []));
+  }, [mode, onPeople]);
 
   useEffect(() => {
     if (!canPickPeople || !clientId) {
@@ -576,6 +623,7 @@ function DraftPeople({
           </Select>
         </label>
       )}
+      {mode !== 'counts' && (
       <div className="space-y-2">
         <p className="text-sm font-medium">{t('passengers.title')}</p>
         {live && <LivePassengerGap people={people} airports={airports} onGap={onGap} />}
@@ -720,6 +768,7 @@ function DraftPeople({
           {t('passengers.add')}
         </Button>
       </div>
+      )}
     </div>
   );
 }

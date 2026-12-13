@@ -27,9 +27,18 @@ export function landingChoices(
   return found.map((value) => ({ value, label: value }));
 }
 
-export function hiddenByPassengerMode(key: string, values: Record<string, unknown>): boolean {
+/** La lista manda: alguien con nombre, o el modo de lista. Cantidades explícitas no. */
+export function listOwnsPeople(mode: unknown, named: number): boolean {
+  return mode === 'people' || (named > 0 && mode !== 'counts');
+}
+
+export function hiddenByPassengerMode(
+  key: string,
+  values: Record<string, unknown>,
+  named = 0,
+): boolean {
   return (
-    values.passenger_mode === 'people' &&
+    listOwnsPeople(values.passenger_mode, named) &&
     (COUNT_FIELD_KEYS as readonly string[]).includes(key)
   );
 }

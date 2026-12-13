@@ -75,11 +75,21 @@ interface Props {
   submitDisabled?: boolean;
   submitNote?: string | null;
   /** Personas ya escritas en el alta. El manifiesto de una edición llega por `excludeTicketId`. */
-  watchPeople?: ReadonlyArray<Pick<Passenger, 'document' | 'passport_number'>>;
+  watchPeople?: ReadonlyArray<
+    Pick<Passenger, 'document' | 'passport_number'> & { full_name?: string }
+  >;
   excludeTicketId?: string;
 }
 
-const NO_PEOPLE: ReadonlyArray<Pick<Passenger, 'document' | 'passport_number'>> = [];
+const NO_PEOPLE: ReadonlyArray<
+  Pick<Passenger, 'document' | 'passport_number'> & { full_name?: string }
+> = [];
+
+function namedPeople(
+  people: ReadonlyArray<{ full_name?: string }>,
+): number {
+  return people.filter((person) => (person.full_name ?? '').trim().length > 0).length;
+}
 
 /**
  * Los campos de tipo archivo no se dibujan en el formulario.
@@ -334,7 +344,10 @@ export function DynamicForm({
     }
     const cleaned = { ...values };
     for (const field of formFields.filter(isFormField)) {
-      if (!isWhenFieldVisible(field.depends_on, values) || hiddenByPassengerMode(field.key, values)) {
+      if (
+        !isWhenFieldVisible(field.depends_on, values) ||
+        hiddenByPassengerMode(field.key, values, namedPeople(watchPeople ?? NO_PEOPLE))
+      ) {
         cleaned[field.key] = emptyFor(field.type);
       }
     }
@@ -366,10 +379,14 @@ export function DynamicForm({
   });
 
   const watched = useWatch({ control: methods.control });
+  const named = namedPeople(watchPeople ?? NO_PEOPLE);
   useEffect(() => {
     const current = (watched ?? {}) as Record<string, unknown>;
     for (const field of formFields.filter(isFormField)) {
-      if (isWhenFieldVisible(field.depends_on, current) && !hiddenByPassengerMode(field.key, current)) {
+      if (
+        isWhenFieldVisible(field.depends_on, current) &&
+        !hiddenByPassengerMode(field.key, current, named)
+      ) {
         continue;
       }
       if (isEmptyValue(methods.getValues(field.key), field.type)) continue;
@@ -379,7 +396,7 @@ export function DynamicForm({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watched, formFields]);
+  }, [watched, formFields, named]);
 
   const sorted = useMemo(
     () =>
@@ -394,13 +411,14 @@ export function DynamicForm({
             field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>),
         )
         .filter(
-          (field) => !hiddenByPassengerMode(field.key, (watched ?? {}) as Record<string, unknown>),
+          (field) =>
+            !hiddenByPassengerMode(field.key, (watched ?? {}) as Record<string, unknown>, named),
         )
         .filter((field) =>
           isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>),
         )
         .sort((a, b) => a.sort_order - b.sort_order),
-    [formFields, watched],
+    [formFields, watched, named],
   );
 
   return (
