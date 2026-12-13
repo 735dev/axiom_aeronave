@@ -68,11 +68,12 @@ describe('servicios del FBO', () => {
   ];
 
   it('los saca del paso y los deja junto al nombre', () => {
-    const [name, services] = fboServicesBesideName(fields);
-    expect(name).toEqual(fields[0]);
-    expect(services.step_code).toBeUndefined();
-    expect(services.depends_on).toBe('when:fbo_name');
-    expect(services.sort_order).toBe(33.2);
+    const next = fboServicesBesideName(fields);
+    const services = next.find((field) => field.key === 'fbo_services');
+    expect(next[0]).toEqual(fields[0]);
+    expect(services?.step_code).toBeUndefined();
+    expect(services?.depends_on).toBe('when:fbo_name');
+    expect(services?.sort_order).toBe(33.2);
   });
 
   it('suma los servicios de ese FBO a los del formulario', () => {
