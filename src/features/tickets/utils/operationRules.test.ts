@@ -5,7 +5,9 @@ import {
   airportOptionLabel,
   filterAircraftByRegime,
   orderAirportsByReach,
+  fboServicesBesideName,
   isWhenFieldVisible,
+  servicesOfFbo,
   buildBoarding,
   formatStops,
   orderStops,
@@ -45,6 +47,50 @@ describe('when:', () => {
     expect(isWhenFieldVisible('when:clearance', { clearance: false })).toBe(false);
     expect(isWhenFieldVisible('when:clearance', { clearance: true })).toBe(true);
     expect(isWhenFieldVisible('aircraft_brand', {})).toBe(true);
+  });
+
+  it('abre los servicios cuando ya hay un FBO elegido', () => {
+    expect(isWhenFieldVisible('when:fbo_name', { fbo_name: '' })).toBe(false);
+    expect(isWhenFieldVisible('when:fbo_name', { fbo_name: 'false' })).toBe(false);
+    expect(isWhenFieldVisible('when:fbo_name', { fbo_name: 'caracas_flight_service' })).toBe(true);
+  });
+});
+
+describe('servicios del FBO', () => {
+  const fields = [
+    { key: 'fbo_name', sort_order: 33, step_code: undefined },
+    {
+      key: 'fbo_services',
+      sort_order: 48,
+      step_code: 'planning',
+      depends_on: 'when:fbo_processed',
+    },
+  ];
+
+  it('los saca del paso y los deja junto al nombre', () => {
+    const [name, services] = fboServicesBesideName(fields);
+    expect(name).toEqual(fields[0]);
+    expect(services.step_code).toBeUndefined();
+    expect(services.depends_on).toBe('when:fbo_name');
+    expect(services.sort_order).toBe(33.2);
+  });
+
+  it('suma los servicios de ese FBO a los del formulario', () => {
+    const fallback = [{ value: 'flight_plan', label: 'Plan de vuelo' }];
+    const catalog = [
+      { value: 'cfs__handling', label: 'Handling', extra: 'caracas_flight_service' },
+      { value: 'otro__hielo', label: 'Hielo', extra: 'otro' },
+    ];
+    expect(servicesOfFbo(fallback, catalog, 'caracas_flight_service', [])).toEqual([
+      { value: 'flight_plan', label: 'Plan de vuelo' },
+      { value: 'cfs__handling', label: 'Handling' },
+    ]);
+    expect(servicesOfFbo(fallback, catalog, 'sin_servicios', [])).toEqual(fallback);
+    expect(servicesOfFbo(fallback, catalog, 'caracas_flight_service', ['viejo'])).toEqual([
+      { value: 'flight_plan', label: 'Plan de vuelo' },
+      { value: 'cfs__handling', label: 'Handling' },
+      { value: 'viejo', label: 'viejo' },
+    ]);
   });
 });
 

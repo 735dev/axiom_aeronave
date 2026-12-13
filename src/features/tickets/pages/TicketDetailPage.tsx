@@ -27,7 +27,7 @@ import {
   stepOwnedKeys,
   visibleSteps,
 } from '../utils/stepFields';
-import { omitSystemFields, operationHeadcount } from '../utils/operationRules';
+import { fboServicesBesideName, omitSystemFields, operationHeadcount } from '../utils/operationRules';
 import { landingChoices } from '../utils/passengerMode';
 import { expenseGaps } from '../utils/pendingExpenses';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -110,7 +110,7 @@ export function TicketDetailPage() {
   const shownSteps = type
     ? applicableSteps(visibleSteps(type.steps, flowViewer), ticket.payload)
     : [];
-  const formFields = type?.fields ?? [];
+  const formFields = fboServicesBesideName(type?.fields ?? []);
   const owned = type ? stepOwnedKeys(formFields, type.steps, type.code) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
   const statusFollowsSteps = Boolean(type?.statuses.some((status) => status.advance_rules?.length));
@@ -128,7 +128,7 @@ export function TicketDetailPage() {
   const mirrorsOperation =
     ticket.type_code === 'technical_report' &&
     Boolean(parentOperation?.type_is_root && parentType);
-  const operationFields = parentType?.fields ?? [];
+  const operationFields = fboServicesBesideName(parentType?.fields ?? []);
   const parentKeys = new Set(operationFields.map((field) => field.key));
   const reportFields = formFields.filter(
     (field) =>
@@ -283,7 +283,7 @@ export function TicketDetailPage() {
           code={parentOperation.code}
           href={`/tickets/${parentOperation.id}`}
           payload={parentOperation.payload}
-          fields={parentType?.fields ?? []}
+          fields={operationFields}
           typeCode={parentOperation.type_code}
           steps={parentType?.steps}
           ticketId={parentOperation.id}
@@ -299,7 +299,7 @@ export function TicketDetailPage() {
         <OperationGlance
           code={ticket.code}
           payload={ticket.payload}
-          fields={type?.fields ?? []}
+          fields={formFields}
           typeCode={ticket.type_code}
           steps={type?.steps}
           ticketId={ticket.id}

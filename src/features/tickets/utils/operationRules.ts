@@ -17,7 +17,48 @@ export function whenGateKey(dependsOn: string | undefined): string | null {
 }
 
 export function isTruthyGate(value: unknown): boolean {
-  return value === true || value === 'true' || value === 1 || value === '1';
+  if (value === true || value === 'true' || value === 1 || value === '1') return true;
+  if (typeof value !== 'string') return false;
+  const text = value.trim();
+  return text !== '' && text !== 'false' && text !== '0';
+}
+
+/**
+ * El grupo vive en planificación, así que al abrir la operación no se ve.
+ * Se coloca junto al nombre del FBO y se abre cuando ese nombre ya está elegido.
+ */
+export function fboServicesBesideName<
+  T extends { key: string; depends_on?: string; step_code?: string; sort_order: number },
+>(fields: T[]): T[] {
+  const anchor = fields.find((field) => field.key === 'fbo_name');
+  const sortOrder = anchor ? anchor.sort_order + 0.2 : 31.2;
+  return fields.map((field) => {
+    if (field.key !== 'fbo_services') return field;
+    return { ...field, depends_on: 'when:fbo_name', step_code: undefined, sort_order: sortOrder };
+  });
+}
+
+/** Opciones del formulario más los servicios cargados en la ficha de ese FBO. */
+export function servicesOfFbo(
+  fallback: LabeledOption[],
+  catalog: LabeledOption[],
+  fboCode: unknown,
+  selected: readonly string[],
+): LabeledOption[] {
+  const code = typeof fboCode === 'string' ? fboCode.trim() : '';
+  const owned = code ? catalog.filter((row) => (row.extra ?? '') === code) : [];
+  const known = new Set(fallback.map((row) => row.value));
+  const base = [
+    ...fallback,
+    ...owned
+      .filter((row) => !known.has(row.value))
+      .map(({ value, label }) => ({ value, label })),
+  ];
+  for (const row of base) known.add(row.value);
+  const kept = selected
+    .filter((value) => !known.has(value))
+    .map((value) => ({ value, label: value }));
+  return [...base, ...kept];
 }
 
 /** El alcance lo calcula el servidor. Enviarlo choca con el campo de solo lectura. */

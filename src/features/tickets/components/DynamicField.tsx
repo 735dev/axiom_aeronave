@@ -14,6 +14,7 @@ import {
   visibleConditionOptions,
   whenGateKey,
   isTruthyGate,
+  servicesOfFbo,
 } from '../utils/operationRules';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { busyDays, busyHours, freeDayCodes } from '../utils/occupation';
@@ -210,6 +211,13 @@ export function DynamicField({
     disabled: !gateKey,
   });
   const visibleByWhen = !gateKey || isTruthyGate(gateValue);
+  const watchesFboServices = field.key === 'fbo_services';
+  const fboServiceLoad = useCatalogLoad(watchesFboServices ? 'fbo_services' : undefined);
+  const fboNameValue = useWatch({
+    control,
+    name: 'fbo_name',
+    disabled: !watchesFboServices,
+  });
   const watchesRegime = field.key === 'aircraft';
   const regimeValue = useWatch({ control, name: 'regime', disabled: !watchesRegime });
   const sheets = useCatalogLoad(watchesRegime ? 'aircraft_sheets' : undefined);
@@ -240,6 +248,22 @@ export function DynamicField({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parentValue, catalogOptions.length, filtersByParent]);
+
+  const lastFboName = useRef(fboNameValue);
+  useEffect(() => {
+    if (!watchesFboServices || !fboServiceLoad.loaded || lastFboName.current === fboNameValue) return;
+    lastFboName.current = fboNameValue;
+    const current = getValues(field.key);
+    if (!Array.isArray(current) || current.length === 0) return;
+    const allowed = new Set(
+      servicesOfFbo(field.options ?? [], fboServiceLoad.options, fboNameValue, []).map(
+        (option) => option.value,
+      ),
+    );
+    const next = current.filter((item) => typeof item === 'string' && allowed.has(item));
+    if (next.length !== current.length) setValue(field.key, next, { shouldDirty: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fboNameValue, fboServiceLoad.loaded, fboServiceLoad.options, watchesFboServices]);
 
   const lastRegime = useRef(regimeValue);
   const regimePending = useRef(false);
@@ -343,7 +367,9 @@ export function DynamicField({
             const options =
               field.key === 'service_condition'
                 ? visibleConditionOptions(field.options ?? [], selected)
-                : (field.options ?? []);
+                : field.key === 'fbo_services'
+                  ? servicesOfFbo(field.options ?? [], fboServiceLoad.options, fboNameValue, selected)
+                  : (field.options ?? []);
             return (
               <div className="grid gap-1 rounded-md border border-border p-2 sm:grid-cols-2">
                 {options.map((option) => (

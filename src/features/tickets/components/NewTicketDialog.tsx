@@ -19,7 +19,7 @@ import { DynamicForm } from './DynamicForm';
 import { Extraction, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { firstPassportTripIssue, passportTripCopy, passportTripIssue } from '../passengers/passportExpiry';
-import { headcountTotal, omitSystemFields } from '../utils/operationRules';
+import { fboServicesBesideName, headcountTotal, omitSystemFields } from '../utils/operationRules';
 import { listOwnsPeople } from '../utils/passengerMode';
 import { alreadyKnown, heldByParent } from '../utils/stepFields';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -372,7 +372,7 @@ export function NewTicketDialog({
               />
             )}
             <DynamicForm
-              fields={selected.fields.filter(
+              fields={fboServicesBesideName(selected.fields).filter(
                 (field) =>
                   !field.step_code &&
                   !alreadyKnown(field, selected.code) &&
