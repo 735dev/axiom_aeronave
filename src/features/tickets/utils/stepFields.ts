@@ -101,10 +101,7 @@ export interface StepViewer {
   canActForOthers?: boolean;
 }
 
-/**
- * Un rol que no ve todo el ticket solo recibe los pasos de su rol.
- * Fuera de Caracas, el piloto o el copiloto también carga el apoyo en tierra.
- */
+/** Un rol que no ve todo el ticket solo recibe los pasos de su rol. */
 const FBO_STEPS = new Set(['avsec', 'sign_avsec']);
 
 /** AVSEC entra solo cuando la salida va por un FBO. */
@@ -121,15 +118,7 @@ export function visibleSteps<T extends { code: string; role_id?: string | null }
   viewer: StepViewer,
 ): T[] {
   if (viewer.sees_full_ticket !== false || viewer.canActForOthers) return steps;
-  const base = viewer.location?.trim().toLowerCase() ?? '';
-  const coversGround =
-    (viewer.role_code === 'pilot' || viewer.role_code === 'copilot') &&
-    base !== '' &&
-    base !== 'caracas';
-  return steps.filter((step) => {
-    if (!step.role_id || step.role_id === viewer.role_id) return true;
-    return coversGround && step.code === 'ground';
-  });
+  return steps.filter((step) => !step.role_id || step.role_id === viewer.role_id);
 }
 
 export function stepOwnedKeys(

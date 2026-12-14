@@ -171,7 +171,7 @@ describe('visibleSteps', () => {
     ).toEqual(['diagnosis', 'open']);
   });
 
-  it('fuera de Caracas el piloto también ve el apoyo en tierra', () => {
+  it('el piloto no ve el apoyo en tierra, ni en Charallave ni en Caracas', () => {
     const away = visibleSteps(flow, {
       role_id: 'pilot',
       role_code: 'pilot',
@@ -184,7 +184,7 @@ describe('visibleSteps', () => {
       location: 'Caracas',
       sees_full_ticket: false,
     }).map((step) => step.code);
-    expect(away).toEqual(['report', 'ground', 'open']);
+    expect(away).toEqual(['report', 'open']);
     expect(home).toEqual(['report', 'open']);
   });
 });
