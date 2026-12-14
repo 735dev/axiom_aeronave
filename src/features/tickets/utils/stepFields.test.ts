@@ -8,6 +8,7 @@ import {
   heldByParent,
   statusRoleIds,
   applicableSteps,
+  ownStepFields,
   stepOwnedKeys,
   visibleSteps,
 } from './stepFields';
@@ -186,6 +187,38 @@ describe('visibleSteps', () => {
     }).map((step) => step.code);
     expect(away).toEqual(['report', 'open']);
     expect(home).toEqual(['report', 'open']);
+  });
+});
+
+describe('ownStepFields', () => {
+  const steps = [
+    { code: 'report', role_id: 'pilot' },
+    { code: 'diagnosis', role_id: 'maintenance' },
+    { code: 'commercial', role_id: 'executive' },
+  ];
+  const fields = [
+    field('has_finding', { step_code: 'report' }),
+    field('description', { step_code: 'report' }),
+    field('corrective_action', { step_code: 'diagnosis' }),
+    field('quotes', { step_code: 'commercial' }),
+  ];
+
+  it('deja la falla al piloto y el diagnóstico a mantenimiento', () => {
+    expect(
+      ownStepFields(fields, steps, { role_id: 'pilot', sees_full_ticket: false }).map(
+        (item) => item.key,
+      ),
+    ).toEqual(['has_finding', 'description']);
+    expect(
+      ownStepFields(fields, steps, { role_id: 'ground', sees_full_ticket: false }).map(
+        (item) => item.key,
+      ),
+    ).toEqual([]);
+    expect(
+      ownStepFields(fields, steps, { role_id: 'maintenance', sees_full_ticket: false }).map(
+        (item) => item.key,
+      ),
+    ).toEqual(['corrective_action']);
   });
 });
 

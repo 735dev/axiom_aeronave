@@ -24,6 +24,7 @@ import {
   alreadyKnown,
   applicableSteps,
   heldByParent,
+  ownStepFields,
   stepOwnedKeys,
   visibleSteps,
 } from '../utils/stepFields';
@@ -130,9 +131,14 @@ export function TicketDetailPage() {
     Boolean(parentOperation?.type_is_root && parentType);
   const operationFields = fboServicesBesideName(parentType?.fields ?? []);
   const parentKeys = new Set(operationFields.map((field) => field.key));
-  const reportFields = formFields.filter(
-    (field) =>
-      !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
+  const reportFields = ownStepFields(
+    formFields.filter(
+      (field) =>
+        !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
+    ),
+    type?.steps ?? [],
+    flowViewer,
+    ticket.payload,
   );
   const shownLoose = looseFields.filter(
     (field) =>

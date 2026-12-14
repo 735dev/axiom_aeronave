@@ -121,6 +121,22 @@ export function visibleSteps<T extends { code: string; role_id?: string | null }
   return steps.filter((step) => !step.role_id || step.role_id === viewer.role_id);
 }
 
+/** Campos del reporte que este rol llena. El paso de otro rol no se muestra. */
+export function ownStepFields<T extends { step_code?: string | null }>(
+  fields: T[],
+  steps: Array<{ code: string; role_id?: string | null }>,
+  viewer: StepViewer,
+  payload?: { fbo_processed?: unknown } | null,
+): T[] {
+  const codes = new Set(
+    applicableSteps(visibleSteps(steps, viewer), payload).map((step) => step.code),
+  );
+  return fields.filter((field) => {
+    const code = field.step_code?.trim();
+    return Boolean(code && codes.has(code));
+  });
+}
+
 export function stepOwnedKeys(
   fields: FieldDef[],
   steps: Pick<StepDef, 'code'>[],

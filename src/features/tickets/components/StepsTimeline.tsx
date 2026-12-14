@@ -70,15 +70,7 @@ export function StepsTimeline({
     const isMine = !step.role_id || step.role_id === user?.role_id;
     // La firma es personal: decide_any no la abre.
     if (step.requires_signature) return isMine;
-    if (isMine || canDecideAny) return true;
-    // En Caracas lo carga tierra. En otra sede, el piloto o el copiloto.
-    const base = user?.location?.trim().toLowerCase() ?? '';
-    return (
-      step.code === 'ground' &&
-      (user?.role_code === 'pilot' || user?.role_code === 'copilot') &&
-      base !== '' &&
-      base !== 'caracas'
-    );
+    return isMine || canDecideAny;
   };
   const decided = new Set(decisions.map((item) => item.step_code));
   const canOpenNow = (step: (typeof sorted)[number]) =>
