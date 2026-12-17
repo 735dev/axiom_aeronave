@@ -11,6 +11,7 @@ import { NewTicketDialog } from '../components/NewTicketDialog';
 import { TicketEditDialog } from '../components/TicketEditDialog';
 import { TotalsPanel } from '../components/TotalsPanel';
 import { AttachmentsPanel } from '../components/AttachmentsPanel';
+import { OpenAttachment } from '../components/OpenAttachment';
 import { scansReceipts } from '../utils/prepareFile';
 import { PassengersPanel } from '../components/PassengersPanel';
 import { ClientSelect } from '../components/ClientSelect';
@@ -797,14 +798,14 @@ export function TicketDetailPage() {
                   ticketId={ticket.id}
                   clientId={ticket.client_id}
                   canManage={can(PERMISSIONS.invoicesManage)}
-                  operatedLine={
-                    operatedMinutes(ticket.payload) == null
-                      ? null
-                      : t('tickets.actt.line', {
-                          minutes: operatedMinutes(ticket.payload),
-                          actt: acttFromMinutes(operatedMinutes(ticket.payload) as number),
-                        })
-                  }
+                  operatedLine={(() => {
+                    const minutes = operatedMinutes(ticket.payload);
+                    if (minutes == null) return null;
+                    return t('tickets.actt.line', {
+                      minutes,
+                      actt: acttFromMinutes(minutes),
+                    });
+                  })()}
                 />
               </CardContent>
             </Card>
@@ -938,9 +939,12 @@ export function TicketDetailPage() {
                   <ul className="space-y-1">
                     {children.flatMap((child) =>
                       (child.files ?? []).map((file) => (
-                        <li key={file.id} className="text-sm">
-                          <span className="text-muted-foreground">{child.code} · </span>
-                          {file.name}
+                        <li key={file.id} className="flex flex-wrap items-center gap-2 text-sm">
+                          <span className="min-w-0 flex-1 truncate">
+                            <span className="text-muted-foreground">{child.code} · </span>
+                            {file.name}
+                          </span>
+                          <OpenAttachment ticketId={child.id} fileId={file.id} name={file.name} />
                         </li>
                       )),
                     )}

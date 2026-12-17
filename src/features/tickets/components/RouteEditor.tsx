@@ -466,11 +466,6 @@ export function RouteEditor({
     );
   }
 
-  function placeLabel(code: string) {
-    const hit = airports.find((option) => option.value === code);
-    return hit?.label || code;
-  }
-
   function clashFields(clash: (typeof clashes)[number]) {
     return {
       ...clash,
