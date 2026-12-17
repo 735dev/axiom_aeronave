@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Camera, Check, Paperclip, ScanLine, TriangleAlert } from 'lucide-react';
 import { uploadAttachment } from '../api/ticketsApi';
 import { AttachmentImage } from './AttachmentImage';
+import { OpenAttachment } from './OpenAttachment';
 import { AttachmentRejected, MAX_FILES_PER_RECORD, toAttachmentInput } from '../utils/prepareFile';
 import { capturePhoto } from '../utils/capturePhoto';
 import { Attachment } from '../types/ticket.types';
@@ -185,6 +186,7 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, on
                   {t('attachments.unreadable')}
                 </Badge>
               )}
+              <OpenAttachment ticketId={ticketId} fileId={file.id} name={file.name} />
             </li>
           ))}
         </ul>

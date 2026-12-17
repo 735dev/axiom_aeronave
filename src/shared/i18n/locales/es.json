@@ -1051,7 +1051,8 @@
     "pendingReview": "Por validar",
     "validated": "Validado",
     "unreadable": "Ilegible",
-    "empty": "Sin comprobantes"
+    "empty": "Sin comprobantes",
+    "view": "Ver"
   },
   "passengerSearch": {
     "title": "En qué operaciones viajó una persona",

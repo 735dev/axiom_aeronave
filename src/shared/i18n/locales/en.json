@@ -1051,7 +1051,8 @@
     "pendingReview": "To validate",
     "validated": "Validated",
     "unreadable": "Unreadable",
-    "empty": "No receipts"
+    "empty": "No receipts",
+    "view": "View"
   },
   "passengerSearch": {
     "title": "Which operations a person flew on",

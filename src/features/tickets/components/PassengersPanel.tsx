@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { IdCard, Plus, Trash2, UserRound } from 'lucide-react';
+import { Eye, IdCard, Plus, Trash2, UserRound } from 'lucide-react';
 import { getPassengers } from '../api/ticketsApi';
 import { apiAxios } from '@/shared/api/api';
 import { handleErrorAxios, handleMessageAxios, isSuccessfully } from '@/shared/api/handlers';
 import { getClientPeople } from '../api/passengersApi';
-import { getPersons } from '@/features/clients/api';
+import { fetchPersonFile, getPersons } from '@/features/clients/api';
 import { Person } from '@/features/clients/types';
 import { cedulaShapeIssue, passportShapeIssue } from '@/features/clients/documentKind';
 import {
@@ -108,15 +108,48 @@ async function putPassengers(ticketId: string, people: Passenger[], day: string)
 
 function DocumentList({ person }: { person: Passenger }) {
   const t = useT();
+  const [opening, setOpening] = useState<string | null>(null);
   const docs = mergeDocuments(person);
   if (docs.length === 0) return null;
+
+  const openFile = async (stored: string) => {
+    if (!person.person_id) return;
+    setOpening(stored);
+    try {
+      const res = await fetchPersonFile(person.person_id, stored);
+      if (!res.ok) {
+        notify.fromApiError(res);
+        return;
+      }
+      const url = URL.createObjectURL(res.data);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } finally {
+      setOpening(null);
+    }
+  };
+
   return (
     <div>
       <p className="text-[11px] text-muted-foreground">{t('passengers.documents')}</p>
-      <ul className="text-sm" data-testid="passenger-documents">
+      <ul className="space-y-1 text-sm" data-testid="passenger-documents">
         {docs.map((doc) => (
-          <li key={`${doc.kind}-${doc.number}`} className="data">
-            {t(docLabel(doc.kind))}: {doc.number}
+          <li key={`${doc.kind}-${doc.number}`} className="flex flex-wrap items-center gap-2">
+            <span className="data min-w-0 flex-1">
+              {t(docLabel(doc.kind))}: {doc.number}
+            </span>
+            {person.person_id && doc.file_name && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={opening === doc.file_name}
+                aria-label={`${t('attachments.view')}: ${doc.number}`}
+                onClick={() => void openFile(doc.file_name as string)}
+              >
+                <Eye className="h-4 w-4" />
+                {t('attachments.view')}
+              </Button>
+            )}
           </li>
         ))}
       </ul>

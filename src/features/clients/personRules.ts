@@ -6,6 +6,8 @@ export interface AttachedDocument {
   kind: string;
   number: string;
   label?: string | null;
+  /** Stored file name on the person, when the document has an archived file. */
+  file_name?: string | null;
 }
 
 export const DOCUMENT_KINDS = ['cedula', 'passport', 'birth_record', 'notarized_permit', 'other'] as const;
@@ -94,7 +96,12 @@ export function mergeDocuments(input: {
 }): AttachedDocument[] {
   const found: AttachedDocument[] = [];
   const seen = new Set<string>();
-  const add = (kind: string, number?: string | null, label?: string | null) => {
+  const add = (
+    kind: string,
+    number?: string | null,
+    label?: string | null,
+    fileName?: string | null,
+  ) => {
     const value = (number || '').trim();
     if (!value) return;
     const key = `${kind}:${value.toLowerCase()}`;
@@ -102,9 +109,12 @@ export function mergeDocuments(input: {
     seen.add(key);
     const item: AttachedDocument = { kind, number: value };
     if (label?.trim()) item.label = label.trim();
+    if (fileName?.trim()) item.file_name = fileName.trim();
     found.push(item);
   };
-  for (const item of input.documents ?? []) add(item.kind, item.number, item.label);
+  for (const item of input.documents ?? []) {
+    add(item.kind, item.number, item.label, item.file_name);
+  }
   add('cedula', input.document);
   add('passport', input.passport_number);
   add('birth_record', input.birth_record);

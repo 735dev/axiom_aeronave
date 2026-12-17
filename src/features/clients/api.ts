@@ -72,6 +72,22 @@ export async function createPerson(input: PersonPayload): Promise<ApiResult<Pers
   }
 }
 
+/** Authenticated bytes of a person's archived document. The new tab cannot send the token. */
+export async function fetchPersonFile(id: string, stored: string): Promise<ApiResult<Blob>> {
+  try {
+    const res = await apiAxios.get({
+      url: `/persons/${id}/files/${encodeURIComponent(stored)}/`,
+      config: { responseType: 'blob' },
+    });
+    if (res.status >= 200 && res.status < 300 && res.data instanceof Blob) {
+      return { ok: true, data: res.data };
+    }
+    return handleMessageAxios(res.data);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
 export async function uploadPersonFile(
   id: string,
   kind: string,
