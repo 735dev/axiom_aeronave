@@ -17,14 +17,18 @@ export function OpenAttachment({ ticketId, fileId, name }: Props) {
   const [busy, setBusy] = useState(false);
 
   const open = async () => {
+    // Open during the click. A tab created after the request is blocked.
+    const tab = window.open('', '_blank');
     setBusy(true);
     try {
       const res = await getAttachmentLink(ticketId, fileId);
-      if (!res.ok) {
-        notify.fromApiError(res);
+      if (!res.ok || !tab) {
+        tab?.close();
+        if (!res.ok) notify.fromApiError(res);
         return;
       }
-      window.open(res.data.url, '_blank', 'noopener,noreferrer');
+      tab.opener = null;
+      tab.location.href = res.data.url;
     } finally {
       setBusy(false);
     }
@@ -36,6 +40,7 @@ export function OpenAttachment({ ticketId, fileId, name }: Props) {
       size="sm"
       variant="outline"
       disabled={busy}
+      data-testid="open-attachment"
       aria-label={`${t('attachments.view')}: ${name}`}
       onClick={() => void open()}
     >

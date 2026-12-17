@@ -114,15 +114,18 @@ function DocumentList({ person }: { person: Passenger }) {
 
   const openFile = async (stored: string) => {
     if (!person.person_id) return;
+    const tab = window.open('', '_blank');
     setOpening(stored);
     try {
       const res = await fetchPersonFile(person.person_id, stored);
-      if (!res.ok) {
-        notify.fromApiError(res);
+      if (!res.ok || !tab) {
+        tab?.close();
+        if (!res.ok) notify.fromApiError(res);
         return;
       }
       const url = URL.createObjectURL(res.data);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      tab.opener = null;
+      tab.location.href = url;
     } finally {
       setOpening(null);
     }
