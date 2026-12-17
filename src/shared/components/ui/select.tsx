@@ -11,7 +11,16 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 
-export type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement>;
+export type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement> & {
+  /** Muestra un campo para filtrar las opciones por nombre o código. */
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  searchEmpty?: string;
+};
+
+function fold(value: string): string {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+}
 
 interface Choice {
   value: string;
@@ -64,6 +73,9 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       onChange,
       onBlur,
       'aria-label': ariaLabel,
+      searchable,
+      searchPlaceholder,
+      searchEmpty,
     },
     ref,
   ) => {
@@ -73,10 +85,20 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
     const current = controlled ?? uncontrolled;
     const [open, setOpen] = useState(false);
     const [openUp, setOpenUp] = useState(false);
+    const [query, setQuery] = useState('');
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
+    const searchRef = useRef<HTMLInputElement>(null);
     const selected = choices.find((choice) => choice.value === current);
     const shown = selected?.label || '';
+    const needle = fold(query.trim());
+    const visible = needle
+      ? choices.filter(
+          (choice) =>
+            choice.value !== '' &&
+            (fold(choice.label).includes(needle) || fold(choice.value).includes(needle)),
+        )
+      : choices;
 
     useEffect(() => {
       if (!open) return;
@@ -88,11 +110,12 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       };
       document.addEventListener('mousedown', onPointer);
       document.addEventListener('keydown', onKey);
+      if (searchable) searchRef.current?.focus();
       return () => {
         document.removeEventListener('mousedown', onPointer);
         document.removeEventListener('keydown', onKey);
       };
-    }, [open]);
+    }, [open, searchable]);
 
     const setRefs = (node: HTMLButtonElement | null) => {
       (buttonRef as { current: HTMLButtonElement | null }).current = node;
@@ -102,6 +125,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
 
     const pick = (next: string) => {
       setUncontrolled(next);
+      setQuery('');
       setOpen(false);
       onChange?.({ target: { value: next, name } } as ChangeEvent<HTMLSelectElement>);
     };
@@ -111,8 +135,9 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       const rect = buttonRef.current?.getBoundingClientRect();
       if (rect) {
         const roomBelow = window.innerHeight - rect.bottom;
-        setOpenUp(roomBelow < 220 && rect.top > roomBelow);
+        setOpenUp(roomBelow < (searchable ? 320 : 220) && rect.top > roomBelow);
       }
+      setQuery('');
       setOpen((was) => !was);
     };
 
@@ -140,14 +165,40 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         </button>
         {open && (
-          <ul
-            role="listbox"
+          <div
             className={cn(
-              'absolute z-30 max-h-60 w-full overflow-y-auto rounded-lg border border-border bg-card py-1 shadow-lg',
+              'absolute z-30 w-full rounded-lg border border-border bg-card shadow-lg',
               openUp ? 'bottom-full mb-1' : 'top-full mt-1',
             )}
           >
-            {choices.map((choice) => {
+            {searchable && (
+              <div className="border-b border-border p-2">
+                <input
+                  ref={searchRef}
+                  value={query}
+                  aria-label={searchPlaceholder}
+                  placeholder={searchPlaceholder}
+                  className="h-11 w-full rounded-md border border-input bg-secondary px-3 text-sm focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none"
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      const hit = visible.find((choice) => choice.value !== '' && !choice.disabled);
+                      if (!hit) return;
+                      event.preventDefault();
+                      pick(hit.value);
+                    }
+                  }}
+                />
+              </div>
+            )}
+          <ul
+            role="listbox"
+            className="max-h-60 overflow-y-auto py-1"
+          >
+            {searchable && needle && visible.length === 0 && (
+              <li className="px-3.5 py-2 text-sm text-muted-foreground">{searchEmpty}</li>
+            )}
+            {visible.map((choice) => {
               const active = choice.value === current;
               return (
                 <li key={`${choice.value}:${choice.label}`} role="option" aria-selected={active}>
@@ -176,6 +227,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
               );
             })}
           </ul>
+          </div>
         )}
       </div>
     );

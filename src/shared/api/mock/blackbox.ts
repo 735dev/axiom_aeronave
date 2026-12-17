@@ -41,6 +41,7 @@ const TYPE_BY_FIELD: Record<string, string> = {
   support: 'comprobante',
   photo: 'evidencia_tecnica',
   manifest: 'manifiesto',
+  attachments: 'adjunto',
   approval: 'permiso_inac',
   passport: 'pasaporte',
 };

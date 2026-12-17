@@ -32,14 +32,16 @@ export const DialogContent = forwardRef<
       className={cn(
         // Centered without `transform`. The wrapper is pointer-events-none, so the
         // card must opt back in or the form cannot be clicked.
-        'pointer-events-auto relative z-50 m-auto h-fit w-full max-w-lg',
-        'rounded-md border border-border bg-card p-5 shadow-2xl shadow-black/40',
+        // Stay inside the viewport. A long form scrolls in the card
+        // instead of dropping the actions below the screen.
+        'pointer-events-auto relative z-50 m-auto h-fit w-full max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto',
+        'rounded-md border border-border bg-card p-5 shadow-2xl shadow-black/40 sm:max-h-[calc(100dvh-3rem)]',
         className,
       )}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 opacity-70 hover:opacity-100">
+      <DialogPrimitive.Close className="absolute right-4 top-4 z-20 opacity-70 hover:opacity-100">
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>

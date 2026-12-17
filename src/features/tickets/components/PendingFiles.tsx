@@ -14,6 +14,8 @@ interface Props {
   disabled?: boolean;
   /** Endereza la foto como comprobante. Una evidencia se guarda tal cual. */
   scan?: boolean;
+  /** Título del bloque. En una operación son adjuntos; en un gasto, comprobantes. */
+  titleKey?: string;
 }
 
 /**
@@ -22,7 +24,7 @@ interface Props {
  * Es lo que permite fotografiar el comprobante y crear el gasto en un solo
  * paso, también sin señal: el registro y su foto viajan juntos en la cola.
  */
-export function PendingFiles({ files, onChange, disabled, scan }: Props) {
+export function PendingFiles({ files, onChange, disabled, scan, titleKey }: Props) {
   const t = useT();
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -56,7 +58,7 @@ export function PendingFiles({ files, onChange, disabled, scan }: Props) {
 
   return (
     <div className="mb-4 space-y-2">
-      <p className="label-strip">{t('attachments.optionalTitle')}</p>
+      <p className="label-strip">{t(titleKey ?? 'attachments.optionalTitle')}</p>
 
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2">

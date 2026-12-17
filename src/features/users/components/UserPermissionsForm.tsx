@@ -3,6 +3,7 @@ import { Minus, Plus, ShieldCheck } from 'lucide-react';
 import { AppUser } from '../types/user.types';
 import { updateUser } from '../api/usersApi';
 import { getPermissionOptions, PermissionOption } from '@/shared/auth/accessApi';
+import { groupModulePermissions, isExclusiveCreate, scopeLabel } from '@/shared/auth/permissionGroups';
 import { apiAxios } from '@/shared/api/api';
 import { isSuccessfully } from '@/shared/api/handlers';
 import { Badge } from '@/shared/components/ui/badge';
@@ -103,49 +104,61 @@ export function UserPermissionsForm({ user, onSuccess, onClose }: Props) {
               {t(`modules.${moduleCode}`)}
             </div>
             <ul className="divide-y divide-border">
-              {(byModule[moduleCode] ?? []).map((permission) => {
-                const fromRole = rolePermissions.includes(permission.code);
-                const isRevoked = revoked.includes(permission.code);
-                const isGranted = granted.includes(permission.code);
-                const has = (fromRole && !isRevoked) || isGranted;
+              {groupModulePermissions(byModule[moduleCode] ?? []).flatMap((group) => {
+                const rows = group.base ? [group.base, ...group.scopes] : group.scopes;
+                return rows.map((permission) => {
+                  const fromRole = rolePermissions.includes(permission.code);
+                  const isRevoked = revoked.includes(permission.code);
+                  const isGranted = granted.includes(permission.code);
+                  const has = (fromRole && !isRevoked) || isGranted;
+                  const nested = permission.code !== group.code;
 
-                return (
-                  <li
-                    key={permission.code}
-                    className="flex items-center justify-between gap-3 px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <p className={cn('text-sm', !has && 'text-muted-foreground')}>
-                        {permission.name}
-                      </p>
-                      <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <code>{permission.code}</code>
-                        {fromRole && !isRevoked && <Badge>{t('users.fromRole')}</Badge>}
-                        {isGranted && <Badge variant="success">{t('users.granted')}</Badge>}
-                        {isRevoked && <Badge variant="danger">{t('users.revoked')}</Badge>}
-                      </p>
-                    </div>
-
-                    <Button
-                      size="sm"
-                      variant={has ? 'ghost' : 'outline'}
-                      className="shrink-0"
-                      onClick={() => toggle(permission.code)}
-                    >
-                      {has ? (
-                        <>
-                          <Minus className="h-4 w-4" />
-                          {t('users.take')}
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="h-4 w-4" />
-                          {t('users.give')}
-                        </>
+                  return (
+                    <li
+                      key={permission.code}
+                      className={cn(
+                        'flex items-center justify-between gap-3 px-3 py-2',
+                        nested && 'bg-muted/40 pl-8',
                       )}
-                    </Button>
-                  </li>
-                );
+                    >
+                      <div className="min-w-0">
+                        <p className={cn('text-sm', !has && 'text-muted-foreground')}>
+                          {nested ? scopeLabel(permission.name) : permission.name}
+                        </p>
+                        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <code>{permission.code}</code>
+                          {fromRole && !isRevoked && <Badge>{t('users.fromRole')}</Badge>}
+                          {isGranted && <Badge variant="success">{t('users.granted')}</Badge>}
+                          {isRevoked && <Badge variant="danger">{t('users.revoked')}</Badge>}
+                        </p>
+                        {isExclusiveCreate(permission.code) && (
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {t('roles.exclusiveCreate')}
+                          </p>
+                        )}
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant={has ? 'ghost' : 'outline'}
+                        className="shrink-0"
+                        onClick={() => toggle(permission.code)}
+                      >
+                        {has ? (
+                          <>
+                            <Minus className="h-4 w-4" />
+                            {t('users.take')}
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="h-4 w-4" />
+                            {t('users.give')}
+                          </>
+                        )}
+                      </Button>
+                    </li>
+                  );
+                });
               })}
             </ul>
           </div>

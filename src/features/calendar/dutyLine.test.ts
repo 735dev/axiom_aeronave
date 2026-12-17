@@ -42,8 +42,8 @@ describe('duty line', () => {
           {
             step_code: 'planning',
             step_name: 'Planificación',
-            role_code: 'operations',
-            role_name: 'Operaciones',
+            role_code: 'pilot',
+            role_name: 'Piloto',
             full_name: null,
             pending: ['Planificación'],
           },

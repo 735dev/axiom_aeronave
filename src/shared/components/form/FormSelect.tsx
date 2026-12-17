@@ -18,6 +18,9 @@ interface FormSelectProps<T extends FieldValues> {
   labelClassName?: string;
   numeric?: boolean;
   disabled?: boolean;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  searchEmpty?: string;
 }
 
 export function FormSelect<T extends FieldValues>({
@@ -29,6 +32,9 @@ export function FormSelect<T extends FieldValues>({
   labelClassName,
   numeric,
   disabled,
+  searchable,
+  searchPlaceholder,
+  searchEmpty,
 }: FormSelectProps<T>) {
   const { control } = useFormContext<T>();
   const t = useT();
@@ -45,6 +51,9 @@ export function FormSelect<T extends FieldValues>({
             {...field}
             className={controlClassName}
             disabled={disabled}
+            searchable={searchable}
+            searchPlaceholder={searchPlaceholder}
+            searchEmpty={searchEmpty}
             value={field.value ?? ''}
             onChange={(e) => field.onChange(numeric ? Number(e.target.value) : e.target.value)}
           >

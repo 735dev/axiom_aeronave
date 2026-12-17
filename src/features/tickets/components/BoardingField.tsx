@@ -88,6 +88,9 @@ export function BoardingField({
               <LabeledField label={t('tickets.boarding.airport')}>
                 <Select
                   aria-label={t('tickets.boarding.airport')}
+                  searchable
+                  searchPlaceholder={t('tickets.route.airportSearch')}
+                  searchEmpty={t('tickets.route.airportEmpty')}
                   disabled={readOnly}
                   className={controlClass}
                   value={row.airport}
@@ -97,7 +100,7 @@ export function BoardingField({
                   {row.airport && !known && <option value={row.airport}>{row.airport}</option>}
                   {airports.map((option) => (
                     <option key={option.value} value={option.value}>
-                      {option.label}
+                      {`${option.value} · ${option.label}`}
                     </option>
                   ))}
                 </Select>

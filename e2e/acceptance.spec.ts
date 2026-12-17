@@ -71,7 +71,6 @@ async function decideAll(api: Api, ticketId: string, steps: string[], decision =
 }
 
 const s = {
-  ops: 'operaciones@transvalor.com',
   pilot: 'piloto@transvalor.com',
   maint: 'mantenimiento@transvalor.com',
   ground: 'tierra@transvalor.com',
@@ -91,7 +90,7 @@ const SIGNING = [
 
 test('una operación real recorre el ciclo completo (Alcance §12)', async ({ browser }) => {
   const su = await Api.as(s.super);
-  const ops = await Api.as(s.ops);
+  const general = await Api.as(s.general);
   const pilot = await Api.as(s.pilot);
   const maint = await Api.as(s.maint);
   const ground = await Api.as(s.ground);
@@ -105,9 +104,9 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
   let expenseCode = '';
   let reportId = '';
 
-  // 1. Gerencia de Operaciones crea la operación y los usuarios ven su misión en el teléfono.
+  // 1. Gerencia General abre la operación y el piloto ve su misión en el teléfono.
   await test.step('1. crea la operación y el piloto ve su misión en el teléfono', async () => {
-    const page = await sessionAs(browser, s.ops);
+    const page = await sessionAs(browser, s.general);
     await page
       .getByRole('button', { name: /Nuevo|Nueva/ })
       .first()
@@ -224,7 +223,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     );
     expect(blocked.status).toBe(422);
 
-    const page = await sessionAs(browser, s.ops);
+    const page = await sessionAs(browser, s.general);
     await page.goto(`/tickets/${expenseId}`);
     await expect(page.getByText('Gasto mayor a 500 USD requiere autorización')).toBeVisible();
     await expect(page.getByTestId('authorization-stamp')).toHaveCount(0);
@@ -296,7 +295,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
   // 7. El INAC sigue pendiente: el sistema avisa y no deja cerrar.
   let inacId = '';
   await test.step('7. el permiso INAC pendiente avisa y bloquea el cierre', async () => {
-    const page = await sessionAs(browser, s.ops);
+    const page = await sessionAs(browser, s.pilot);
     await page.goto(`/tickets/${opId}`);
     await page
       .getByRole('button', { name: /Agregar/ })
@@ -316,13 +315,16 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     await page.goto('/avisos');
     await expect(page.getByText('Permiso INAC pendiente').first()).toBeVisible();
 
-    await page.goto(`/tickets/${opId}`);
-    await expect(page.getByTestId('closing-blockers')).toBeVisible();
-    await expect(page.getByTestId('close-operation')).toBeDisabled();
     await page.context().close();
 
+    const desk = await sessionAs(browser, s.admin);
+    await desk.goto(`/tickets/${opId}`);
+    await expect(desk.getByTestId('closing-blockers')).toBeVisible();
+    await expect(desk.getByTestId('close-operation')).toBeDisabled();
+    await desk.context().close();
+
     // El servidor no tiene otra puerta: el cambio de estado también se rechaza.
-    const refused = await ops.call('PATCH', `/tickets/${opId}/`, { status_code: 'closed' }, false);
+    const refused = await admin.call('PATCH', `/tickets/${opId}/`, { status_code: 'closed' }, false);
     expect(refused.status).toBe(422);
     const still = (await su.get(`/tickets/${opId}/`)).data;
     expect(still.status_code).not.toBe('closed');
@@ -330,18 +332,21 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
 
   // 8. El manifiesto de pasajeros queda ligado a la operación.
   await test.step('8. el manifiesto de pasajeros queda ligado a la operación', async () => {
-    const page = await sessionAs(browser, s.ops);
+    const page = await sessionAs(browser, s.pilot);
     await page.goto(`/tickets/${opId}`);
-    await page.getByRole('button', { name: /Agregar pasajero/ }).click();
+    await page.getByRole('button', { name: /Agregar persona/ }).click();
     await page.getByPlaceholder('Nombre y apellido').last().fill('María José Pérez');
     await page.getByPlaceholder('Documento').last().fill('V-12.345.678');
     // El botón del manifiesto es el primero; el último es el de los datos de la operación.
     await page.getByRole('button', { name: 'Guardar' }).first().click();
     await expect(page.getByText('Manifiesto actualizado')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Pasajeros' })).toHaveCount(0);
-    await page.goto('/pasajeros');
-    await expect(page).toHaveURL(/\/tickets/);
+    await expect(page.getByRole('link', { name: 'Pasajeros' })).toBeVisible();
     await page.context().close();
+
+    const hidden = await sessionAs(browser, s.maint);
+    await hidden.goto('/pasajeros');
+    await expect(hidden).toHaveURL(/\/tickets/);
+    await hidden.context().close();
 
     const manifest = (await su.get(`/tickets/${opId}/passengers/`)).data;
     expect(manifest).toHaveLength(1);
@@ -390,8 +395,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     await su.patch(`/tickets/${reportId}/`, { status_code: 'solved' });
     await decideAll(su, inacId, ['request', 'payment', 'approval']);
     await su.patch(`/tickets/${inacId}/`, { status_code: 'approved' });
-    await decideAll(ops, opId, ['planning']);
-    await decideAll(pilot, opId, ['requirements', 'technical']);
+    await decideAll(pilot, opId, ['planning', 'requirements', 'technical']);
     await decideAll(ground, opId, ['ground']);
 
     // Cada firmante carga su rúbrica en su perfil y firma su paso; el cierre exige las cuatro.
@@ -402,10 +406,10 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
       await api.patch('/auth/me/signature/', { signature_url: signature });
       signers.set(step, api);
     }
-    // Quien cierra (Operaciones) también tiene su rúbrica.
-    await ops.patch('/auth/me/signature/', { signature_url: signature });
+    // Quien sella (Administración) también tiene su rúbrica.
+    await admin.patch('/auth/me/signature/', { signature_url: signature });
 
-    const page = await sessionAs(browser, s.ops);
+    const page = await sessionAs(browser, s.admin);
     await page.goto(`/tickets/${opId}`);
     const totals = page.getByTestId('closing-totals');
     await expect(totals).toContainText('USD');
@@ -426,14 +430,14 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     await page.context().close();
 
     // La última firma, la de gerencia general, por la interfaz.
-    const general = await sessionAs(browser, s.general);
-    await general.goto(`/tickets/${opId}`);
-    await expect(general.getByTestId('sign-sign_general')).toBeEnabled();
-    await general.getByTestId('sign-sign_general').click();
-    await expect(general.getByTestId('signer-sign_general')).toHaveAttribute('data-state', 'signed');
-    await general.context().close();
+    const generalPage = await sessionAs(browser, s.general);
+    await generalPage.goto(`/tickets/${opId}`);
+    await expect(generalPage.getByTestId('sign-sign_general')).toBeEnabled();
+    await generalPage.getByTestId('sign-sign_general').click();
+    await expect(generalPage.getByTestId('signer-sign_general')).toHaveAttribute('data-state', 'signed');
+    await generalPage.context().close();
 
-    const closer = await sessionAs(browser, s.ops);
+    const closer = await sessionAs(browser, s.admin);
     await closer.goto(`/tickets/${opId}`);
     await expect(closer.getByTestId('close-operation')).toBeEnabled();
     await closer.getByTestId('close-operation').click();
@@ -466,7 +470,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
   await test.step('10. administración concilia el período', async () => {
     // Otra operación del mismo mes con un gasto sin comprobante: la diferencia que hay que señalar.
     const other = (
-      await ops.post('/tickets/', {
+      await general.post('/tickets/', {
         type_code: 'operation',
         title: 'Operación con gasto sin soporte',
         payload: {
@@ -548,9 +552,9 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
       (await su.get(`/audit/?entity=ticket&entity_id=${id}&limit=100`)).data.data as Event[];
     const op = await trailOf(opId);
     // Quién creó la operación y quién la cerró, con hora.
-    expect(op.find((e) => e.action === 'create')!.actor_role).toBe('Gerencia de Operaciones');
+    expect(op.find((e) => e.action === 'create')!.actor_role).toBe('Gerencia General');
     const closing = op.find((e) => e.action === 'status_change' && /→ Cerrada/.test(e.summary));
-    expect(closing?.actor_role).toBe('Gerencia de Operaciones');
+    expect(closing?.actor_role).toBe('Administración');
     // El intento de editar la operación ya cerrada también quedó registrado.
     expect(op.some((e) => e.action === 'denied' && /cerrado/.test(e.summary))).toBe(true);
     // El piloto quedó en la bitácora del reporte; la validación, en el gasto.
@@ -571,7 +575,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
 
     const page = await sessionAs(browser, s.super);
     await page.goto(`/tickets/${opId}`);
-    await expect(page.getByText('Gerencia de Operaciones').first()).toBeVisible();
+    await expect(page.getByText('Piloto').first()).toBeVisible();
     await page.goto('/auditoria');
     await expect(page.locator('main, body').first()).toContainText(opCode);
     await page.context().close();

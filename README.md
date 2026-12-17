@@ -19,7 +19,6 @@ Usuarios de demostración (cualquier contraseña de 4+ caracteres):
 
 | Correo | Rol |
 |---|---|
-| `operaciones@transvalor.com` | Gerencia de Operaciones |
 | `piloto@transvalor.com` | Piloto |
 | `mantenimiento@transvalor.com` | Mantenimiento |
 | `tierra@transvalor.com` | Apoyo en tierra |

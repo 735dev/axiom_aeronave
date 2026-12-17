@@ -97,7 +97,7 @@ export function OperationGlance({
   const labelOf = (field: FieldDef, raw: unknown): string => {
     if (field.type === 'file') return '';
     if (raw == null || raw === '' || raw === false) return '';
-    if (field.key === 'stops') {
+    if (field.key === 'stops' || field.key === 'leg_alternates') {
       return parseStops(raw)
         .filter((row) => row.airport)
         .map((row) => [place(row.airport), row.date, row.time].filter(Boolean).join(' '))
@@ -118,7 +118,16 @@ export function OperationGlance({
       const hit = catalogs[field.catalog as keyof typeof catalogs]?.find((item) => item.value === value);
       if (hit) return hit.label;
     }
-    if (field.key === 'origin' || field.key === 'destination' || field.key === 'alternate') return place(value);
+    if (
+      field.key === 'origin' ||
+      field.key === 'destination' ||
+      field.key === 'alternate' ||
+      field.key === 'return_airport' ||
+      field.key === 'return_origin' ||
+      field.key === 'return_destination'
+    ) {
+      return place(value);
+    }
     return value;
   };
 

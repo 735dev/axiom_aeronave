@@ -24,6 +24,8 @@ interface Props {
   locale: string;
   weekStartsOn: 0 | 1;
   canCreate: boolean;
+  /** Día usable para una operación nueva. El pasado no. */
+  canUseDay?: (day: Date) => boolean;
   onCreate: (day: Date, time: string) => void;
   onOpen: (event: CalendarEvent) => void;
   onOpenDay: (day: Date) => void;
@@ -48,7 +50,7 @@ export function CalendarBoard(props: Props) {
   return <TimeGrid {...props} />;
 }
 
-function MonthGrid({ anchor, events, locale, weekStartsOn, canCreate, onCreate, onOpen, onOpenDay }: Props) {
+function MonthGrid({ anchor, events, locale, weekStartsOn, canCreate, canUseDay, onCreate, onOpen, onOpenDay }: Props) {
   const t = useT();
   const days = monthGrid(anchor, weekStartsOn);
   const today = new Date();
@@ -82,7 +84,7 @@ function MonthGrid({ anchor, events, locale, weekStartsOn, canCreate, onCreate, 
                 canCreate && 'cursor-pointer',
               )}
               onClick={() => {
-                if (canCreate) onCreate(day, '09:00');
+                if (canCreate && (canUseDay?.(day) ?? true)) onCreate(day, '09:00');
               }}
             >
               <button
@@ -164,7 +166,7 @@ function EventChip({
   );
 }
 
-function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, onCreate, onOpen }: Props) {
+function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, canUseDay, onCreate, onOpen }: Props) {
   const t = useT();
   const lineOf = (event: CalendarEvent) =>
     dutyLine(event, t('calendar.noUser'), (n) => t('calendar.pendingCount', { n }));
@@ -234,7 +236,9 @@ function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, onCre
                     minute: '2-digit',
                     hourCycle: 'h23',
                   }).format(new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour));
-                  if (!canCreate) return <div key={hour} className="border-b border-border/60" style={{ height: HOUR_PX }} />;
+                  if (!canCreate || (canUseDay && !canUseDay(day))) {
+                    return <div key={hour} className="border-b border-border/60" style={{ height: HOUR_PX }} />;
+                  }
                   return (
                     <button
                       key={hour}

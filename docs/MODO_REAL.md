@@ -44,7 +44,7 @@ Requiere Postgres en `localhost:5440` (usuario y clave `aero`; es el contenedor 
 | `AERO_RESET` | `1` | `1` = borrar, recrear, migrar y sembrar la base en cada arranque; `0` = conservarla |
 | `RATE_LIMIT_*_PER_ACCOUNT/IP` | `5000` | límites de extract, subida y búsqueda; los reales (20/min) los agota una corrida de pruebas |
 
-Usuarios demo (clave `demo1234`): `super@`, `operaciones@`, `piloto@`, `mantenimiento@`,
+Usuarios demo (clave `demo1234`): `super@`, `piloto@`, `gerencia@`, `mantenimiento@`,
 `tierra@`, `admin@transvalor.com`. Capacitor/app móvil: agregar su origen a `AERO_ORIGINS`
 (el backend no acepta `*` con credenciales).
 

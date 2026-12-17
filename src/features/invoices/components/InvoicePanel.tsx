@@ -18,9 +18,10 @@ interface Props {
   ticketId: string;
   clientId?: string | null;
   canManage: boolean;
+  operatedLine?: string | null;
 }
 
-export function InvoicePanel({ ticketId, clientId, canManage }: Props) {
+export function InvoicePanel({ ticketId, clientId, canManage, operatedLine }: Props) {
   const t = useT();
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [candidates, setCandidates] = useState<InvoiceCandidate[]>([]);
@@ -92,13 +93,26 @@ export function InvoicePanel({ ticketId, clientId, canManage }: Props) {
     await load();
   }
 
+  const flown = operatedLine ? (
+    <p className="text-sm" data-testid="invoice-actt">
+      <span className="text-muted-foreground">{t('tickets.actt.title')}: </span>
+      <span className="data font-medium">{operatedLine}</span>
+    </p>
+  ) : null;
+
   if (!clientId) {
-    return <p className="text-sm text-muted-foreground">{t('invoices.needClient')}</p>;
+    return (
+      <div className="space-y-2">
+        {flown}
+        <p className="text-sm text-muted-foreground">{t('invoices.needClient')}</p>
+      </div>
+    );
   }
 
   if (!invoice) {
     return (
       <div className="space-y-3">
+        {flown}
         <p className="text-sm text-muted-foreground">{t('invoices.empty')}</p>
         <p className="text-xs text-muted-foreground">{t('invoices.hint')}</p>
         {canManage && (
@@ -146,6 +160,7 @@ export function InvoicePanel({ ticketId, clientId, canManage }: Props) {
 
   return (
     <div className="space-y-3">
+      {flown}
       <p className="text-sm">
         <span className="text-muted-foreground">{t('invoices.number')} </span>
         <span className="data font-medium">{invoice.number}</span>

@@ -268,6 +268,7 @@ export interface Ticket {
   payload: Record<string, unknown>;
   client_id?: string;
   client_name?: string;
+  client_code?: string;
   /** Presente solo si el tipo tiene un campo con rol `amount`. */
   money?: TicketMoney;
   /** Solo en operaciones: los pasajeros del vuelo. */
@@ -330,6 +331,13 @@ export interface TicketSummary {
   blocking_children: number;
 }
 
+/** Archivo elegido en el formulario, todavía sin subir. */
+export interface PassengerFiles {
+  birth?: File;
+  permit?: File;
+  extras: File[];
+}
+
 /** Pasajero de una operación, tomado del manifiesto. */
 export interface Passenger {
   id: string;
@@ -347,8 +355,25 @@ export interface Passenger {
   has_disability?: boolean;
   needs_wheelchair?: boolean;
   has_minor_permit?: boolean;
+  birth_record?: string;
+  documents?: { kind: string; number: string; label?: string | null; file_name?: string | null }[];
+  travels_with_parents?: boolean | null;
+  notarized_permit?: string;
+  disability_note?: string;
+  /** Manifiesto: lo marcan piloto y copiloto. */
+  traveled?: boolean;
   /** Aeropuerto donde se baja. Vacío: sigue hasta el destino final. */
   alights_at?: string;
+  /** Aeropuerto donde se recoge. Vacío: el origen. */
+  boards_at?: string;
+  /** Borrador del formulario: origen o parada, aunque el aeropuerto siga vacío. */
+  boards_slot?: string;
+  /** Ida y vuelta: out, back o both. Vacío: las dos. */
+  leg?: string;
+  /** Archivos elegidos en el formulario, antes de que exista la persona. */
+  pending_files?: PassengerFiles;
+  /** Borrador: parada o destino donde baja, antes de que el código exista. */
+  alights_slot?: string;
 }
 
 /** Total por moneda. El desglose se conserva además del total en base. */

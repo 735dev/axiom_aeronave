@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { IdCard, Plus, Trash2, UserRound } from 'lucide-react';
-import { getPassengers, savePassengers } from '../api/ticketsApi';
+import { getPassengers } from '../api/ticketsApi';
+import { apiAxios } from '@/shared/api/api';
+import { handleErrorAxios, handleMessageAxios, isSuccessfully } from '@/shared/api/handlers';
 import { getClientPeople } from '../api/passengersApi';
 import { getPersons } from '@/features/clients/api';
 import { Person } from '@/features/clients/types';
+import { cedulaShapeIssue, passportShapeIssue } from '@/features/clients/documentKind';
+import {
+  isMinor,
+  isUnderTen,
+  mergeDocuments,
+} from '@/features/clients/personRules';
+import { useAuth } from '@/shared/hooks/useAuth';
 import { Attachment, Passenger } from '../types/ticket.types';
 import { attachPassport, manifestFiles } from '../passengers/passport';
 import { firstPassportTripIssue, passportTripCopy, passportTripIssue } from '../passengers/passportExpiry';
@@ -20,11 +29,138 @@ const PERSON_FLAGS = [
 ] as const;
 import { AttachmentImage } from './AttachmentImage';
 import { Input } from '@/shared/components/ui/input';
+import { Switch } from '@/shared/components/ui/switch';
+import { Textarea } from '@/shared/components/ui/textarea';
 import { Button } from '@/shared/components/ui/button';
 import { nationalityLabel } from '@/shared/data/nationalities';
 import { useT } from '@/shared/hooks/useT';
 import { notify } from '@/shared/utils/notify';
-import { ageGroup } from '../utils/passengerMode';
+import {
+  ageGroup,
+  ageReference,
+  asksWhoReturns,
+  assignPersonAt,
+  ridesOutbound,
+  ridesReturn,
+  setRide,
+  normalizePassengerRoute,
+  routePoints,
+  showsItinerary,
+} from '../utils/passengerMode';
+import { AirportPeople } from './AirportPeople';
+import { PassengerAge, PassengerCountLine } from './PassengerAge';
+
+function docLabel(kind: string): string {
+  if (
+    kind === 'cedula' ||
+    kind === 'passport' ||
+    kind === 'birth_record' ||
+    kind === 'notarized_permit' ||
+    kind === 'other'
+  ) {
+    return `passengers.doc.${kind}`;
+  }
+  return 'passengers.doc.other';
+}
+
+function passengerBody(person: Passenger, day: string) {
+  const minor = isMinor(person.birth_date, day);
+  const withParents = minor ? person.travels_with_parents !== false : null;
+  return {
+    full_name: person.full_name,
+    document: person.document,
+    nationality: person.nationality || undefined,
+    birth_date: person.birth_date || undefined,
+    is_foreign: Boolean(person.is_foreign),
+    passport_number: person.passport_number || undefined,
+    passport_expires_on: person.passport_expires_on || undefined,
+    person_id: person.person_id || undefined,
+    passport_file_id: person.passport_file_id || undefined,
+    is_minor: Boolean(person.is_minor),
+    has_disability: Boolean(person.has_disability),
+    needs_wheelchair: Boolean(person.needs_wheelchair),
+    has_minor_permit: Boolean(person.has_minor_permit),
+    birth_record: person.birth_record || undefined,
+    documents: person.documents ?? [],
+    travels_with_parents: withParents,
+    notarized_permit:
+      minor && withParents === false ? person.notarized_permit || undefined : undefined,
+    disability_note: person.has_disability ? person.disability_note || undefined : undefined,
+    traveled: Boolean(person.traveled),
+    alights_at: person.alights_at || undefined,
+    boards_at: person.boards_at || undefined,
+    leg: person.leg || undefined,
+  };
+}
+
+async function putPassengers(ticketId: string, people: Passenger[], day: string) {
+  try {
+    const res = await apiAxios.put({
+      url: `/tickets/${ticketId}/passengers/`,
+      data: { passengers: people.map((person) => passengerBody(person, day)) } as never,
+    });
+    if (isSuccessfully(res.status)) return { ok: true as const, data: res.data as Passenger[] };
+    return handleMessageAxios(res.data);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
+function DocumentList({ person }: { person: Passenger }) {
+  const t = useT();
+  const docs = mergeDocuments(person);
+  if (docs.length === 0) return null;
+  return (
+    <div>
+      <p className="text-[11px] text-muted-foreground">{t('passengers.documents')}</p>
+      <ul className="text-sm" data-testid="passenger-documents">
+        {docs.map((doc) => (
+          <li key={`${doc.kind}-${doc.number}`} className="data">
+            {t(docLabel(doc.kind))}: {doc.number}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ManifestMark({
+  index,
+  traveled,
+  enabled,
+  onChange,
+}: {
+  index: number;
+  traveled?: boolean;
+  enabled: boolean;
+  onChange: (traveled: boolean) => void;
+}) {
+  const t = useT();
+  return (
+    <fieldset className="space-y-1" disabled={!enabled}>
+      <legend className="text-sm font-medium">{t('passengers.manifestMark')}</legend>
+      <label className="flex min-h-11 items-center gap-2 text-base">
+        <input
+          type="radio"
+          name={`traveled-${index}`}
+          checked={traveled === true}
+          onChange={() => onChange(true)}
+        />
+        {t('passengers.traveled')}
+      </label>
+      <label className="flex min-h-11 items-center gap-2 text-base">
+        <input
+          type="radio"
+          name={`traveled-${index}`}
+          checked={traveled !== true}
+          onChange={() => onChange(false)}
+        />
+        {t('passengers.didNotTravel')}
+      </label>
+      {!enabled && <p className="text-xs text-muted-foreground">{t('passengers.manifestCrew')}</p>}
+    </fieldset>
+  );
+}
 
 interface Props {
   ticketId: string;
@@ -40,8 +176,11 @@ interface Props {
   flightDate?: string;
   /** Paradas y destino, en orden. Si hay más de uno, cada persona elige dónde se baja. */
   landings?: { value: string; label: string }[];
-  /** Personas elegidas en la operación. El manifiesto tiene que nombrar exactamente esas. */
-  expected?: number | null;
+  /** La salida real ya está anotada: el manifiesto queda como salió. */
+  departed?: boolean;
+  /** Ruta de la operación: condición, origen, escalas y destino. */
+  route?: Record<string, unknown>;
+  places?: { value: string; label: string }[];
   readOnly?: boolean;
   onSaved: () => void;
 }
@@ -62,11 +201,15 @@ export function PassengersPanel({
   tripDates = [],
   flightDate,
   landings = [],
-  expected,
+  departed,
+  route = {},
   readOnly,
   onSaved,
 }: Props) {
   const t = useT();
+  const { user } = useAuth();
+  const crew = user?.role_code === 'pilot' || user?.role_code === 'copilot';
+  const day = ageReference(flightDate);
   const [rows, setRows] = useState<Passenger[]>(passengers);
   const [directory, setDirectory] = useState<Person[]>([]);
   const [directoryReady, setDirectoryReady] = useState(false);
@@ -82,7 +225,9 @@ export function PassengersPanel({
   useEffect(() => {
     let current = true;
     void getPassengers(ticketId).then((res) => {
-      if (current && res.ok && !edited.current) setRows(res.data);
+      if (current && res.ok && !edited.current) {
+        setRows(res.data);
+      }
     });
     return () => {
       current = false;
@@ -164,20 +309,9 @@ export function PassengersPanel({
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   };
 
-  const counted = typeof expected === 'number';
-  const atCapacity = counted && rows.length >= (expected as number);
-
-  const refuseExtra = () => {
-    notify.toast.warning(
-      t('passengers.listFull', { count: expected as number }),
-    );
-  };
+  const frozen = Boolean(readOnly || departed);
 
   const add = () => {
-    if (atCapacity) {
-      refuseExtra();
-      return;
-    }
     edited.current = true;
     setRows((prev) => [
       ...prev,
@@ -188,6 +322,12 @@ export function PassengersPanel({
         nationality: '',
         birth_date: '',
         is_foreign: false,
+        birth_record: '',
+        documents: [],
+        travels_with_parents: true,
+        notarized_permit: '',
+        disability_note: '',
+        traveled: false,
         passport_number: '',
         passport_expires_on: '',
         is_minor: false,
@@ -200,18 +340,26 @@ export function PassengersPanel({
 
   const save = async () => {
     const limpio = rows.filter((r) => r.full_name.trim());
-    const incomplete = limpio.some(
-      (p) =>
+    const incomplete = limpio.some((p) => {
+      const minor = isMinor(p.birth_date, day);
+      const underTen = isUnderTen(p.birth_date, day);
+      const needsCedula = !p.is_foreign && !underTen && !p.document.trim();
+      const needsPassport = Boolean(p.is_foreign || international) && !p.passport_number?.trim();
+      const needsExpiry = Boolean(international) && !p.passport_expires_on;
+      const needsRecord = (underTen || (minor && !p.is_foreign)) && !p.birth_record?.trim();
+      const needsPermit = minor && p.travels_with_parents === false && !p.notarized_permit?.trim();
+      const needsNote = Boolean(p.has_disability) && !p.disability_note?.trim();
+      return (
         !p.nationality?.trim() ||
         !p.birth_date ||
-        (!p.is_foreign && !p.document.trim()) ||
-        (p.is_foreign && !p.passport_number?.trim()) ||
-        (international && (!p.passport_number?.trim() || !p.passport_expires_on)),
-    );
-    if (counted && rows.length !== expected) {
-      notify.toast.warning(t('passengers.mustMatch', { count: expected, current: rows.length }));
-      return;
-    }
+        needsCedula ||
+        needsPassport ||
+        needsExpiry ||
+        needsRecord ||
+        needsPermit ||
+        needsNote
+      );
+    });
     if (incomplete || limpio.length !== rows.length) {
       notify.toast.warning(t('passengers.check'));
       return;
@@ -223,7 +371,11 @@ export function PassengersPanel({
       return;
     }
     setSaving(true);
-    const res = await savePassengers(ticketId, limpio);
+    const res = await putPassengers(
+      ticketId,
+      limpio.map((person) => normalizePassengerRoute(person, route)),
+      day,
+    );
     setSaving(false);
     if (!res.ok) {
       notify.fromApiError(res);
@@ -234,18 +386,24 @@ export function PassengersPanel({
     onSaved();
   };
 
-  const countLine = counted ? (
-    <p className="text-sm text-muted-foreground" data-testid="passenger-count">
-      {t('passengers.countOf', { current: rows.length, count: expected })}
+  const named = rows.filter((row) => row.full_name.trim());
+  const countLine = (
+    <PassengerCountLine births={named.map((row) => row.birth_date)} day={day} />
+  );
+
+  const departedNote = departed ? (
+    <p className="text-sm text-muted-foreground" data-testid="passenger-departed">
+      {t('passengers.departed')}
     </p>
   ) : null;
 
-  if (readOnly) {
+  if (frozen) {
     if (rows.length === 0) {
       return (
         <div className="space-y-2">
           {manifestBlock}
           {countLine}
+          {departedNote}
           <p className="text-sm text-muted-foreground">{t('passengers.empty')}</p>
         </div>
       );
@@ -254,6 +412,7 @@ export function PassengersPanel({
       <div className="space-y-2">
         {manifestBlock}
         {countLine}
+        {departedNote}
         <ul className="divide-y divide-border rounded-lg border border-border">
           {rows.map((p) => {
             const facts = [
@@ -261,10 +420,21 @@ export function PassengersPanel({
               [t('passengers.birthDate'), p.birth_date],
               [
                 t('passengers.classified'),
-                p.birth_date && flightDate
-                  ? t(`passengers.group.${ageGroup(p.birth_date, flightDate)}`)
-                  : '',
+                p.birth_date
+                  ? t(`passengers.group.${ageGroup(p.birth_date, day)}`)
+                  : t('passengers.unclassified'),
               ],
+              [
+                t('passengers.leg'),
+                p.leg === 'out'
+                  ? t('passengers.legOut')
+                  : p.leg === 'back'
+                    ? t('passengers.legBack')
+                    : p.leg === 'both'
+                      ? t('passengers.legBoth')
+                      : '',
+              ],
+              [t('passengers.boards'), p.boards_at],
               [
                 t('passengers.alights'),
                 p.alights_at || (landings.length > 1 ? t('passengers.alightsFinal') : ''),
@@ -298,10 +468,29 @@ export function PassengersPanel({
                     </div>
                   ))}
                 </dl>
+                <DocumentList person={p} />
+                {crew && !readOnly ? (
+                  <ManifestMark
+                    index={rows.indexOf(p)}
+                    traveled={p.traveled}
+                    enabled
+                    onChange={(traveled) => set(rows.indexOf(p), { traveled })}
+                  />
+                ) : (
+                  <p className="text-sm">
+                    {t('passengers.manifestMark')}:{' '}
+                    {p.traveled ? t('passengers.traveled') : t('passengers.didNotTravel')}
+                  </p>
+                )}
               </li>
             );
           })}
         </ul>
+        {crew && !readOnly && (
+          <Button size="sm" disabled={isSaving} onClick={() => void save()}>
+            {t('common.save')}
+          </Button>
+        )}
       </div>
     );
   }
@@ -328,9 +517,8 @@ export function PassengersPanel({
             value=""
             onChange={(e) => {
               const found = directory.find((p) => p.id === e.target.value);
-              if (!found) return;
-              if (atCapacity) {
-                refuseExtra();
+              if (!found || found.flight_status === 'unfit') {
+                if (found) notify.toast.warning(t('passengers.unfit'));
                 return;
               }
               edited.current = true;
@@ -346,15 +534,23 @@ export function PassengersPanel({
                   is_foreign: found.is_foreign,
                   passport_number: found.passport_number ?? '',
                   passport_expires_on: found.passport_expires_on ?? '',
+                  birth_record: found.birth_record ?? '',
+                  documents: found.documents ?? [],
+                  travels_with_parents: found.travels_with_parents !== false,
+                  notarized_permit: found.notarized_permit ?? '',
+                  has_disability: Boolean(found.has_disability),
+                  disability_note: found.disability_note ?? '',
+                  traveled: false,
                 },
               ]);
             }}
           >
             <option value="">{t('passengers.pickPerson')}</option>
             {directory.map((p) => (
-              <option key={p.id} value={p.id}>
+              <option key={p.id} value={p.id} disabled={p.flight_status === 'unfit'}>
                 {p.full_name}
                 {p.document ? ` · ${p.document}` : ''}
+                {p.flight_status === 'unfit' ? ` · ${t('passengers.unfit')}` : ''}
               </option>
             ))}
           </Select>
@@ -368,7 +564,8 @@ export function PassengersPanel({
       )}
       {rows.map((row, index) =>
         row.person_id ? (
-          <div key={row.id} className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+          <div key={row.id} className="space-y-2 rounded-md border border-border px-3 py-2">
+            <div className="flex items-center gap-2">
             <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
               {row.full_name}
@@ -389,6 +586,57 @@ export function PassengersPanel({
             >
               <Trash2 className="h-4 w-4 text-destructive" />
             </Button>
+            </div>
+            <PassengerAge birth={row.birth_date} day={day} />
+            <DocumentList person={row} />
+            {(isUnderTen(row.birth_date, day) || (isMinor(row.birth_date, day) && !row.is_foreign)) && (
+              <LabeledField label={t('passengers.birthRecord')}>
+                <Input
+                  placeholder={t('passengers.birthRecord')}
+                  aria-label={t('passengers.birthRecord')}
+                  value={row.birth_record ?? ''}
+                  onChange={(event) => set(index, { birth_record: event.target.value })}
+                />
+              </LabeledField>
+            )}
+            {row.has_disability && (
+              <LabeledField label={t('passengers.disabilityType')}>
+                <Textarea
+                  rows={3}
+                  maxLength={200}
+                  placeholder={t('passengers.disabilityType')}
+                  aria-label={t('passengers.disabilityType')}
+                  value={row.disability_note ?? ''}
+                  onChange={(event) => set(index, { disability_note: event.target.value })}
+                />
+              </LabeledField>
+            )}
+            {isMinor(row.birth_date, day) && (
+              <label className="flex min-h-11 items-center justify-between gap-3 text-base">
+                <span>{t('passengers.travelsWithParents')}</span>
+                <Switch
+                  aria-label={t('passengers.travelsWithParents')}
+                  checked={row.travels_with_parents !== false}
+                  onChange={(checked) => set(index, { travels_with_parents: checked })}
+                />
+              </label>
+            )}
+            {isMinor(row.birth_date, day) && row.travels_with_parents === false && (
+              <LabeledField label={t('passengers.notarizedPermit')}>
+                <Input
+                  placeholder={t('passengers.notarizedPermit')}
+                  aria-label={t('passengers.notarizedPermit')}
+                  value={row.notarized_permit ?? ''}
+                  onChange={(event) => set(index, { notarized_permit: event.target.value })}
+                />
+              </LabeledField>
+            )}
+            <ManifestMark
+              index={index}
+              traveled={row.traveled}
+              enabled={crew}
+              onChange={(traveled) => set(index, { traveled })}
+            />
           </div>
         ) : (
         <div key={row.id} className="space-y-2 rounded-md border border-border p-3">
@@ -401,14 +649,20 @@ export function PassengersPanel({
                   onChange={(e) => set(index, { full_name: e.target.value })}
                 />
               </LabeledField>
+              {!isUnderTen(row.birth_date, day) && (
               <LabeledField label={t('passengers.document')}>
                 <Input
-                  className="data"
                   placeholder={t('passengers.document')}
                   value={row.document}
+                  aria-invalid={cedulaShapeIssue(row.document)}
+                  className={cedulaShapeIssue(row.document) ? 'data border-destructive' : 'data'}
                   onChange={(e) => set(index, { document: e.target.value })}
                 />
+                {cedulaShapeIssue(row.document) && (
+                  <p className="mt-1 text-xs text-destructive">{t('persons.cedulaFormat')}</p>
+                )}
               </LabeledField>
+              )}
               <LabeledField label={t('passengers.nationality')}>
                 <NationalityField
                   value={row.nationality ?? ''}
@@ -424,34 +678,35 @@ export function PassengersPanel({
                   onChange={(birth_date) => set(index, { birth_date })}
                 />
               </LabeledField>
-              {row.birth_date && flightDate && (
-                <p className="self-end text-sm text-muted-foreground">
-                  {t('passengers.classified')}: {t(`passengers.group.${ageGroup(row.birth_date, flightDate)}`)}
-                </p>
+              {(row.full_name.trim() || row.birth_date) && (
+                <PassengerAge birth={row.birth_date} day={day} />
               )}
-              {landings.length > 1 && (
-                <LabeledField label={t('passengers.alights')}>
-                  <Select
-                    aria-label={t('passengers.alights')}
-                    value={row.alights_at ?? ''}
-                    onChange={(event) => set(index, { alights_at: event.target.value })}
-                  >
-                    <option value="">{t('passengers.alightsFinal')}</option>
-                    {landings.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </Select>
+              {(isUnderTen(row.birth_date, day) || (isMinor(row.birth_date, day) && !row.is_foreign)) && (
+                <LabeledField label={t('passengers.birthRecord')}>
+                  <Input
+                    placeholder={t('passengers.birthRecord')}
+                    aria-label={t('passengers.birthRecord')}
+                    value={row.birth_record ?? ''}
+                    onChange={(event) => set(index, { birth_record: event.target.value })}
+                  />
                 </LabeledField>
               )}
               <LabeledField label={t('passengers.passportNumber')}>
                 <Input
-                  className="data"
                   placeholder={t('passengers.passportNumber')}
+                  maxLength={12}
+                  aria-invalid={passportShapeIssue(row.passport_number)}
                   value={row.passport_number ?? ''}
-                  onChange={(e) => set(index, { passport_number: e.target.value })}
+                  className={passportShapeIssue(row.passport_number) ? 'data border-destructive' : 'data'}
+                  onChange={(e) =>
+                    set(index, {
+                      passport_number: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12),
+                    })
+                  }
                 />
+                {passportShapeIssue(row.passport_number) && (
+                  <p className="mt-1 text-xs text-destructive">{t('persons.passportFormat')}</p>
+                )}
               </LabeledField>
               <LabeledField label={t('passengers.passportExpires')}>
                 <DateTimeField
@@ -520,6 +775,26 @@ export function PassengersPanel({
             {t('passengers.foreign')}
             {international ? ` · ${t('passengers.passportExpires')}` : ''}
           </label>
+          {isMinor(row.birth_date, day) && (
+            <label className="flex min-h-11 items-center justify-between gap-3 text-base">
+              <span>{t('passengers.travelsWithParents')}</span>
+              <Switch
+                aria-label={t('passengers.travelsWithParents')}
+                checked={row.travels_with_parents !== false}
+                onChange={(checked) => set(index, { travels_with_parents: checked })}
+              />
+            </label>
+          )}
+          {isMinor(row.birth_date, day) && row.travels_with_parents === false && (
+            <LabeledField label={t('passengers.notarizedPermit')}>
+              <Input
+                placeholder={t('passengers.notarizedPermit')}
+                aria-label={t('passengers.notarizedPermit')}
+                value={row.notarized_permit ?? ''}
+                onChange={(event) => set(index, { notarized_permit: event.target.value })}
+              />
+            </LabeledField>
+          )}
           <div className="grid gap-2 sm:grid-cols-2">
             {PERSON_FLAGS.map(([key, label]) => (
               <label key={key} className="flex min-h-11 items-center gap-2 text-base">
@@ -533,12 +808,88 @@ export function PassengersPanel({
               </label>
             ))}
           </div>
+          {row.has_disability && (
+            <LabeledField label={t('passengers.disabilityType')}>
+              <Textarea
+                rows={3}
+                maxLength={200}
+                placeholder={t('passengers.disabilityType')}
+                aria-label={t('passengers.disabilityType')}
+                value={row.disability_note ?? ''}
+                onChange={(event) => set(index, { disability_note: event.target.value })}
+              />
+            </LabeledField>
+          )}
+          <DocumentList person={row} />
+          <ManifestMark
+            index={index}
+            traveled={row.traveled}
+            enabled={crew}
+            onChange={(traveled) => set(index, { traveled })}
+          />
         </div>
         ),
       )}
 
+      {asksWhoReturns(route) && (
+        <div className="grid gap-3 rounded-md border border-border p-3">
+          <AirportPeople
+            pointId="out"
+            legend={t('passengers.onOutbound')}
+            people={rows}
+            points={routePoints(route)}
+            isChecked={(person) => ridesOutbound(person)}
+            onToggle={(personId, on) => {
+              edited.current = true;
+              setRows((prev) => prev.map((person) => (person.id === personId ? setRide(person, 'out', on) : person)));
+            }}
+          />
+          <AirportPeople
+            pointId="back"
+            legend={t('passengers.onReturn')}
+            people={rows}
+            points={routePoints(route)}
+            isChecked={(person) => ridesReturn(person)}
+            onToggle={(personId, on) => {
+              edited.current = true;
+              setRows((prev) => prev.map((person) => (person.id === personId ? setRide(person, 'back', on) : person)));
+            }}
+          />
+        </div>
+      )}
+      {showsItinerary(route) && (
+        <div className="grid gap-3 rounded-md border border-border p-3">
+          {routePoints(route).map((point) => {
+            const role =
+              point.role === 'origin'
+                ? t('passengers.pointOrigin')
+                : point.role === 'destination'
+                  ? t('passengers.pointDestination')
+                  : t('passengers.pointStop', { n: (point.index ?? 0) + 1 });
+            const where = point.code || t('passengers.pointMissing');
+            return (
+              <AirportPeople
+                key={point.id}
+                pointId={point.id}
+                heading={`${role} · ${where}`}
+                people={rows}
+                points={routePoints(route)}
+                onToggle={(personId, on) => {
+                  edited.current = true;
+                  const points = routePoints(route);
+                  setRows((prev) =>
+                    prev.map((person) =>
+                      person.id === personId ? assignPersonAt(person, points, point.id, on) : person,
+                    ),
+                  );
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={atCapacity} onClick={add}>
+        <Button size="sm" variant="outline" onClick={add}>
           <Plus className="h-4 w-4" />
           {t('passengers.add')}
         </Button>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { ReactNode, useEffect, useRef } from 'react';
 import { Check } from 'lucide-react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { FieldDef } from '../types/ticket.types';
@@ -9,17 +9,17 @@ import {
   filterAircraftByRegime,
   orderAirportsByReach,
   isEmptyValue,
-  hasRoundTrip,
+  exclusiveServiceSelection,
   reconcileServiceCondition,
+  reconcileServiceType,
   visibleConditionOptions,
+  visibleServiceOptions,
   whenGateKey,
   isTruthyGate,
   servicesOfFbo,
 } from '../utils/operationRules';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
-import { busyDays, busyHours, freeDayCodes } from '../utils/occupation';
 import { BoardingField } from './BoardingField';
-import { useBooking } from './BookingWatch';
 import { HeadcountNote } from './HeadcountNote';
 import { StopsField } from './StopsField';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
@@ -31,113 +31,6 @@ import { Label } from '@/shared/components/ui/label';
 import { useT } from '@/shared/hooks/useT';
 import { useCan } from '@/shared/hooks/useCan';
 import { cn } from '@/shared/utils/cn';
-
-/** Ida y vuelta: el retorno ve los mismos días y horas ocupados que los otros tramos. */
-function RoundTripReturn({
-  readOnly,
-  controlClass,
-  labelClass,
-}: {
-  readOnly?: boolean;
-  controlClass?: string;
-  labelClass?: string;
-}) {
-  const t = useT();
-  const { control } = useFormContext();
-  const booking = useBooking();
-  const aircraft = useWatch({ control, name: 'aircraft' });
-  const returnDate = useWatch({ control, name: 'return_date' });
-  const returnTime = useWatch({ control, name: 'return_time' });
-  const departureDate = useWatch({ control, name: 'date' });
-  const departureTime = useWatch({ control, name: 'departure_time' });
-  const destinationDate = useWatch({ control, name: 'destination_date' });
-  const destinationTime = useWatch({ control, name: 'destination_time' });
-  const tail = typeof aircraft === 'string' ? aircraft.trim().toUpperCase() : '';
-  const planeWindows = useMemo(
-    () =>
-      tail
-        ? booking.windows.filter(
-            (window) => window.kind === 'aircraft' && window.aircraft.trim().toUpperCase() === tail,
-          )
-        : [],
-    [booking.windows, tail],
-  );
-  const takenDays = useMemo(() => busyDays(planeWindows), [planeWindows]);
-  const hours =
-    tail && typeof returnDate === 'string' && returnDate
-      ? busyHours(planeWindows, returnDate)
-      : undefined;
-  const dayCodes = useMemo(() => {
-    if (!tail || typeof returnDate !== 'string' || !returnDate) return [];
-    return freeDayCodes(planeWindows, returnDate, {
-      date: departureDate,
-      departure_time: departureTime,
-      destination_date: destinationDate,
-      destination_time: destinationTime,
-      return_date: returnDate,
-      return_time: returnTime,
-    });
-  }, [
-    planeWindows,
-    tail,
-    returnDate,
-    returnTime,
-    departureDate,
-    departureTime,
-    destinationDate,
-    destinationTime,
-  ]);
-
-  return (
-    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-      <div>
-        <Label className={labelClass}>{t('tickets.route.returnDate')}</Label>
-        <Controller
-          name="return_date"
-          control={control}
-          render={({ field: dateField }) => (
-            <DateTimeField
-              kind="date"
-              ariaLabel={t('tickets.route.returnDate')}
-              value={typeof dateField.value === 'string' ? dateField.value : ''}
-              disabled={readOnly}
-              className={controlClass}
-              busyDays={takenDays}
-              onChange={dateField.onChange}
-            />
-          )}
-        />
-      </div>
-      <div>
-        <Label className={labelClass}>{t('tickets.route.return')}</Label>
-        <Controller
-          name="return_time"
-          control={control}
-          render={({ field: timeField }) => (
-            <DateTimeField
-              kind="time"
-              ariaLabel={t('tickets.route.return')}
-              value={typeof timeField.value === 'string' ? timeField.value : ''}
-              disabled={readOnly}
-              className={controlClass}
-              busyHours={hours}
-              onChange={timeField.onChange}
-            />
-          )}
-        />
-      </div>
-      {dayCodes.length > 0 && (
-        <p
-          className="rounded-md bg-secondary px-3 py-2 text-sm leading-5 text-muted-foreground sm:col-span-2"
-          role="status"
-        >
-          {t('tickets.busy.day', { codes: dayCodes.join(', ') })}
-        </p>
-      )}
-      <p className="text-xs text-muted-foreground sm:col-span-2">{t('tickets.route.returnHint')}</p>
-    </div>
-  );
-}
 
 /** Caja chica, del mismo tono que los campos. La fila sigue siendo el área de toque. */
 function ChoiceBox({
@@ -182,6 +75,7 @@ export function DynamicField({
   locked,
   comfortable,
   bypassFieldEdit,
+  belowChoices,
 }: {
   field: FieldDef;
   locked?: boolean;
@@ -189,6 +83,8 @@ export function DynamicField({
   comfortable?: boolean;
   /** tickets.decide_any is filling this step for its role. */
   bypassFieldEdit?: boolean;
+  /** Se dibuja entre las opciones y la ayuda. El permiso de animales va ahí. */
+  belowChoices?: ReactNode;
 }) {
   const t = useT();
   const { can } = useCan();
@@ -230,7 +126,10 @@ export function DynamicField({
         ...option,
         label: airportOptionLabel(option.label, option.extra),
       })),
-    );
+    ).map((option) => ({
+      ...option,
+      label: option.value ? `${option.value} · ${option.label}` : option.label,
+    }));
   }
   if (watchesRegime) {
     catalogOptions = filterAircraftByRegime(catalogOptions, regimeValue, sheets.options);
@@ -281,6 +180,15 @@ export function DynamicField({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regimeValue, sheets.loaded, catalogOptions]);
+
+  useEffect(() => {
+    if (field.key !== 'service_type' || !Array.isArray(ownValue)) return;
+    const current = ownValue.filter((item): item is string => typeof item === 'string');
+    const next = exclusiveServiceSelection(current);
+    if (next.length === current.length && next.every((item, index) => item === current[index])) return;
+    setValue(field.key, next, { shouldDirty: true, shouldValidate: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [field.key, ownValue]);
 
   useEffect(() => {
     if (!gateKey || visibleByWhen) return;
@@ -346,6 +254,7 @@ export function DynamicField({
             </label>
           )}
         />
+        {belowChoices}
         {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
       </div>
     );
@@ -359,17 +268,20 @@ export function DynamicField({
           control={control}
           name={field.key}
           render={({ field: rhf }) => {
-            const selected = Array.isArray(rhf.value)
+            const raw = Array.isArray(rhf.value)
               ? (rhf.value as string[])
               : typeof rhf.value === 'string' && rhf.value
                 ? [rhf.value]
                 : [];
+            const selected = field.key === 'service_type' ? exclusiveServiceSelection(raw) : raw;
             const options =
               field.key === 'service_condition'
                 ? visibleConditionOptions(field.options ?? [], selected)
-                : field.key === 'fbo_services'
-                  ? servicesOfFbo(field.options ?? [], fboServiceLoad.options, fboNameValue, selected)
-                  : (field.options ?? []);
+                : field.key === 'service_type'
+                  ? visibleServiceOptions(field.options ?? [], selected)
+                  : field.key === 'fbo_services'
+                    ? servicesOfFbo(field.options ?? [], fboServiceLoad.options, fboNameValue, selected)
+                    : (field.options ?? []);
             return (
               <div className="grid gap-1 rounded-md border border-border p-2 sm:grid-cols-2">
                 {options.map((option) => (
@@ -387,9 +299,11 @@ export function DynamicField({
                       onChange={(value) => rhf.onChange(
                         field.key === 'service_condition'
                           ? reconcileServiceCondition(selected, option.value, value)
-                          : value
-                            ? [...selected, option.value]
-                            : selected.filter((item) => item !== option.value),
+                          : field.key === 'service_type'
+                            ? reconcileServiceType(selected, option.value, value)
+                            : value
+                              ? [...selected, option.value]
+                              : selected.filter((item) => item !== option.value),
                       )}
                     />
                     {option.label}
@@ -399,10 +313,8 @@ export function DynamicField({
             );
           }}
         />
+        {belowChoices}
         {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
-        {field.key === 'service_condition' && hasRoundTrip(ownValue) && (
-          <RoundTripReturn readOnly={readOnly} controlClass={controlClass} labelClass={labelClass} />
-        )}
       </div>
     );
   }
@@ -424,6 +336,9 @@ export function DynamicField({
           disabled={readOnly}
           controlClassName={controlClass}
           labelClassName={labelClass}
+          searchable={field.catalog === 'airports'}
+          searchPlaceholder={t('tickets.route.airportSearch')}
+          searchEmpty={t('tickets.route.airportEmpty')}
           options={[
             { value: '', label: field.required ? t('common.selectRequired') : t('common.optional') },
             ...options,

@@ -27,6 +27,7 @@ const EMPTY: ClientPayload = {
   document_type: 'cedula',
   document_number: '',
   passport_number: '',
+  is_foreign: false,
 };
 
 export function ClientsPage() {
@@ -134,6 +135,7 @@ export function ClientsPage() {
       passport_number: passportOnly
         ? row.passport_number || row.document_number
         : (row.passport_number ?? ''),
+      is_foreign: Boolean(row.is_foreign),
       is_active: row.is_active,
     });
   };
@@ -166,6 +168,9 @@ export function ClientsPage() {
               document_number: passport,
               passport_number: passport,
             };
+    const typed = (draft.code ?? '').trim();
+    if (editingId || !typed) delete payload.code;
+    else payload.code = typed;
     setSaving(true);
     const res = editingId ? await updateClient(editingId, payload) : await createClient(payload);
     setSaving(false);
@@ -227,10 +232,21 @@ export function ClientsPage() {
           </DialogHeader>
           {draft && (
             <div className="space-y-3">
-              {editingCode && (
+              {editingId ? (
                 <p className="text-sm text-muted-foreground">
                   {t('clients.code')}: <span className="data text-foreground">{editingCode}</span>
                 </p>
+              ) : (
+                <LabeledField label={t('clients.code')}>
+                  <Input
+                    className="data"
+                    aria-label={t('clients.code')}
+                    placeholder="CL-0001"
+                    value={draft.code ?? ''}
+                    onChange={(e) => setDraft({ ...draft, code: e.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">{t('clients.codeHint')}</p>
+                </LabeledField>
               )}
               <LabeledField label={t('clients.name')}>
                 <Input
@@ -238,6 +254,16 @@ export function ClientsPage() {
                   value={draft.full_name}
                   onChange={(e) => setDraft({ ...draft, full_name: e.target.value })}
                 />
+              </LabeledField>
+              <LabeledField label={t('clients.origin')}>
+                <Select
+                  aria-label={t('clients.origin')}
+                  value={draft.is_foreign ? 'foreign' : 've'}
+                  onChange={(e) => setDraft({ ...draft, is_foreign: e.target.value === 'foreign' })}
+                >
+                  <option value="ve">{t('clients.venezuelan')}</option>
+                  <option value="foreign">{t('clients.foreign')}</option>
+                </Select>
               </LabeledField>
               <LabeledField label={t('clients.kind')}>
                 <Select

@@ -21,6 +21,8 @@ interface Props {
   readOnly?: boolean;
   /** Endereza la foto como comprobante. Una evidencia se guarda tal cual. */
   scan?: boolean;
+  /** Campo de archivo del tipo. En una operación evita el de mercancías peligrosas. */
+  fieldKey?: string;
   onUploaded: () => void;
 }
 
@@ -36,7 +38,7 @@ interface Chain {
  */
 const chains = new Map<string, Chain>();
 
-export function AttachmentsPanel({ ticketId, files, readOnly, scan, onUploaded }: Props) {
+export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, onUploaded }: Props) {
   const t = useT();
   const userId = useAppSelector((st) => st.auth.user?.id);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -55,7 +57,7 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, onUploaded }
     if (!file) return false;
     setUploading(true);
     try {
-      const input = await toAttachmentInput(
+      const prepared = await toAttachmentInput(
         file,
         (report) => {
           if (report.path === 'full' && file.type.startsWith('image/')) {
@@ -64,6 +66,7 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, onUploaded }
         },
         { scan },
       );
+      const input = fieldKey ? { ...prepared, field_key: fieldKey } : prepared;
       const outcome = await submitOrQueue(
         offlineQueue,
         {
@@ -112,6 +115,19 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, onUploaded }
     const ok = await send(file, `${session.key}:a${session.count}`);
     // Una foto fallida no consume turno: se reintenta con la misma clave.
     setChain(ok ? { key: session.key, count: session.count + 1 } : chain);
+  };
+
+  const sendAll = async (list: FileList | null) => {
+    const chosen = Array.from(list ?? []);
+    if (chosen.length === 0) return;
+    const room = MAX_FILES_PER_RECORD - files.length;
+    if (chosen.length > room) {
+      notify.toast.warning(t('attachments.tooMany', { count: MAX_FILES_PER_RECORD }));
+    }
+    for (const file of chosen.slice(0, Math.max(room, 0))) {
+      const ok = await send(file);
+      if (!ok) break;
+    }
   };
 
   const openCamera = () =>
@@ -192,11 +208,12 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, onUploaded }
           <input
             ref={fileRef}
             type="file"
-            accept="image/*,application/pdf"
+            accept="image/*,.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            multiple
             data-testid="attach-file-input"
             className="hidden"
             onChange={(e) => {
-              void send(e.target.files?.[0]);
+              void sendAll(e.target.files);
               e.target.value = '';
             }}
           />

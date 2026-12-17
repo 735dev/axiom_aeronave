@@ -12,11 +12,30 @@ import {
   formatStops,
   orderStops,
   parseStops,
+  laterRouteMoment,
+  routeEarliestClock,
+  routeFallsBefore,
+  retainUnlistedValues,
   routeOrderIssue,
+  servicesForRegime,
+  returnAirportEligible,
+  caracasDayKey,
+  isPastOperationDay,
+  isUncontrolledAirport,
+  withoutFboOnlyFields,
+  liveAnimalsPermitIssue,
+  inacAttachmentIssue,
+  reportArrivalIssue,
+  perDiemNeedsInvoice,
+  towNeedsInvoice,
+  exclusiveServiceSelection,
   reconcileServiceCondition,
+  reconcileServiceType,
   visibleConditionOptions,
+  visibleServiceOptions,
   resolveOperationScope,
   takeBoarding,
+  occupiesFullRow,
   whenGateKey,
 } from './operationRules';
 
@@ -47,6 +66,25 @@ describe('when:', () => {
     expect(isWhenFieldVisible('when:clearance', { clearance: false })).toBe(false);
     expect(isWhenFieldVisible('when:clearance', { clearance: true })).toBe(true);
     expect(isWhenFieldVisible('aircraft_brand', {})).toBe(true);
+  });
+
+  it('apila el checkbox y lo que abre, cada uno en su fila', () => {
+    const fields = [
+      { key: 'catering', width: 'half' },
+      { key: 'catering_detail', width: 'full', depends_on: 'when:catering' },
+      { key: 'dangerous_goods', width: 'half' },
+      { key: 'adults', width: 'half' },
+      { key: 'minors', width: 'half' },
+    ];
+    const catering = fields[0];
+    const detail = fields[1];
+    const goods = fields[2];
+    const adults = fields[3];
+    if (!catering || !detail || !goods || !adults) throw new Error('missing field');
+    expect(occupiesFullRow(catering, fields)).toBe(true);
+    expect(occupiesFullRow(detail, fields)).toBe(true);
+    expect(occupiesFullRow(goods, fields)).toBe(false);
+    expect(occupiesFullRow(adults, fields)).toBe(false);
   });
 
   it('abre los servicios cuando ya hay un FBO elegido', () => {
@@ -154,6 +192,21 @@ describe('secuencia de la ruta', () => {
     ).toEqual(['SVBC', 'SVMG', '']);
   });
 
+  it('conserva la llegada de la vuelta si el esquema del tipo todavía no la lista', () => {
+    const raw = {
+      return_date: '2026-12-18',
+      return_time: '09:00',
+      return_arrival_date: '2026-12-18',
+      return_arrival_time: '10:00',
+    };
+    const parsed = { return_date: '2026-12-18', return_time: '09:00' };
+    const keys = new Set(['return_arrival_date', 'return_arrival_time', 'return_date']);
+    expect(retainUnlistedValues(parsed, raw, keys)).toEqual(raw);
+    expect(retainUnlistedValues(raw, { ...raw, return_arrival_time: '11:00' }, keys).return_arrival_time).toBe(
+      '10:00',
+    );
+  });
+
   it('exige llegada después de la salida', () => {
     expect(routeOrderIssue({ ...flight, destination_date: '', destination_time: '' }, { requireDestination: true })?.key).toBe(
       'tickets.route.needDestination',
@@ -183,11 +236,93 @@ describe('secuencia de la ruta', () => {
     ).toBe('tickets.route.before');
   });
 
+  it('el piso de la vuelta es el momento más tardío de la ida', () => {
+    const origin = { day: '2026-12-26', clock: '08:00' };
+    const earlyArrival = { day: '2026-12-12', clock: '18:00' };
+    const floor = laterRouteMoment(origin, earlyArrival);
+    expect(floor).toEqual(origin);
+    expect(routeFallsBefore('2026-12-12', '18:00', floor)).toBe(true);
+    expect(routeFallsBefore('2026-12-26', '08:00', floor)).toBe(true);
+    expect(routeFallsBefore('2026-12-26', '08:01', floor)).toBe(false);
+    expect(routeFallsBefore('2026-12-27', '07:00', floor)).toBe(false);
+    expect(routeEarliestClock('2026-12-26', floor)).toBe('08:00');
+    expect(routeEarliestClock('2026-12-27', floor)).toBe('');
+  });
+
   it('el retorno queda después del destino', () => {
     expect(routeOrderIssue({ ...flight, return_date: '2026-12-21', return_time: '09:00' })).toBeNull();
     expect(routeOrderIssue({ ...flight, return_date: '2026-12-20', return_time: '09:00' })?.key).toBe(
       'tickets.route.before',
     );
+  });
+
+  it('en RAV 91 el retorno puede ser otro aeropuerto, o el mismo', () => {
+    const back = {
+      ...flight,
+      regime: 'rav_91',
+      return_date: '2026-12-21',
+      return_time: '09:00',
+      return_arrival_date: '2026-12-21',
+      return_arrival_time: '11:00',
+      return_airport: 'PZO',
+    };
+    expect(routeOrderIssue(back, { requireReturn: true })).toBeNull();
+    expect(routeOrderIssue({ ...back, return_airport: 'SVMI' }, { requireReturn: true })).toBeNull();
+    expect(routeOrderIssue({ ...back, return_airport: '' }, { requireReturn: true })?.key).toBe(
+      'tickets.route.needReturnAirport',
+    );
+  });
+
+  it('la vuelta sale del destino y llega a otro aeropuerto', () => {
+    const back = {
+      ...flight,
+      return_date: '2026-12-21',
+      return_time: '09:00',
+      return_arrival_date: '2026-12-21',
+      return_arrival_time: '11:00',
+      return_destination: 'SVMI',
+    };
+    expect(routeOrderIssue(back, { requireReturn: true })).toBeNull();
+    expect(routeOrderIssue({ ...back, return_destination: 'PZO' }, { requireReturn: true })?.key).toBe(
+      'tickets.route.sameReturn',
+    );
+    expect(
+      routeOrderIssue(
+        { ...back, return_origin: 'SVBC', return_destination: 'PZO' },
+        { requireReturn: true },
+      ),
+    ).toBeNull();
+    expect(
+      routeOrderIssue(
+        { ...back, return_origin: 'SVBC', return_destination: 'SVBC' },
+        { requireReturn: true },
+      )?.key,
+    ).toBe('tickets.route.sameReturn');
+    expect(routeOrderIssue({ ...back, return_date: '' }, { requireReturn: true })?.key).toBe(
+      'tickets.route.needReturn',
+    );
+    expect(routeOrderIssue({ ...back, return_arrival_time: '08:00' }, { requireReturn: true })?.key).toBe(
+      'tickets.route.before',
+    );
+    expect(routeOrderIssue({ ...back, return_arrival_date: '' }, { requireReturn: true })?.key).toBe(
+      'tickets.route.needReturnArrival',
+    );
+  });
+
+  it('la pernocta es un día en el destino, no antes de llegar', () => {
+    expect(
+      routeOrderIssue({ ...flight, overnight_date: '2026-12-20' }, { requireOvernight: true }),
+    ).toBeNull();
+    expect(
+      routeOrderIssue({ ...flight, overnight_date: '2026-12-19' }, { requireOvernight: true })?.key,
+    ).toBe('tickets.route.before');
+    expect(routeOrderIssue(flight, { requireOvernight: true })?.key).toBe('tickets.route.needOvernight');
+    expect(
+      routeOrderIssue(
+        { ...flight, overnight_date: '2026-12-22', return_date: '2026-12-21', return_time: '09:00' },
+        { requireOvernight: true },
+      )?.key,
+    ).toBe('tickets.route.before');
   });
 });
 
@@ -203,6 +338,127 @@ describe('escalas', () => {
       { airport: '', date: '', time: '10:00' },
       { airport: 'SVMC', date: '', time: '' },
     ])).toBe('SVMI 2026-12-01 09:04\nSVMC');
+  });
+});
+
+describe('pantalla del vuelo', () => {
+  const services = [
+    { value: 'passengers' },
+    { value: 'baggage' },
+    { value: 'cargo' },
+    { value: 'mail' },
+    { value: 'live_animals' },
+    { value: 'ambulance' },
+  ];
+
+  it('RAV 91 deja personas, cosas, carga y animales vivos', () => {
+    expect(servicesForRegime(services, 'rav_91').map((item) => item.value)).toEqual([
+      'passengers',
+      'baggage',
+      'cargo',
+      'live_animals',
+    ]);
+    expect(servicesForRegime(services, 'rav_135').map((item) => item.value)).toEqual([
+      'passengers',
+      'baggage',
+      'cargo',
+      'mail',
+      'live_animals',
+      'ambulance',
+    ]);
+    expect(returnAirportEligible('rav_91', ['round_trip'])).toBe(true);
+    expect(returnAirportEligible('rav_91', ['drop_off'])).toBe(false);
+    expect(returnAirportEligible('rav_135', ['round_trip'])).toBe(false);
+  });
+
+  it('la fecha de la operación no queda en el pasado, y hoy sí', () => {
+    expect(isPastOperationDay('2026-12-15', '2026-12-16')).toBe(true);
+    expect(isPastOperationDay('2026-12-16', '2026-12-16')).toBe(false);
+    expect(isPastOperationDay('2026-12-17', '2026-12-16')).toBe(false);
+    expect(caracasDayKey(new Date('2026-12-16T03:30:00Z'))).toBe('2026-12-15');
+    expect(isUncontrolledAirport('uncontrolled')).toBe(true);
+    expect(isUncontrolledAirport('controlled')).toBe(false);
+  });
+
+  it('sin FBO se ven suministros y la factura de costos; los remolques no llevan factura', () => {
+    const fields = [{ key: 'ground_supplies' }, { key: 'cost_invoice' }, { key: 'tow_count' }];
+    expect(withoutFboOnlyFields(fields, false).map((field) => field.key)).toEqual([
+      'ground_supplies',
+      'cost_invoice',
+      'tow_count',
+    ]);
+    expect(withoutFboOnlyFields(fields, true).map((field) => field.key)).toEqual(['tow_count']);
+    expect(towNeedsInvoice()).toBe(false);
+  });
+
+  it('animales vivos exigen un permiso archivado y el INAC un adjunto', () => {
+    expect(liveAnimalsPermitIssue(['live_animals'], 1)).toBeNull();
+    expect(liveAnimalsPermitIssue(['live_animals'], 0)).toBe('tickets.liveAnimals.exact');
+    expect(liveAnimalsPermitIssue(['live_animals'], 2)).toBe('tickets.liveAnimals.exact');
+    expect(liveAnimalsPermitIssue(['cargo'], 0)).toBeNull();
+    expect(inacAttachmentIssue(0)).toBe('tickets.inac.needAttachment');
+    expect(inacAttachmentIssue(1)).toBeNull();
+  });
+
+  it('al planear la llegada puede faltar; al cerrar el reporte no', () => {
+    expect(reportArrivalIssue(false, '')).toBeNull();
+    expect(reportArrivalIssue(true, '')).toBe('tickets.route.needActualArrival');
+    expect(reportArrivalIssue(true, '18:40')).toBeNull();
+    expect(perDiemNeedsInvoice(0)).toBe(false);
+    expect(perDiemNeedsInvoice('')).toBe(false);
+    expect(perDiemNeedsInvoice(12)).toBe(true);
+  });
+});
+
+describe('tipo de servicio', () => {
+  const options = [
+    { value: 'passengers' },
+    { value: 'cargo' },
+    { value: 'mail' },
+    { value: 'cargo_mail' },
+    { value: 'on_demand' },
+  ];
+
+  it('marcar personas quita la carga, y marcar carga quita las personas', () => {
+    expect(reconcileServiceType(['passengers', 'mail'], 'cargo', true)).toEqual(['mail', 'cargo']);
+    expect(reconcileServiceType(['cargo', 'on_demand'], 'passengers', true)).toEqual([
+      'on_demand',
+      'passengers',
+    ]);
+    expect(reconcileServiceType(['passengers'], 'cargo_mail', true)).toEqual(['cargo_mail']);
+    expect(reconcileServiceType(['passengers', 'mail'], 'mail', false)).toEqual(['passengers']);
+  });
+
+  it('con personas no se ofrece carga, y con carga no se ofrecen personas', () => {
+    expect(visibleServiceOptions(options, ['passengers']).map((item) => item.value)).toEqual([
+      'passengers',
+      'mail',
+      'on_demand',
+    ]);
+    expect(visibleServiceOptions(options, ['cargo']).map((item) => item.value)).toEqual([
+      'cargo',
+      'mail',
+      'cargo_mail',
+      'on_demand',
+    ]);
+    expect(visibleServiceOptions(options, []).map((item) => item.value)).toEqual([
+      'passengers',
+      'cargo',
+      'mail',
+      'cargo_mail',
+      'on_demand',
+    ]);
+  });
+
+  it('un valor que ya trae las dos se queda con las personas', () => {
+    expect(exclusiveServiceSelection(['passengers', 'cargo', 'mail'])).toEqual(['passengers', 'mail']);
+    expect(exclusiveServiceSelection(['cargo', 'on_demand'])).toEqual(['cargo', 'on_demand']);
+    const kept = exclusiveServiceSelection(['passengers', 'cargo', 'mail']);
+    expect(visibleServiceOptions(options, kept).map((item) => item.value)).toEqual([
+      'passengers',
+      'mail',
+      'on_demand',
+    ]);
   });
 });
 

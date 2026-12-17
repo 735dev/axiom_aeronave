@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PenLine, Trash2, Upload } from 'lucide-react';
+import { SignaturePad } from './SignaturePad';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Button } from '@/shared/components/ui/button';
 import { useT } from '@/shared/hooks/useT';
@@ -7,6 +8,7 @@ import { notify } from '@/shared/utils/notify';
 import {
   SIGNATURE_MAX_BYTES,
   SIGNATURE_MIME_TYPES,
+  drawnSignatureProblem,
   signatureProblem,
 } from '@/shared/utils/signatureRules';
 import { getMySignature, setMySignature } from '../api/signatureApi';
@@ -31,6 +33,7 @@ export function SignatureCard() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [drawing, setDrawing] = useState(false);
 
   useEffect(() => {
     void getMySignature().then((res) => {
@@ -64,6 +67,18 @@ export function SignatureCard() {
     await save(await readAsDataUrl(file));
   };
 
+  const onDrawn = async (dataUrl: string) => {
+    const problem = drawnSignatureProblem(dataUrl);
+    if (problem) {
+      notify.toast.error(
+        t(`profile.signature.${PROBLEM_KEYS[problem]}`, { kb: SIGNATURE_MAX_BYTES / 1024 }),
+      );
+      return;
+    }
+    await save(dataUrl);
+    setDrawing(false);
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -87,39 +102,54 @@ export function SignatureCard() {
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <input
-            ref={inputRef}
-            type="file"
-            accept={SIGNATURE_MIME_TYPES.join(',')}
-            className="hidden"
-            data-testid="signature-input"
-            onChange={(e) => void onPick(e.target.files?.[0])}
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => inputRef.current?.click()}
-          >
-            <Upload className="h-4 w-4" />
-            {t(current ? 'profile.signature.replace' : 'profile.signature.upload')}
-          </Button>
-          {current && (
+        {drawing ? (
+          <SignaturePad busy={busy} onCancel={() => setDrawing(false)} onUse={(url) => void onDrawn(url)} />
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={inputRef}
+              type="file"
+              accept={SIGNATURE_MIME_TYPES.join(',')}
+              className="hidden"
+              data-testid="signature-input"
+              onChange={(e) => void onPick(e.target.files?.[0])}
+            />
             <Button
               type="button"
               size="sm"
-              variant="ghost"
+              variant="outline"
               disabled={busy}
-              data-testid="signature-remove"
-              onClick={() => void save(null)}
+              onClick={() => inputRef.current?.click()}
             >
-              <Trash2 className="h-4 w-4" />
-              {t('profile.signature.remove')}
+              <Upload className="h-4 w-4" />
+              {t(current ? 'profile.signature.replace' : 'profile.signature.upload')}
             </Button>
-          )}
-        </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              data-testid="signature-draw"
+              onClick={() => setDrawing(true)}
+            >
+              <PenLine className="h-4 w-4" />
+              {t('profile.signature.draw')}
+            </Button>
+            {current && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                data-testid="signature-remove"
+                onClick={() => void save(null)}
+              >
+                <Trash2 className="h-4 w-4" />
+                {t('profile.signature.remove')}
+              </Button>
+            )}
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           {t('profile.signature.hint', { kb: SIGNATURE_MAX_BYTES / 1024 })}
         </p>

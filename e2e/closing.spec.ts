@@ -9,10 +9,10 @@ test.beforeAll(async () => {
   w = await createWorld();
 });
 
-test('Gerencia de Operaciones carga su firma y ve por qué la operación abierta no se puede cerrar', async ({
+test('Administración carga su firma y ve por qué la operación abierta no se puede cerrar', async ({
   page,
 }) => {
-  await login(page, 'operaciones@transvalor.com');
+  await login(page, 'admin@transvalor.com');
 
   await page.goto('/perfil');
   await expect(page.getByTestId('signature-empty')).toBeVisible();

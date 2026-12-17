@@ -1,4 +1,9 @@
 import { Module, Permission } from '../types/role.types';
+import {
+  groupModulePermissions,
+  isExclusiveCreate,
+  scopeLabel,
+} from '@/shared/auth/permissionGroups';
 import { useT } from '@/shared/hooks/useT';
 import { cn } from '@/shared/utils/cn';
 
@@ -49,26 +54,77 @@ export function PermissionMatrix({
                 {allSelected ? t('roles.unselectAll') : t('roles.selectAll')}
               </button>
             </div>
-            <div className="grid gap-1 p-3 sm:grid-cols-2">
-              {perms.map((p) => (
-                <label
-                  key={p.code}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted',
-                    disabled && 'cursor-not-allowed opacity-60',
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[hsl(var(--primary))]"
-                    checked={selected.includes(p.code)}
-                    disabled={disabled}
-                    onChange={() => onToggle(p.code)}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                  <code className="shrink-0 text-[10px] text-muted-foreground">{p.code}</code>
-                </label>
-              ))}
+            <div className="space-y-1 p-3">
+              {groupModulePermissions(perms).map((group) => {
+                const parentOn = selected.includes(group.code);
+                return (
+                  <div key={group.code}>
+                    <label
+                      className={cn(
+                        'flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted',
+                        disabled && 'cursor-not-allowed opacity-60',
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[hsl(var(--primary))]"
+                        checked={parentOn}
+                        disabled={disabled}
+                        onChange={() => onToggle(group.code)}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block">{group.name}</span>
+                        {group.base?.description ? (
+                          <span className="block text-[11px] leading-snug text-muted-foreground">
+                            {group.base.description}
+                          </span>
+                        ) : null}
+                      </span>
+                      <code className="shrink-0 text-[10px] text-muted-foreground">{group.code}</code>
+                    </label>
+                    {group.scopes.length > 0 && (
+                      <div className="ml-4 space-y-0.5 border-l border-border pl-2">
+                        {group.scopes.map((scope) => {
+                          const exclusive = isExclusiveCreate(scope.code);
+                          const covered = parentOn && !exclusive;
+                          return (
+                            <div key={scope.code}>
+                              <label
+                                className={cn(
+                                  'flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted',
+                                  (disabled || covered) && 'cursor-not-allowed opacity-70',
+                                )}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 accent-[hsl(var(--primary))]"
+                                  checked={covered || selected.includes(scope.code)}
+                                  disabled={disabled || covered}
+                                  onChange={() => onToggle(scope.code)}
+                                />
+                                <span className="min-w-0 flex-1 truncate">{scopeLabel(scope.name)}</span>
+                                <code className="shrink-0 text-[10px] text-muted-foreground">
+                                  {scope.code}
+                                </code>
+                              </label>
+                              {exclusive && (
+                                <p className="px-2 pb-1 text-[11px] text-muted-foreground">
+                                  {t('roles.exclusiveCreate')}
+                                </p>
+                              )}
+                              {covered && (
+                                <p className="px-2 pb-1 text-[11px] text-muted-foreground">
+                                  {t('roles.coveredByGeneral')}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         );

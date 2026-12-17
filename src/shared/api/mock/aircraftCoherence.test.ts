@@ -4,7 +4,7 @@ import { loginAs } from '@/test/mockApi';
 const base = { date: '2026-12-10', origin: 'CCS', destination: 'PZO' };
 
 describe('coherencia de marca, modelo y matrícula (simulador)', () => {
-  const ops = () => loginAs('operaciones@transvalor.com');
+  const ops = () => loginAs('piloto@transvalor.com');
   const create = (payload: Record<string, unknown>) =>
     ops().post('/tickets/', { type_code: 'operation', title: 'Operación', payload: { ...base, ...payload } });
 

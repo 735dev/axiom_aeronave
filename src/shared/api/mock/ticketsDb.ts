@@ -82,8 +82,8 @@ export const ticketTypes: TicketType[] = [
     description: 'Expediente del vuelo. Agrupa todo el trabajo asociado.',
     is_root: true,
     child_type_codes: ['expense', 'technical_report', 'inac_permit'],
-    default_role_id: 'r-2',
-    default_role_name: 'Gerencia de Operaciones',
+    default_role_id: 'r-3',
+    default_role_name: 'Piloto',
     blocks_parent_close: false,
     relation_kinds: ['aircraft', 'airport'],
     is_system: true,
@@ -95,9 +95,22 @@ export const ticketTypes: TicketType[] = [
       field('aircraft_brand', 'Marca', 'select', 4, { catalog: 'aircraft_brands', width: 'half', role: 'aircraft_brand', read_only: true, help: 'Sale de la matrícula. No se vuelve a escribir.' }),
       field('aircraft_model', 'Modelo', 'select', 5, { catalog: 'aircraft_models', width: 'half', role: 'aircraft_model', depends_on: 'aircraft_brand', read_only: true, help: 'Sale de la matrícula. No se vuelve a escribir.' }),
       field('regime', 'Régimen', 'select', 6, { catalog: 'flight_regimes', width: 'half', help: 'Al elegir la matrícula queda el régimen de esa aeronave. Taxi aéreo solo lista las matrículas habilitadas para ese régimen.' }),
-      field('kind', 'Tipo de operación', 'select', 6, { catalog: 'operation_kinds', width: 'half' }),
       field('scope', 'Alcance', 'select', 7, { catalog: 'operation_scopes', width: 'half' }),
-      field('service_type', 'Tipo de servicio', 'select', 8, { catalog: 'service_types', width: 'half' }),
+      field('service_type', 'Tipo de servicio', 'checkbox_group', 8, {
+        width: 'full',
+        help: 'Con RAV 91: personas, cosas, carga y animales vivos. El resto solo con RAV 135. Personas no va con carga.',
+        options: [
+          { value: 'passengers', label: 'Personas' },
+          { value: 'baggage', label: 'Cosas' },
+          { value: 'cargo', label: 'Carga' },
+          { value: 'mail', label: 'Correo' },
+          { value: 'cargo_mail', label: 'Carga y correo' },
+          { value: 'on_demand', label: 'Servicios especiales (INAC)' },
+          { value: 'ambulance', label: 'Transporte de pacientes' },
+          { value: 'valuables', label: 'Traslado de valores' },
+          { value: 'live_animals', label: 'Animales vivos' },
+        ],
+      }),
       field('service_condition', 'Condición', 'select', 9, { width: 'half', options: [
         { value: 'round_trip', label: 'Ida y vuelta' },
         { value: 'drop_off', label: 'Solo dejar' },
@@ -113,7 +126,15 @@ export const ticketTypes: TicketType[] = [
       field('departure_time', 'Hora de salida', 'time', 15, { width: 'half' }),
       field('return_date', 'Fecha de retorno', 'date', 16, { width: 'half', help: 'Con ida y vuelta o con pernocta. Puede ser otro día. Si el retorno es otro ticket, se agrupa en la factura.' }),
       field('return_time', 'Hora de retorno', 'time', 16, { width: 'half' }),
-      field('passengers', 'Cantidad de personas', 'integer', 17, { width: 'half', help: 'Asientos de pasajeros, sin la tripulación. La RAV 135 llega hasta 19 (sección 119.10).' }),
+      field('return_airport', 'Aeropuerto de retorno', 'select', 16.4, {
+        catalog: 'airports',
+        width: 'half',
+        help: 'Solo con aviación privada (RAV 91) e ida y vuelta. Puede ser otro aeropuerto.',
+      }),
+      field('leg_alternates', 'Alternos por tramo', 'textarea', 16.6, {
+        help: 'Aeropuerto de contingencia, fecha y hora de cada tramo. Los escribe el piloto.',
+      }),
+      field('passengers', 'Cantidad de personas', 'integer', 17, { width: 'half', help: 'Asientos de personas, sin la tripulación. La RAV 135 llega hasta 19 (sección 119.10).' }),
       field('exchange_rate', 'Tasa del día (Bs/USD)', 'number', 18, { width: 'half', role: 'exchange_rate', help: 'La propone el sistema (tasa oficial). Puedes escribirla a mano.' }),
       field('fbo_processed', '¿Tramitado por FBO?', 'checkbox', 19, { width: 'half' }),
       field('fbo_name', 'Nombre del FBO', 'select', 20, { catalog: 'fbos', width: 'half' }),
@@ -130,7 +151,7 @@ export const ticketTypes: TicketType[] = [
       field('ground_support_services', 'Servicios de apoyo en tierra', 'checkbox_group', 24, { options: [
         { value: 'towing', label: 'Remolques' }, { value: 'fuel', label: 'Abastecimiento de combustible' }, { value: 'broker', label: 'Broker' },
       ] }),
-      field('tow_count', 'Cantidad de remolques', 'number', 25, { width: 'half' }),
+      field('tow_count', 'Cantidad de remolques', 'number', 25, { width: 'half', help: 'Los remolques no llevan factura.' }),
       field('fuel_supplier', 'Broker / proveedor de combustible', 'select', 26, { catalog: 'fuel_suppliers', width: 'half' }),
       field('fuel_quantity', 'Cantidad de combustible', 'number', 27, { width: 'half', help: 'Cantidad a bordo. El combustible mínimo del vuelo lo fija la RAV 91.' }),
       field('aircraft_reported', '¿Reportajes de la aeronave?', 'checkbox', 28, { width: 'half' }),
@@ -141,8 +162,12 @@ export const ticketTypes: TicketType[] = [
       field('ata_failure_code', 'Código ATA falla', 'text', 30, { width: 'half' }),
       field('failure_description', 'Descripción de la falla', 'textarea', 31),
 
+      field('attachments', 'Adjuntos', 'file', 22, {
+        width: 'full',
+        help: 'Fotos o PDF de la solicitud, la autorización o cualquier soporte. Se guardan con la operación desde que se abre.',
+      }),
       field('observations', 'Observaciones', 'textarea', 33),
-      field('manifest', 'Manifiesto de pasajeros', 'file', 34),
+      field('manifest', 'Manifiesto de personas', 'file', 34),
       field('schedule', 'Clase de operación', 'select', 35, { width: 'half', help: 'RAV 119, secciones 119.45 y 119.46.', options: [
         { value: 'regular', label: 'Regular' },
         { value: 'non_regular', label: 'No regular' },
@@ -164,6 +189,45 @@ export const ticketTypes: TicketType[] = [
       field('alternate', 'Aeródromo de alternativa', 'select', 38, { catalog: 'airports', width: 'half', help: 'RAV 135, capítulo D, cuando el vuelo es IFR.' }),
       field('copilot', 'Copiloto', 'select', 39, { catalog: 'users:copilot', width: 'half', help: 'Sale de la tripulación fija de la matrícula. Rol Copiloto.' }),
       field('dangerous_goods', '¿Transporta mercancías peligrosas?', 'checkbox', 40, { width: 'half', help: 'RAV 135, capítulo L. Exige aprobación específica.' }),
+      field('actual_route_date', 'Fecha real', 'date', 40.1, {
+        width: 'half',
+        step_code: 'planning',
+        help: 'Opcional al planear.',
+      }),
+      field('actual_route_time', 'Hora real', 'time', 40.2, {
+        width: 'half',
+        step_code: 'planning',
+        help: 'Opcional al planear.',
+      }),
+      field('runway_length_m', 'Capacidad de pista (m)', 'number', 40.3, {
+        width: 'half',
+        step_code: 'planning',
+        help: 'Opcional. La ven el piloto y el copiloto en Planificación.',
+      }),
+      field('planned_fuel', 'Combustible previsto', 'number', 40.4, {
+        width: 'half',
+        step_code: 'planning',
+        help: 'Lo llena el piloto. Apoyo en tierra lo ve en solo lectura.',
+      }),
+      field('inspection_360', 'Inspección 360', 'checkbox', 40.5, {
+        width: 'half',
+        step_code: 'planning',
+        help: 'La marca el piloto. Apoyo en tierra la ve en solo lectura.',
+      }),
+      field('dosa_payment', 'Pago DOSA', 'file', 40.6, { step_code: 'planning' }),
+      field('fuel_support', 'Soporte de combustible', 'file', 40.7, { step_code: 'planning' }),
+      field('per_diem_invoices', 'Facturas de viáticos', 'file', 40.8, {
+        step_code: 'planning',
+        help: 'Si los hubo. Pueden ser cero.',
+      }),
+      field('ground_supplies', 'Suministros', 'textarea', 41, {
+        step_code: 'ground',
+        help: 'Sin FBO, apoyo en tierra ve los suministros.',
+      }),
+      field('cost_invoice', 'Factura de costos', 'file', 42, {
+        step_code: 'ground',
+        help: 'Sin FBO, la única factura es la de costos.',
+      }),
     ],
     statuses: [
       status('planned', 'Programada', 'info', 1, { is_initial: true }),
@@ -173,7 +237,7 @@ export const ticketTypes: TicketType[] = [
       status('cancelled', 'Anulada', 'default', 5, { is_final: true, counts_as_committed: false }),
     ],
     steps: [
-      step('planning', 'Planificación', 1, 'r-2', 'Gerencia de Operaciones'),
+      step('planning', 'Planificación', 1, 'r-3', 'Piloto'),
       step('requirements', 'Requerimientos del piloto', 2, 'r-3', 'Piloto'),
       step('ground', 'Apoyo en tierra', 3, 'r-5', 'Apoyo en tierra'),
       step('technical', 'Reporte técnico', 4, 'r-3', 'Piloto'),
@@ -230,8 +294,17 @@ export const ticketTypes: TicketType[] = [
     is_active: true,
     tickets_count: 0,
     fields: [
-      field('actual_departure', 'Salida real', 'time', 1, { width: 'half', step_code: 'report' }),
-      field('actual_arrival', 'Llegada real', 'time', 2, { width: 'half', step_code: 'report' }),
+      field('actual_route_date', 'Fecha real', 'date', 0.5, {
+        width: 'half',
+        step_code: 'report',
+        help: 'Opcional al planear.',
+      }),
+      field('actual_departure', 'Salida real', 'time', 1, { width: 'half', step_code: 'report', help: 'Opcional al planear.' }),
+      field('actual_arrival', 'Llegada real', 'time', 2, {
+        width: 'half',
+        step_code: 'report',
+        help: 'Obligatoria al cerrar el reporte.',
+      }),
       field('has_finding', '¿Presentó novedad?', 'checkbox', 3, { width: 'half', step_code: 'report' }),
       field('system', 'Sistema afectado', 'select', 4, {
         width: 'half',
@@ -317,8 +390,8 @@ export const ticketTypes: TicketType[] = [
     description: 'Nacional 24 h, internacional 48 h de anticipación.',
     is_root: false,
     child_type_codes: [],
-    default_role_id: 'r-2',
-    default_role_name: 'Gerencia de Operaciones',
+    default_role_id: 'r-3',
+    default_role_name: 'Piloto',
     blocks_parent_close: true,
     relation_kinds: ['aircraft'],
     is_system: false,
@@ -328,7 +401,9 @@ export const ticketTypes: TicketType[] = [
       field('scope', 'Alcance', 'select', 1, { catalog: 'operation_scopes', required: true, width: 'half' }),
       field('submitted_at', 'Fecha de solicitud', 'date', 2, { width: 'half' }),
       field('navaid_paid', '¿Radioayuda pagada?', 'checkbox', 3, { width: 'half' }),
-      field('approval', 'Respuesta del INAC', 'file', 4),
+      field('approval', 'Respuesta del INAC', 'file', 4, {
+        help: 'Hace falta un adjunto para poder registrar el permiso.',
+      }),
     ],
     statuses: [
       status('requested', 'Solicitado', 'info', 1, { is_initial: true }),
@@ -336,9 +411,9 @@ export const ticketTypes: TicketType[] = [
       status('approved', 'Aprobado', 'success', 3, { is_final: true }),
     ],
     steps: [
-      step('request', 'Solicitud', 1, 'r-2', 'Gerencia de Operaciones'),
+      step('request', 'Solicitud', 1, 'r-3', 'Piloto'),
       step('payment', 'Pago de radioayuda', 2, 'r-6', 'Administración'),
-      step('approval', 'Respuesta del INAC', 3, 'r-2', 'Gerencia de Operaciones'),
+      step('approval', 'Respuesta del INAC', 3, 'r-3', 'Piloto'),
     ],
   },
   {
@@ -372,8 +447,18 @@ export const ticketTypes: TicketType[] = [
   },
 ];
 
+function calendarDay(daysFromToday: number): string {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + daysFromToday);
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
+}
+
 function iso(daysAgo: number, hour = 9): string {
-  const d = new Date('2026-08-19T00:00:00');
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - daysAgo);
   d.setHours(hour, 0, 0, 0);
   return d.toISOString();
@@ -390,18 +475,18 @@ export const tickets: Ticket[] = [
     type_code: 'operation',
     type_name: 'Operación aérea',
     type_is_root: true,
-    title: 'CCS → PZO · 8 pasajeros',
+    title: 'CCS → PZO · 8 personas',
     status_code: 'in_progress',
     status_name: 'En curso',
     status_color: 'warning',
     status_is_final: false,
-    assigned_role_id: 'r-2',
-    assigned_role_name: 'Gerencia de Operaciones',
-    created_by: 'Gerencia de Operaciones',
+    assigned_role_id: 'r-3',
+    assigned_role_name: 'Piloto',
+    created_by: 'Piloto',
     created_at: iso(0, 7),
     updated_at: iso(0, 17),
     payload: {
-      date: '2026-08-19',
+      date: calendarDay(1),
       kind: 'wait',
       scope: 'domestic',
       overnight: false,
@@ -421,7 +506,7 @@ export const tickets: Ticket[] = [
         step_name: 'Planificación',
         decision: 'done',
         observation: 'Operación cargada con manifiesto y pasaportes.',
-        decided_by: 'Gerencia de Operaciones',
+        decided_by: 'Piloto',
         decided_at: iso(0, 7),
       },
       {
@@ -615,11 +700,11 @@ export const tickets: Ticket[] = [
     parent_code: 'YV2323-004-26',
     assigned_role_id: 'r-6',
     assigned_role_name: 'Administración',
-    created_by: 'Gerencia de Operaciones',
+    created_by: 'Piloto',
     created_at: iso(0, 7),
     updated_at: iso(0, 9),
     due_at: iso(-1, 8),
-    payload: { scope: 'domestic', submitted_at: '2026-08-18', navaid_paid: false },
+    payload: { scope: 'domestic', submitted_at: calendarDay(0), navaid_paid: false },
     relations: [rel('aircraft', 'YV2323', 'King Air 200')],
     decisions: [
       {
@@ -627,7 +712,7 @@ export const tickets: Ticket[] = [
         step_code: 'request',
         step_name: 'Solicitud',
         decision: 'done',
-        decided_by: 'Gerencia de Operaciones',
+        decided_by: 'Piloto',
         decided_at: iso(0, 7),
       },
     ],
@@ -642,19 +727,19 @@ export const tickets: Ticket[] = [
     type_code: 'operation',
     type_name: 'Operación aérea',
     type_is_root: true,
-    title: 'CCS → SVSA · 4 pasajeros',
+    title: 'CCS → SVSA · 4 personas',
     status_code: 'closed',
     status_name: 'Cerrada',
     status_color: 'success',
     status_is_final: true,
-    assigned_role_id: 'r-2',
-    assigned_role_name: 'Gerencia de Operaciones',
-    created_by: 'Gerencia de Operaciones',
+    assigned_role_id: 'r-3',
+    assigned_role_name: 'Piloto',
+    created_by: 'Piloto',
     created_at: iso(1, 7),
     updated_at: iso(1, 19),
     closed_at: iso(1, 19),
     payload: {
-      date: '2026-08-18',
+      date: calendarDay(0),
       kind: 'wait',
       scope: 'domestic',
       origin: 'CCS',

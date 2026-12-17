@@ -114,7 +114,7 @@ describe('firma en el propio perfil', () => {
   });
 
   it('el dueño sale del token: un user_id en el cuerpo se ignora', () => {
-    const s = ops();
+    const s = loginAs(USERS.admin);
     const pilot = loginAs(USERS.pilot);
     pilot.patch('/auth/me/signature/', { signature_url: '' });
     s.patch('/auth/me/signature/', {
@@ -143,9 +143,9 @@ describe('firma en el propio perfil', () => {
       .filter((e) => e.entity_id === s.user.id && e.action === 'permission_change')
       .map((e) => e.summary);
     expect(texts.slice(0, 3)).toEqual([
-      'Eliminó la firma de Freya Marcano',
-      'Reemplazó la firma de Freya Marcano',
-      'Cargó la firma de Freya Marcano',
+      'Eliminó la firma de Cap. Luis Rodríguez',
+      'Reemplazó la firma de Cap. Luis Rodríguez',
+      'Cargó la firma de Cap. Luis Rodríguez',
     ]);
     expect(JSON.stringify(auditEvents(s))).not.toContain('iVBORw0KGgo');
   });
@@ -217,7 +217,7 @@ describe('resumen de cierre: avance por rol', () => {
     const op = newOp(s);
     const row = () =>
       (closing(s, op.id).data.progress as any[]).find(
-        (r) => r.role_name === 'Gerencia de Operaciones',
+        (r) => r.role_name === 'Piloto',
       );
     const before = row();
     s.post(`/tickets/${op.id}/decisions/`, { step_code: 'planning', decision: 'done' });
@@ -314,7 +314,7 @@ describe('resumen de cierre: inventario de soportes', () => {
       (closing(s, op.id).data.supports_by_type as any[]).map((x) => [x.document_type, x.count]),
     );
     expect(by.comprobante).toBe(2);
-    expect(by.manifiesto).toBe(1);
+    expect(by.adjunto).toBe(1);
   });
 
   it('no mezcla archivos de otra operación', () => {
@@ -443,7 +443,7 @@ describe('resumen de cierre: firmantes', () => {
     const op = newOp(ops());
     const canSign = (email: string) =>
       (closing(loginAs(email), op.id).data.signers as any[]).map((x) => x.can_sign);
-    expect(canSign(USERS.operations)).toEqual([false, false, false, false]);
+    expect(canSign(USERS.admin)).toEqual([false, false, false, false]);
     expect(canSign(USERS.superuser)).toEqual([true, true, true, true]);
     expect(canSign(USERS.pilot)).toEqual([true, false, false, false]);
     expect(canSign(USERS.maintenance)).toEqual([false, true, false, false]);

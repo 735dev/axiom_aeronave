@@ -152,7 +152,7 @@ export function notifyTicketCreated(ticket: Ticket, parent?: Ticket) {
       title: 'Permiso INAC pendiente',
       body: `${ticket.code} (${parent?.code ?? 'sin operación'}) tiene requisitos del INAC pendientes`,
       ticket,
-      roles: [roleIdByCode('operations')],
+      roles: [roleIdByCode('pilot')],
     });
   }
   if (ticket.type_code === 'technical_report') {
@@ -198,7 +198,7 @@ export function notifyInacStatus(ticket: Ticket, type: TicketType) {
     title: 'Permiso INAC pendiente',
     body: `${ticket.code} (${ticket.parent_code ?? 'sin operación'}) pasó a "${status?.name ?? ticket.status_name}"`,
     ticket,
-    roles: [roleIdByCode('operations')],
+    roles: [roleIdByCode('pilot')],
   });
 }
 
@@ -211,7 +211,7 @@ export function notifyCloseBlocked(operation: Ticket, blockers: Ticket[]) {
     title: 'Cierre bloqueado por permiso INAC',
     body: `${operation.code} no puede cerrarse: ${inac.map((b) => b.code).join(', ')} sin resolver`,
     ticket: operation,
-    roles: [roleIdByCode('operations')],
+    roles: [roleIdByCode('pilot')],
   });
 }
 
@@ -227,7 +227,7 @@ export function notifyReceiptAwaiting(ticket: Ticket, file: Attachment) {
   });
 }
 
-/** Operación cerrada: Operaciones, Administración y la tripulación. */
+/** Operación cerrada: administración y la tripulación. */
 export function notifyOperationClosed(ticket: Ticket, type: TicketType) {
   if (!ticket.type_is_root || !ticket.status_is_final) return;
   // Una anulación también es final, pero no es un cierre firmado.
@@ -237,7 +237,7 @@ export function notifyOperationClosed(ticket: Ticket, type: TicketType) {
     title: 'Operación cerrada y firmada',
     body: `${ticket.code} · ${ticket.title}`,
     ticket,
-    roles: [roleIdByCode('operations'), roleIdByCode('admin'), ...crewRoles()],
+    roles: [roleIdByCode('admin'), ...crewRoles()],
     users: [ticket.assigned_user_id],
   });
 }

@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { usePagination } from '@/shared/hooks/usePagination';
 import { useDebounce } from '@/shared/hooks/useDebounce';
 import { boolFilter, orUndefined, useListFilters } from '@/shared/hooks/useListFilters';
-import { Client, Person, PersonPayload } from '../types';
-import { PersonQuery, createPerson, getClients, getPersons, updatePerson } from '../api';
+import { Client, Person, PersonDocument, PersonPayload } from '../types';
+import { isMinor, isUnderTen, isVenezuelan, personFieldProblem, todayIso } from '../personRules';
+import { readDocument, writeDocument } from '../documentKind';
+import { PersonFields } from '../components/PersonFields';
+import { PersonQuery, createPerson, getClients, getPersons, updatePerson, uploadPersonFile } from '../api';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { LabeledField } from '@/shared/components/form/LabeledField';
-import { NationalityField } from '@/shared/components/form/NationalityField';
-import { Input } from '@/shared/components/ui/input';
 import { Select } from '@/shared/components/ui/select';
 import { PaginatedComplete } from '@/shared/components/pagination/PaginatedComplete';
 import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
@@ -33,6 +33,14 @@ const EMPTY: PersonPayload = {
   document: '',
   passport_number: '',
   passport_expires_on: '',
+  birth_record: '',
+  documents: [],
+  travels_with_parents: true,
+  notarized_permit: '',
+  has_disability: false,
+  disability_note: '',
+  flight_status: 'fit',
+  is_active: true,
 };
 
 export function PersonsPage() {
@@ -54,6 +62,8 @@ export function PersonsPage() {
   const [draft, setDraft] = useState<PersonPayload | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const pendingFiles = useRef<{ birth?: File; permit?: File; extras: File[] }>({ extras: [] });
+  const storedFiles = useRef<PersonDocument[]>([]);
 
   useEffect(() => {
     void getClients({ is_active: true, limit: 100 }).then((res) => {
@@ -81,7 +91,10 @@ export function PersonsPage() {
       cell: (row) => (
         <div>
           <p className="font-medium">{row.full_name}</p>
-          <p className="text-sm text-muted-foreground">{row.client_name}</p>
+          <p className="text-sm text-muted-foreground">
+            {row.client_code ? `${row.client_code} · ` : ''}
+            {row.client_name}
+          </p>
         </div>
       ),
     },
@@ -98,7 +111,16 @@ export function PersonsPage() {
     {
       key: 'document',
       header: 'persons.document',
-      cell: (row) => <span className="data">{row.document || '—'}</span>,
+      cell: (row) => {
+        const doc = readDocument(row.document, row.is_foreign);
+        const shown =
+          doc.kind === 'P'
+            ? row.passport_number || '—'
+            : doc.number
+              ? `${doc.kind}-${doc.number}`
+              : '—';
+        return <span className="data">{shown}</span>;
+      },
     },
     {
       key: 'passport',
@@ -128,15 +150,28 @@ export function PersonsPage() {
         </Badge>
       ),
     },
+    {
+      key: 'flight',
+      header: 'persons.flightStatus',
+      cell: (row) => (
+        <Badge variant={row.flight_status === 'unfit' ? 'danger' : 'success'}>
+          {row.flight_status === 'unfit' ? t('persons.unfit') : t('persons.fit')}
+        </Badge>
+      ),
+    },
   ];
 
   const openNew = () => {
     setEditingId(null);
+    pendingFiles.current = { extras: [] };
+    storedFiles.current = [];
     setDraft({ ...EMPTY, client_id: clients[0]?.id ?? '' });
   };
 
   const openEdit = (row: Person) => {
     setEditingId(row.id);
+    pendingFiles.current = { extras: [] };
+    storedFiles.current = row.documents ?? [];
     setDraft({
       client_id: row.client_id,
       full_name: row.full_name,
@@ -146,34 +181,91 @@ export function PersonsPage() {
       document: row.document,
       passport_number: row.passport_number ?? '',
       passport_expires_on: row.passport_expires_on ?? '',
+      birth_record: row.birth_record ?? '',
+      documents: (row.documents ?? []).filter(
+        (item) => !['cedula', 'passport', 'birth_record', 'notarized_permit'].includes(item.kind),
+      ),
+      travels_with_parents: row.travels_with_parents !== false,
+      notarized_permit: row.notarized_permit ?? '',
+      has_disability: Boolean(row.has_disability),
+      disability_note: row.disability_note ?? '',
+      flight_status: row.flight_status === 'unfit' ? 'unfit' : 'fit',
       is_active: row.is_active,
     });
   };
 
   const save = async () => {
     if (!draft) return;
-    const missingDocument = draft.is_foreign
-      ? !draft.passport_number?.trim()
-      : !draft.document?.trim();
-    if (!draft.nationality.trim() || !draft.birth_date || missingDocument) {
+    const day = todayIso();
+    const minor = isMinor(draft.birth_date, day);
+    const underTen = isUnderTen(draft.birth_date, day);
+    const doc = readDocument(draft.document ?? '', draft.is_foreign);
+    const venezuelan = doc.kind === 'V' || isVenezuelan(draft.nationality);
+    const needsRecord = underTen || (minor && venezuelan);
+    const needsPermit = minor && draft.travels_with_parents === false;
+    if (personFieldProblem(draft, day)) {
       notify.toast.warning(t('passengers.check'));
       return;
     }
     setSaving(true);
+    const kept = (draft.documents ?? []).flatMap((item, index) => {
+      if (pendingFiles.current.extras[index]) return [];
+      if (!item.number.trim() && !item.file_name) return [];
+      return [item];
+    });
+    if (needsRecord && !pendingFiles.current.birth) {
+      const stored = storedFiles.current.find((item) => item.kind === 'birth_record');
+      if (stored) kept.push(stored);
+    }
+    if (needsPermit && !pendingFiles.current.permit) {
+      const stored = storedFiles.current.find((item) => item.kind === 'notarized_permit');
+      if (stored) kept.push(stored);
+    }
     const payload: PersonPayload = {
       ...draft,
-      document: draft.document?.trim() ?? '',
+      is_foreign: doc.kind !== 'V',
+      document: underTen ? '' : writeDocument(doc.kind, doc.number).replace(/^[VE]$/, ''),
       passport_number: draft.passport_number || null,
       passport_expires_on: draft.passport_expires_on || null,
+      birth_record: draft.birth_record?.trim() || null,
+      travels_with_parents: minor ? draft.travels_with_parents !== false : null,
+      notarized_permit: minor && draft.travels_with_parents === false ? draft.notarized_permit || null : null,
+      has_disability: Boolean(draft.has_disability),
+      disability_note: draft.has_disability ? draft.disability_note?.trim() || null : null,
+      flight_status: draft.flight_status === 'unfit' ? 'unfit' : 'fit',
+      documents: kept,
     };
     const res = editingId
       ? await updatePerson(editingId, payload)
       : await createPerson(payload);
-    setSaving(false);
     if (!res.ok) {
+      setSaving(false);
       notify.fromApiError(res);
       return;
     }
+    const personId = res.data.id;
+    const queued = [
+      needsRecord && pendingFiles.current.birth
+        ? { kind: 'birth_record', file: pendingFiles.current.birth }
+        : null,
+      needsPermit && pendingFiles.current.permit
+        ? { kind: 'notarized_permit', file: pendingFiles.current.permit }
+        : null,
+      ...(draft.documents ?? []).flatMap((item, index) => {
+        const file = pendingFiles.current.extras[index];
+        return file ? [{ kind: item.kind || 'other', file }] : [];
+      }),
+    ].filter((item): item is { kind: string; file: File } => item !== null);
+    for (const item of queued) {
+      const uploaded = await uploadPersonFile(personId, item.kind, item.file);
+      if (!uploaded.ok) {
+        setSaving(false);
+        notify.fromApiError(uploaded);
+        return;
+      }
+    }
+    pendingFiles.current = { extras: [] };
+    setSaving(false);
     setDraft(null);
     void list.reload();
   };
@@ -222,12 +314,13 @@ export function PersonsPage() {
         onLimitChange={list.setLimit}
       />
       <Dialog open={draft !== null} onOpenChange={(open) => !open && setDraft(null)}>
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent className="flex flex-col !overflow-hidden">
+          <DialogHeader className="shrink-0 pb-3">
             <DialogTitle>{editingId ? t('persons.edit') : t('persons.new')}</DialogTitle>
           </DialogHeader>
           {draft && (
-            <div className="space-y-3">
+            <>
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
               <LabeledField label={t('persons.client')}>
                 <Select
                   aria-label={t('persons.client')}
@@ -238,73 +331,47 @@ export function PersonsPage() {
                   <option value="">{t('common.selectRequired')}</option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.full_name}
+                      {c.code} · {c.full_name}
                     </option>
                   ))}
                 </Select>
               </LabeledField>
-              <LabeledField label={t('persons.name')}>
-                <Input
-                  placeholder={t('persons.name')}
-                  value={draft.full_name}
-                  onChange={(e) => setDraft({ ...draft, full_name: e.target.value })}
-                />
-              </LabeledField>
-              <LabeledField label={t('persons.nationality')}>
-                <NationalityField
-                  value={draft.nationality}
-                  onChange={(nationality) => setDraft({ ...draft, nationality })}
-                />
-              </LabeledField>
-              <LabeledField label={t('persons.birthDate')}>
-                <DateTimeField
-                  kind="date"
-                  yearFirst
-                  ariaLabel={t('persons.birthDate')}
-                  value={draft.birth_date}
-                  onChange={(birth_date) => setDraft({ ...draft, birth_date })}
-                />
-              </LabeledField>
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5"
-                  checked={draft.is_foreign}
-                  onChange={(e) => setDraft({ ...draft, is_foreign: e.target.checked })}
-                />
-                {t('persons.foreign')}
-              </label>
-              <LabeledField label={t('persons.document')}>
-                <Input
-                  className="data"
-                  placeholder={t('persons.document')}
-                  value={draft.document ?? ''}
-                  onChange={(e) => setDraft({ ...draft, document: e.target.value })}
-                />
-              </LabeledField>
-              <LabeledField label={t('persons.passport')}>
-                <Input
-                  className="data"
-                  placeholder={t('persons.passport')}
-                  value={draft.passport_number ?? ''}
-                  onChange={(e) => setDraft({ ...draft, passport_number: e.target.value })}
-                />
-              </LabeledField>
-              <LabeledField label={t('persons.passportExpires')}>
-                <DateTimeField
-                  kind="date"
-                  ariaLabel={t('persons.passportExpires')}
-                  value={draft.passport_expires_on ?? ''}
-                  onChange={(passport_expires_on) => setDraft({ ...draft, passport_expires_on })}
-                />
-              </LabeledField>
+              <PersonFields
+                value={draft}
+                day={todayIso()}
+                showDirectory
+                onChange={(next) =>
+                  setDraft({
+                    ...draft,
+                    ...next,
+                    client_id: draft.client_id,
+                    nationality: next.nationality ?? draft.nationality,
+                    birth_date: next.birth_date ?? draft.birth_date,
+                    flight_status: next.flight_status === 'unfit' ? 'unfit' : 'fit',
+                    is_active: next.is_active !== false,
+                  })
+                }
+                onAttach={(slot, file) => {
+                  if (slot === 'birth') pendingFiles.current.birth = file;
+                  else if (slot === 'permit') pendingFiles.current.permit = file;
+                  else pendingFiles.current.extras[Number(slot.slice(6))] = file;
+                }}
+                onForget={(slot) => {
+                  if (slot === 'permit') pendingFiles.current.permit = undefined;
+                  else if (slot.startsWith('extra:')) pendingFiles.current.extras.splice(Number(slot.slice(6)), 1);
+                }}
+              />
+            </div>
+            <div className="shrink-0 -mx-5 border-t border-border bg-card px-5 pt-4">
               <Button
+                className="w-full"
                 disabled={saving || !draft.client_id || !draft.full_name.trim() || !draft.birth_date}
                 onClick={() => void save()}
               >
                 {t('common.save')}
               </Button>
             </div>
+            </>
           )}
         </DialogContent>
       </Dialog>

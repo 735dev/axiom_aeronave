@@ -3,7 +3,9 @@ import { Check, CircleSlash, X } from 'lucide-react';
 import { Decision, DecisionValue, FieldDef, StepDef } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { decideStep } from '../api/ticketsApi';
-import { blockedByEarlierRoleStep, groupStepFields } from '../utils/stepFields';
+import { blockedByEarlierRoleStep, blockedByEarlierStep, groupStepFields } from '../utils/stepFields';
+import { inacAttachmentIssue, isTruthyGate, reportArrivalIssue, withoutFboOnlyFields } from '../utils/operationRules';
+import { DynamicForm } from './DynamicForm';
 import { StepFields } from './StepFields';
 import { Button } from '@/shared/components/ui/button';
 import { Textarea } from '@/shared/components/ui/textarea';
@@ -39,6 +41,14 @@ interface Props {
   onDecided: () => void;
   /** El tipo dueño de estos campos. La operación no vuelve a pedir la falla del reporte. */
   typeCode?: string | null;
+  /** Un solo paso abierto. El siguiente espera a que se registre el anterior. */
+  sequential?: boolean;
+  /** Sigue la numeración de otro tramo del mismo flujograma. */
+  startIndex?: number;
+  /** Pasos que se ven, pero no se registran. El valor son las claves visibles. */
+  quiet?: ReadonlyMap<string, readonly string[]>;
+  /** Adjuntos del ticket. El permiso INAC no se registra sin uno. */
+  files?: readonly unknown[];
 }
 
 export function StepsTimeline({
@@ -54,6 +64,10 @@ export function StepsTimeline({
   onSave,
   onDecided,
   typeCode,
+  sequential = false,
+  startIndex = 0,
+  quiet,
+  files,
 }: Props) {
   const t = useT();
   const { user } = useAuth();
@@ -73,10 +87,12 @@ export function StepsTimeline({
     return isMine || canDecideAny;
   };
   const decided = new Set(decisions.map((item) => item.step_code));
+  const waitsEarlier = (step: (typeof sorted)[number]) =>
+    sequential
+      ? blockedByEarlierStep(step, sorted, decided)
+      : blockedByEarlierRoleStep(step, sorted, decided, canAct);
   const canOpenNow = (step: (typeof sorted)[number]) =>
-    canAct(step) &&
-    !decided.has(step.code) &&
-    !blockedByEarlierRoleStep(step, sorted, decided, canAct);
+    canAct(step) && !decided.has(step.code) && !waitsEarlier(step);
   // El formulario abierto es el primer paso pendiente del flujo.
   // Un paso posterior con campos no se adelanta a Planificación.
   const firstPending = sorted.find((step) => canOpenNow(step));
@@ -86,8 +102,25 @@ export function StepsTimeline({
       ? firstPending.code
       : null);
 
+  const blockedReason = (step: StepDef, values?: DynamicValues): string | null => {
+    if (typeCode === 'inac_permit' && inacAttachmentIssue(files?.length ?? 0)) {
+      return 'tickets.inac.needAttachment';
+    }
+    if (typeCode === 'technical_report' && step.code === 'report') {
+      const arrival = values?.actual_arrival ?? payload.actual_arrival;
+      const issue = reportArrivalIssue(true, arrival);
+      if (issue) return issue;
+    }
+    return null;
+  };
+
   const submit = async () => {
     if (!active) return;
+    const reason = blockedReason(active);
+    if (reason) {
+      notify.toast.warning(t(reason));
+      return;
+    }
     setSubmitting(true);
     const res = await decideStep(ticketId, { step_code: active.code, decision, observation });
     setSubmitting(false);
@@ -102,6 +135,11 @@ export function StepsTimeline({
   };
 
   const submitFields = async (step: StepDef, values: DynamicValues) => {
+    const reason = blockedReason(step, values);
+    if (reason) {
+      notify.toast.warning(t(reason));
+      return;
+    }
     setSubmitting(true);
     const saved = await onSave(values);
     if (!saved) {
@@ -130,9 +168,12 @@ export function StepsTimeline({
         {sorted.map((step, index) => {
           const taken = decisions.find((d) => d.step_code === step.code);
           const Icon = taken ? ICONS[taken.decision] : null;
-          const allowed = canAct(step);
-          const stepFields = fieldsByStep.get(step.code) ?? [];
-          const isLater = !taken && blockedByEarlierRoleStep(step, sorted, decided, canAct);
+          const quietKeys = quiet?.get(step.code);
+          const allowed = canAct(step) && !quietKeys;
+          const stepFields = withoutFboOnlyFields(fieldsByStep.get(step.code) ?? [], payload.fbo_processed).filter(
+            (field) => !quietKeys || quietKeys.includes(field.key),
+          );
+          const isLater = !taken && waitsEarlier(step);
           const showingForm = openCode === step.code && stepFields.length > 0 && allowed && !isLater;
 
           return (
@@ -148,7 +189,7 @@ export function StepsTimeline({
                   !taken && 'border-border bg-muted text-muted-foreground',
                 )}
               >
-                {Icon ? <Icon className="h-3.5 w-3.5" /> : index + 1}
+                {Icon ? <Icon className="h-3.5 w-3.5" /> : startIndex + index + 1}
               </span>
 
               <div className="min-w-0 flex-1">
@@ -192,7 +233,9 @@ export function StepsTimeline({
               </div>
 
               {isLater && !showingForm && (
-                <span className="shrink-0 text-xs text-muted-foreground">{t('tickets.stepWaits')}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {t(sequential ? 'tickets.stepWaitsPrevious' : 'tickets.stepWaits')}
+                </span>
               )}
               {step.requires_signature && !allowed && canDecide && canDecideAny && (
                 <span className="shrink-0 text-xs text-muted-foreground">{t('tickets.signatureOwnRole')}</span>
@@ -220,6 +263,27 @@ export function StepsTimeline({
                 </Button>
               )}
               </div>
+              {step.code === 'planning' && !quietKeys && (
+                <p className="mt-2 pl-10 text-xs text-muted-foreground">{t('tickets.pilotFiles.hint')}</p>
+              )}
+              {step.code === 'ground' && !isTruthyGate(payload.fbo_processed) && (
+                <div className="mt-2 space-y-1 pl-10 text-xs text-muted-foreground">
+                  <p>{t('tickets.ground.costOnly')}</p>
+                  <p>{t('tickets.ground.towsNoInvoice')}</p>
+                </div>
+              )}
+              {quietKeys && stepFields.length > 0 && (
+                <div className="pl-10">
+                  <DynamicForm
+                    fields={stepFields}
+                    defaultValues={payload}
+                    readOnly
+                    hideSubmit
+                    comfortable={comfortable}
+                    onSubmit={() => undefined}
+                  />
+                </div>
+              )}
               {showingForm && (
                 <div className="pl-10">
                   <StepFields

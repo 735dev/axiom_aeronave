@@ -1,7 +1,8 @@
 import { NotificationKind } from '@/features/notifications/types/notification.types';
 
 function iso(daysAgo: number, hour = 9): string {
-  const d = new Date('2026-08-19T00:00:00');
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - daysAgo);
   d.setHours(hour, 0, 0, 0);
   return d.toISOString();
@@ -25,7 +26,7 @@ export interface StoredNotification {
 }
 
 // Semillas: existen desde antes de la primera acción del usuario. Roles:
-// r-2 operaciones, r-3 piloto, r-4 mantenimiento, r-5 tierra, r-6 administración.
+// r-3 piloto, r-4 mantenimiento, r-5 tierra, r-6 administración.
 export const notifications: StoredNotification[] = [
   {
     id: 'n-1',
@@ -46,7 +47,7 @@ export const notifications: StoredNotification[] = [
     body: 'TK-0004 sigue sin comprobante del INAC',
     ticket_id: 'op-4',
     operation_code: 'YV2323-004-26',
-    audience_roles: ['r-6', 'r-2'],
+    audience_roles: ['r-6', 'r-3'],
     audience_users: [],
     created_at: iso(0, 9),
     read_by: [],
@@ -58,7 +59,7 @@ export const notifications: StoredNotification[] = [
     body: 'King Air 200 · indicación de combustible · requiere revisión',
     ticket_id: 'op-4',
     operation_code: 'YV2323-004-26',
-    audience_roles: ['r-4', 'r-2'],
+    audience_roles: ['r-4', 'r-3'],
     audience_users: [],
     created_at: iso(0, 17),
     read_by: [],
@@ -70,10 +71,10 @@ export const notifications: StoredNotification[] = [
     body: 'YV2528-003-26 · reporte listo para administración',
     ticket_id: 'op-3',
     operation_code: 'YV2528-003-26',
-    audience_roles: ['r-2', 'r-6'],
+    audience_roles: ['r-3', 'r-6'],
     audience_users: [],
     created_at: iso(1, 19),
-    // Ya la leyeron Operaciones (u-1) y Administración (u-5).
-    read_by: ['u-1', 'u-5'],
+    // Ya la leyeron el piloto (u-2) y Administración (u-5).
+    read_by: ['u-2', 'u-5'],
   },
 ];

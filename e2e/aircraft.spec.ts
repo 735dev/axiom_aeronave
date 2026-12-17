@@ -5,7 +5,7 @@ import { login, REAL } from './support/world';
 test.skip(REAL, 'usa los catálogos del simulador');
 
 async function openNewOperation(page: import('@playwright/test').Page) {
-  await login(page, 'operaciones@transvalor.com');
+  await login(page, 'gerencia@transvalor.com');
   await page
     .getByRole('button', { name: /Nuevo|Nueva/ })
     .first()

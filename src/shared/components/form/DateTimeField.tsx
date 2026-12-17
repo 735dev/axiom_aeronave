@@ -39,6 +39,10 @@ interface Props {
   busyDays?: ReadonlySet<string>;
   /** Clock hours, 0–23, that meet an occupied window on the related day. */
   busyHours?: ReadonlySet<number>;
+  /** `YYYY-MM-DD`. Days before this are hidden and cannot be chosen. */
+  earliest?: string;
+  /** `HH:MM`. Times at or before this stay disabled. */
+  earliestTime?: string;
 }
 
 function displayValue(kind: DateTimeKind, value: string, locale: string): string | null {
@@ -84,6 +88,8 @@ export function DateTimeField({
   disabled,
   busyDays,
   busyHours,
+  earliest,
+  earliestTime,
 }: Props) {
   const t = useT();
   const lang = useAppSelector((state) => state.lang.current);
@@ -95,6 +101,10 @@ export function DateTimeField({
   const [box, setBox] = useState({ top: 0, left: 0 });
   const shown = displayValue(kind, value, locale) ?? (value.trim() || t(placeholderKey(kind)));
   const empty = !value.trim();
+  const floorDay = earliest && parseIsoDate(earliest) ? earliest : '';
+  const tooEarly = kind === 'date' && floorDay !== '' && value.trim() !== '' && value < floorDay;
+  const todayKey = formatIsoDate(new Date());
+  const todayBlocked = floorDay !== '' && todayKey < floorDay;
 
   useLayoutEffect(() => {
     if (!open || !anchorRef.current) return;
@@ -168,6 +178,7 @@ export function DateTimeField({
           'flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-secondary px-3.5 text-left text-sm',
           'focus-visible:border-ring focus-visible:bg-background',
           'disabled:cursor-not-allowed disabled:opacity-50',
+          tooEarly && 'border-destructive',
           className,
         )}
       >
@@ -193,7 +204,12 @@ export function DateTimeField({
                 value={value}
                 yearFirst={yearFirst}
                 busyDays={busyDays}
-                onPick={(date) => commit(formatIsoDate(date))}
+                earliest={floorDay}
+                onPick={(date) => {
+                  const key = formatIsoDate(date);
+                  if (floorDay && key < floorDay) return;
+                  commit(key);
+                }}
               />
             )}
             {kind === 'year' && <YearPanel value={value} onPick={(year) => commit(String(year))} />}
@@ -208,12 +224,13 @@ export function DateTimeField({
               <TimePanel
                 value={value}
                 busyHours={busyHours}
+                earliestTime={earliestTime}
                 onPick={(hour, minute) => commit(formatTime(hour, minute))}
               />
             )}
             <div className="mt-2 flex justify-between gap-2 border-t border-border pt-2">
-              {kind === 'date' && (
-                <TextButton onClick={() => commit(formatIsoDate(new Date()))}>
+              {kind === 'date' && !todayBlocked && (
+                <TextButton onClick={() => commit(todayKey)}>
                   {t('common.today')}
                 </TextButton>
               )}
@@ -329,17 +346,22 @@ function DayPanel({
   onPick,
   yearFirst,
   busyDays,
+  earliest,
 }: {
   locale: string;
   value: string;
   onPick: (date: Date) => void;
   yearFirst?: boolean;
   busyDays?: ReadonlySet<string>;
+  earliest?: string;
 }) {
   const t = useT();
   const occupied = t('common.occupied');
   const selected = parseIsoDate(value);
-  const initial = selected ?? new Date();
+  const floor = earliest ? parseIsoDate(earliest) : null;
+  const selectedVisible =
+    selected && (!earliest || formatIsoDate(selected) >= earliest) ? selected : null;
+  const initial = selectedVisible ?? floor ?? new Date();
   const [cursor, setCursor] = useState({
     year: initial.getFullYear(),
     monthIndex: initial.getMonth(),
@@ -348,8 +370,12 @@ function DayPanel({
     yearFirst && !selected ? 'year' : 'day',
   );
   const thisYear = new Date().getFullYear();
-  const minYear = 1900;
+  const minYear = floor ? floor.getFullYear() : 1900;
   const maxYear = yearFirst ? thisYear : thisYear + 20;
+  const monthIsPast = (year: number, monthIndex: number) => {
+    if (!earliest) return false;
+    return formatIsoDate(new Date(year, monthIndex + 1, 0)) < earliest;
+  };
   const cells = monthGrid(cursor.year, cursor.monthIndex);
   const rawTitle = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
     new Date(cursor.year, cursor.monthIndex, 1),
@@ -361,8 +387,11 @@ function DayPanel({
     if (year < minYear || year > maxYear) return;
     setCursor({ year, monthIndex: next.getMonth() });
   };
+  const previousMonth = new Date(cursor.year, cursor.monthIndex - 1, 1);
   const atFirstMonth =
-    cursor.year < minYear || (cursor.year === minYear && cursor.monthIndex === 0);
+    monthIsPast(previousMonth.getFullYear(), previousMonth.getMonth()) ||
+    cursor.year < minYear ||
+    (cursor.year === minYear && cursor.monthIndex === 0);
   const atLastMonth =
     cursor.year > maxYear || (cursor.year === maxYear && cursor.monthIndex === 11);
   if (step === 'year') {
@@ -397,26 +426,30 @@ function DayPanel({
           }
         />
         <div className="grid grid-cols-3 gap-1">
-          {monthLabels(locale).map((label, monthIndex) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => {
-                setCursor((current) => ({ ...current, monthIndex }));
-                setStep('day');
-              }}
-              className={cn(
-                cellClass(
-                  Boolean(selected) &&
-                    selected?.getFullYear() === cursor.year &&
-                    selected.getMonth() === monthIndex,
-                ),
-                'h-11 capitalize',
-              )}
-            >
-              {label}
-            </button>
-          ))}
+          {monthLabels(locale).map((label, monthIndex) =>
+            monthIsPast(cursor.year, monthIndex) ? (
+              <span key={label} className="h-11" />
+            ) : (
+              <button
+                key={label}
+                type="button"
+                onClick={() => {
+                  setCursor((current) => ({ ...current, monthIndex }));
+                  setStep('day');
+                }}
+                className={cn(
+                  cellClass(
+                    Boolean(selectedVisible) &&
+                      selectedVisible?.getFullYear() === cursor.year &&
+                      selectedVisible.getMonth() === monthIndex,
+                  ),
+                  'h-11 capitalize',
+                )}
+              >
+                {label}
+              </button>
+            ),
+          )}
         </div>
       </div>
     );
@@ -439,8 +472,9 @@ function DayPanel({
         ))}
         {cells.map(({ date, inMonth }) => {
           const key = formatIsoDate(date);
-          const isSelected = selected ? sameDay(date, selected) : false;
+          const isSelected = selectedVisible ? sameDay(date, selectedVisible) : false;
           const busy = busyDays?.has(key) ?? false;
+          if (earliest && key < earliest) return <span key={key} className="h-8" />;
           return (
             <button
               key={key}
@@ -590,20 +624,31 @@ function MonthPanel({
   );
 }
 
+function clockMinutes(value: string | undefined): number | null {
+  const parsed = value ? parseTime(value) : null;
+  if (!parsed) return null;
+  return parsed.hour * 60 + parsed.minute;
+}
+
 function TimePanel({
   value,
   onPick,
   busyHours,
+  earliestTime,
 }: {
   value: string;
   onPick: (hour: number, minute: number) => void;
   busyHours?: ReadonlySet<number>;
+  earliestTime?: string;
 }) {
   const t = useT();
   const occupied = t('common.occupied');
   const parsed = parseTime(value);
   const [hour, setHour] = useState(parsed?.hour ?? 8);
   const minute = parsed?.minute ?? 0;
+  const floor = clockMinutes(earliestTime);
+  const blockedAt = (nextHour: number, nextMinute: number) =>
+    floor !== null && nextHour * 60 + nextMinute <= floor;
   return (
     <div className="space-y-2">
       <p className="text-center text-sm font-semibold">{formatTime(hour, minute)}</p>
@@ -611,14 +656,19 @@ function TimePanel({
       <div className="grid grid-cols-6 gap-1">
         {Array.from({ length: 24 }, (_, index) => {
           const busy = busyHours?.has(index) ?? false;
+          const blocked = floor !== null && (index + 1) * 60 - 1 <= floor;
           return (
             <button
               key={index}
               type="button"
+              disabled={blocked}
               title={busy ? occupied : undefined}
               aria-label={busy ? `${String(index).padStart(2, '0')}, ${occupied}` : undefined}
               onClick={() => setHour(index)}
-              className={cellClass(index === hour, false, busy)}
+              className={cn(
+                cellClass(index === hour, false, busy),
+                blocked && 'cursor-not-allowed opacity-30 hover:bg-transparent',
+              )}
             >
               {String(index).padStart(2, '0')}
             </button>
@@ -627,16 +677,23 @@ function TimePanel({
       </div>
       <p className="text-[10px] uppercase text-muted-foreground">{t('common.minute')}</p>
       <div className="grid max-h-28 grid-cols-6 gap-1 overflow-y-auto">
-        {Array.from({ length: 60 }, (_, index) => (
-          <button
-            key={index}
-            type="button"
-            onClick={() => onPick(hour, index)}
-            className={cellClass(parsed?.hour === hour && index === minute)}
-          >
-            {String(index).padStart(2, '0')}
-          </button>
-        ))}
+        {Array.from({ length: 60 }, (_, index) => {
+          const blocked = blockedAt(hour, index);
+          return (
+            <button
+              key={index}
+              type="button"
+              disabled={blocked}
+              onClick={() => onPick(hour, index)}
+              className={cn(
+                cellClass(parsed?.hour === hour && index === minute),
+                blocked && 'cursor-not-allowed opacity-30 hover:bg-transparent',
+              )}
+            >
+              {String(index).padStart(2, '0')}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

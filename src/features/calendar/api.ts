@@ -36,6 +36,8 @@ export interface CalendarEvent {
   remind_minutes?: number | null;
   notes?: string | null;
   ticket_id?: string | null;
+  aircraft_code?: string | null;
+  blocks_aircraft?: boolean;
   created_by_name: string;
   reminded_at?: string | null;
   assignees?: CalendarAssignee[];
@@ -49,6 +51,9 @@ export interface CalendarEventInput {
   remind_minutes: number | null;
   notes?: string | null;
   ticket_id?: string | null;
+  ends_at?: string | null;
+  aircraft_code?: string | null;
+  blocks_aircraft?: boolean;
   assignee_ids?: string[];
 }
 

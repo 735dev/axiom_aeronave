@@ -55,13 +55,13 @@ export const ruleState: { rules: BusinessRule[] } = {
     },
     {
       id: 'rav-seats',
-      name: 'Más de 19 pasajeros sale de la RAV 135',
+      name: 'Más de 19 personas sale de la RAV 135',
       type_code: 'operation',
       field: 'passengers',
       operator: 'gt',
       value: 19,
       action: 'warn',
-      message: 'RAV 119, sección 119.10: más de 19 asientos de pasajeros se opera según la RAV 121.',
+      message: 'RAV 119, sección 119.10: más de 19 asientos de personas se opera según la RAV 121.',
       is_active: true,
     },
     {

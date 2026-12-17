@@ -71,6 +71,22 @@ export function omitSystemFields(
   return Object.fromEntries(Object.entries(values).filter(([key]) => !locked.has(key)));
 }
 
+/** Keeps route answers the editor wrote when the type schema does not list them yet. */
+export function retainUnlistedValues(
+  parsed: Record<string, unknown>,
+  raw: Record<string, unknown>,
+  keys: ReadonlySet<string>,
+): Record<string, unknown> {
+  let next: Record<string, unknown> | null = null;
+  for (const key of keys) {
+    if (raw[key] !== undefined && parsed[key] === undefined) {
+      if (!next) next = { ...parsed };
+      next[key] = raw[key];
+    }
+  }
+  return next ?? parsed;
+}
+
 export function isWhenFieldVisible(
   dependsOn: string | undefined,
   values: Record<string, unknown>,
@@ -78,6 +94,19 @@ export function isWhenFieldVisible(
   const key = whenGateKey(dependsOn);
   if (!key) return true;
   return isTruthyGate(values[key]);
+}
+
+/**
+ * A checkbox that opens more fields, and each field it opens, takes the whole row.
+ * Two of them side by side jump when the extra text appears.
+ */
+export function occupiesFullRow(
+  field: { key: string; depends_on?: string | null; width?: string | null },
+  fields: { key: string; depends_on?: string | null }[],
+): boolean {
+  if (field.width !== 'half') return true;
+  if (whenGateKey(field.depends_on ?? undefined)) return true;
+  return fields.some((other) => whenGateKey(other.depends_on ?? undefined) === field.key);
 }
 
 export function emptyFor(type: FieldType): unknown {
@@ -170,6 +199,48 @@ function routeMinutes(value: string): number | null {
   return Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 }
 
+export interface RouteMoment {
+  day: string;
+  clock: string;
+}
+
+/** The later of two route points. An empty or invalid day drops out. */
+export function laterRouteMoment(left: RouteMoment, right: RouteMoment): RouteMoment {
+  const leftDay = ROUTE_DATE.test(left.day) ? left.day : '';
+  const rightDay = ROUTE_DATE.test(right.day) ? right.day : '';
+  if (!leftDay) return { day: rightDay, clock: rightDay ? right.clock : '' };
+  if (!rightDay) return { day: leftDay, clock: left.clock };
+  if (leftDay !== rightDay) {
+    return leftDay > rightDay
+      ? { day: leftDay, clock: left.clock }
+      : { day: rightDay, clock: right.clock };
+  }
+  const leftMinutes = routeMinutes(left.clock);
+  const rightMinutes = routeMinutes(right.clock);
+  if (leftMinutes === null) return { day: rightDay, clock: rightMinutes === null ? '' : right.clock };
+  if (rightMinutes === null) return { day: leftDay, clock: left.clock };
+  return leftMinutes >= rightMinutes
+    ? { day: leftDay, clock: left.clock }
+    : { day: rightDay, clock: right.clock };
+}
+
+/** True when this point is on an earlier day, or the same day at the same minute or before. */
+export function routeFallsBefore(day: string, clock: string, floor: RouteMoment): boolean {
+  if (!ROUTE_DATE.test(day) || !ROUTE_DATE.test(floor.day)) return false;
+  if (day < floor.day) return true;
+  if (day > floor.day) return false;
+  const left = routeMinutes(clock);
+  const right = routeMinutes(floor.clock);
+  if (left === null || right === null) return false;
+  return left <= right;
+}
+
+/** Clock the next point must pass, only when it falls on the same day as the floor. */
+export function routeEarliestClock(day: string, floor: RouteMoment): string {
+  if (!ROUTE_DATE.test(day) || day !== floor.day || routeMinutes(floor.clock) === null) return '';
+  return floor.clock;
+}
+
 /** Minutes from a fixed day, or null when the date is not a real calendar day. */
 export function routeStamp(day: string, clock: string): number | null {
   if (!ROUTE_DATE.test(day)) return null;
@@ -198,7 +269,12 @@ export interface RouteIssue {
     | 'tickets.route.needStop'
     | 'tickets.route.before'
     | 'tickets.route.clash'
-    | 'tickets.route.needReturn';
+    | 'tickets.route.needReturn'
+    | 'tickets.route.needReturnArrival'
+    | 'tickets.route.sameReturn'
+    | 'tickets.route.needReturnAirport'
+    | 'tickets.route.needOvernight'
+    | 'tickets.route.overnightOrder';
   n?: number;
 }
 
@@ -213,6 +289,7 @@ function pushPoint(points: RoutePoint[], key: string, day: string, clock: string
   if (!ROUTE_DATE.test(day) || routeMinutes(clock) === null) {
     if (key === 'destination') return { key: 'tickets.route.needDestination' };
     if (key === 'return') return { key: 'tickets.route.needReturn' };
+    if (key === 'returnArrival') return { key: 'tickets.route.needReturnArrival' };
     return { key: 'tickets.route.needStop' };
   }
   if (both && routeMinutes(clock) === null) return { key: 'tickets.route.needDestination' };
@@ -223,10 +300,12 @@ function pushPoint(points: RoutePoint[], key: string, day: string, clock: string
 /**
  * Origin, then each stop, then destination, then the return.
  * The form requires the arrival when the departure is already set.
+ * A round trip leaves again from that destination, on a new date and time,
+ * toward a different airport. An overnight stay is a date at the destination.
  */
 export function routeOrderIssue(
   payload: Record<string, unknown>,
-  options?: { requireDestination?: boolean },
+  options?: { requireDestination?: boolean; requireReturn?: boolean; requireOvernight?: boolean },
 ): RouteIssue | null {
   const originDay = typeof payload.date === 'string' ? payload.date : '';
   if (!ROUTE_DATE.test(originDay)) return null;
@@ -247,6 +326,11 @@ export function routeOrderIssue(
     return { key: 'tickets.route.needStop', n };
   }
   const destination = typeof payload.destination === 'string' ? payload.destination.trim() : '';
+  const departsFrom = (
+    typeof payload.return_origin === 'string' && payload.return_origin.trim()
+      ? payload.return_origin
+      : destination
+  ).trim();
   const destinationDay = typeof payload.destination_date === 'string' ? payload.destination_date : '';
   const destinationClock = typeof payload.destination_time === 'string' ? payload.destination_time : '';
   if (options?.requireDestination && destination && (!ROUTE_DATE.test(destinationDay) || routeMinutes(destinationClock) === null)) {
@@ -258,9 +342,52 @@ export function routeOrderIssue(
   }
   const returnDay = typeof payload.return_date === 'string' ? payload.return_date : '';
   const returnClock = typeof payload.return_time === 'string' ? payload.return_time : '';
+  const privateRound = payload.regime === 'rav_91';
+  const returnPlace = (
+    privateRound && typeof payload.return_airport === 'string'
+      ? payload.return_airport
+      : typeof payload.return_destination === 'string'
+        ? payload.return_destination
+        : ''
+  ).trim();
+  if (options?.requireReturn && (!ROUTE_DATE.test(returnDay) || routeMinutes(returnClock) === null)) {
+    return { key: 'tickets.route.needReturn' };
+  }
+  // RAV 91 puede volver a otro aeropuerto, o al mismo. El resto no sale y llega al mismo sitio.
+  if (!privateRound && returnPlace && departsFrom && returnPlace === departsFrom) {
+    return { key: 'tickets.route.sameReturn' };
+  }
+  if (options?.requireReturn && !returnPlace) {
+    return { key: privateRound ? 'tickets.route.needReturnAirport' : 'tickets.route.sameReturn' };
+  }
   if (returnDay || returnClock) {
     const returnIssue = pushPoint(points, 'return', returnDay, returnClock, false);
     if (returnIssue) return returnIssue;
+  }
+  const arrivalDay = typeof payload.return_arrival_date === 'string' ? payload.return_arrival_date : '';
+  const arrivalClock = typeof payload.return_arrival_time === 'string' ? payload.return_arrival_time : '';
+  if (options?.requireReturn && (!ROUTE_DATE.test(arrivalDay) || routeMinutes(arrivalClock) === null)) {
+    return { key: 'tickets.route.needReturnArrival' };
+  }
+  if (arrivalDay || arrivalClock) {
+    const arrivalIssue = pushPoint(points, 'returnArrival', arrivalDay, arrivalClock, false);
+    if (arrivalIssue) return arrivalIssue;
+  }
+  const legacy = typeof payload.overnight_date === 'string' ? payload.overnight_date : '';
+  const stayFrom = typeof payload.overnight_from === 'string' && payload.overnight_from ? payload.overnight_from : legacy;
+  const stayUntil =
+    typeof payload.overnight_until === 'string' && payload.overnight_until ? payload.overnight_until : stayFrom;
+  if (options?.requireOvernight && (!ROUTE_DATE.test(stayFrom) || !ROUTE_DATE.test(stayUntil))) {
+    return { key: 'tickets.route.needOvernight' };
+  }
+  if (ROUTE_DATE.test(stayFrom) && ROUTE_DATE.test(stayUntil) && stayUntil < stayFrom) {
+    return { key: 'tickets.route.overnightOrder' };
+  }
+  if (ROUTE_DATE.test(stayFrom) && ROUTE_DATE.test(destinationDay) && stayFrom < destinationDay) {
+    return { key: 'tickets.route.before' };
+  }
+  if (ROUTE_DATE.test(stayUntil) && ROUTE_DATE.test(returnDay) && returnDay < stayUntil) {
+    return { key: 'tickets.route.before' };
   }
   let previous: RoutePoint | null = null;
   for (const point of points) {
@@ -292,6 +419,28 @@ export function hasRoundTrip(value: unknown): boolean {
   return conditionList(value).includes('round_trip');
 }
 
+const PEOPLE_SERVICES = new Set(['passengers', 'ambulance', 'combined']);
+/** Personas (y pacientes) no comparten el vuelo con carga. */
+const CARGO_SERVICES = new Set(['cargo', 'cargo_mail']);
+
+function isPeopleService(code: string): boolean {
+  return PEOPLE_SERVICES.has(code);
+}
+
+function isCargoService(code: string): boolean {
+  return CARGO_SERVICES.has(code) || code === 'combined';
+}
+
+export function serviceCodes(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+  if (typeof value === 'string' && value.trim()) return [value.trim()];
+  return [];
+}
+
+export function carriesPeople(value: unknown): boolean {
+  return serviceCodes(value).some((code) => PEOPLE_SERVICES.has(code));
+}
+
 /**
  * Ida y vuelta, solo dejar and solo buscar are one choice.
  * The chosen one stays; the other two leave the list. Escala and pernocta stay.
@@ -303,6 +452,121 @@ export function visibleConditionOptions<T extends { value: string }>(
   const trip = selected.find((item) => TRIP_MODES.has(item));
   if (!trip) return options;
   return options.filter((option) => !TRIP_MODES.has(option.value) || option.value === trip);
+}
+
+/**
+ * Un valor que ya trae personas y carga se queda con las personas.
+ * Carga y correo sale; correo, INAC, valores y animales se quedan.
+ */
+export function exclusiveServiceSelection(selected: string[]): string[] {
+  const people = selected.some((code) => isPeopleService(code) && !isCargoService(code));
+  const cargo = selected.some((code) => isCargoService(code) && !isPeopleService(code));
+  if (!people || !cargo) return selected;
+  return selected.filter((code) => !(isCargoService(code) && !isPeopleService(code)));
+}
+
+/** RAV 91 se queda en personas, cosas, carga y animales vivos. Lo demás solo entra con RAV 135. */
+const RAV_91_SERVICES = new Set(['passengers', 'baggage', 'cargo', 'live_animals']);
+
+export function servicesForRegime<T extends { value: string }>(options: T[], regime: unknown): T[] {
+  if (regime === 'rav_135') return options;
+  return options.filter((option) => RAV_91_SERVICES.has(option.value));
+}
+
+/** `return_airport` solo con aviación privada e ida y vuelta. Puede ser otro aeropuerto. */
+export function returnAirportEligible(regime: unknown, condition: unknown): boolean {
+  return regime === 'rav_91' && hasRoundTrip(condition);
+}
+
+/** Día civil en America/Caracas, `AAAA-MM-DD`. */
+export function caracasDayKey(now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Caracas',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/** La operación no se fecha en el pasado. Hoy sí. `today` es el día de Caracas. */
+export function isPastOperationDay(value: unknown, today: string): boolean {
+  return typeof value === 'string' && ROUTE_DATE.test(value) && value < today;
+}
+
+export function isUncontrolledAirport(control: unknown): boolean {
+  return control === 'uncontrolled';
+}
+
+/** Sin FBO, apoyo en tierra ve suministros y la factura de costos. Con FBO, no. */
+const GROUND_FBO_HIDDEN = new Set(['ground_supplies', 'cost_invoice']);
+
+export function withoutFboOnlyFields<T extends { key: string }>(fields: T[], fboProcessed: unknown): T[] {
+  if (!isTruthyGate(fboProcessed)) return fields;
+  return fields.filter((field) => !GROUND_FBO_HIDDEN.has(field.key));
+}
+
+/** Animales vivos exigen exactamente un permiso ya archivado en el vuelo. */
+export function liveAnimalsPermitIssue(
+  service: unknown,
+  permitFiles: number,
+): 'tickets.liveAnimals.exact' | null {
+  if (!serviceCodes(service).includes('live_animals')) return null;
+  return permitFiles === 1 ? null : 'tickets.liveAnimals.exact';
+}
+
+/** El permiso INAC no se registra sin un adjunto. */
+export function inacAttachmentIssue(fileCount: number): 'tickets.inac.needAttachment' | null {
+  return fileCount > 0 ? null : 'tickets.inac.needAttachment';
+}
+
+/** Al planear, la hora real puede faltar. Al cerrar el reporte, la llegada es obligatoria. */
+export function reportArrivalIssue(
+  closing: boolean,
+  arrival: unknown,
+): 'tickets.route.needActualArrival' | null {
+  if (!closing) return null;
+  return typeof arrival === 'string' && ROUTE_TIME.test(arrival) ? null : 'tickets.route.needActualArrival';
+}
+
+/** Los viáticos pueden ser cero: entonces no hace falta factura. */
+export function perDiemNeedsInvoice(amount: unknown): boolean {
+  if (amount === '' || amount === null || amount === undefined) return false;
+  const number = typeof amount === 'number' ? amount : Number(String(amount).trim());
+  return Number.isFinite(number) && number > 0;
+}
+
+/** Los remolques no llevan factura. */
+export function towNeedsInvoice(): boolean {
+  return false;
+}
+
+/** Con personas marcadas no se ofrece carga, y al revés. El resto sigue visible. */
+export function visibleServiceOptions<T extends { value: string }>(
+  options: T[],
+  selected: string[],
+): T[] {
+  const people = selected.some(isPeopleService);
+  const cargo = selected.some(isCargoService);
+  if (!people && !cargo) return options;
+  return options.filter((option) => {
+    if (people && isCargoService(option.value) && !isPeopleService(option.value)) return false;
+    if (cargo && isPeopleService(option.value) && !isCargoService(option.value)) return false;
+    return true;
+  });
+}
+
+/** Marcar personas quita la carga, y marcar carga quita las personas. */
+export function reconcileServiceType(selected: string[], value: string, on: boolean): string[] {
+  if (!on) return selected.filter((item) => item !== value);
+  const dropPeople = isCargoService(value);
+  const dropCargo = isPeopleService(value);
+  const rest = selected.filter((item) => {
+    if (item === value) return false;
+    if (dropPeople && isPeopleService(item)) return false;
+    if (dropCargo && isCargoService(item)) return false;
+    return true;
+  });
+  return [...rest, value];
 }
 
 /** Turning one trip mode on clears the other two. Escala and pernocta stay. */

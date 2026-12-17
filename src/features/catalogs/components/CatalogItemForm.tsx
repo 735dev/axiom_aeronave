@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleHelp } from 'lucide-react';
+import { ChevronDown, CircleHelp } from 'lucide-react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -22,6 +22,7 @@ import {
   serializeAircraftSheet,
 } from '../utils/aircraftSheet';
 import { aircraftModelToStore, renamedCatalogName } from '../utils/modelLink';
+import { orderServiceRegimes, parseServiceRegimes, serializeServiceRegimes } from '../utils/serviceRegimes';
 import { useCatalogOptions } from '../hooks/useCatalog';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { FormInput } from '@/shared/components/form/FormInput';
@@ -99,6 +100,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
   const t = useT();
   const editing = Boolean(item);
   const isAircraft = catalog === 'aircrafts';
+  const isService = catalog === 'service_types';
   const codeRequired = isAircraft || (editing && catalog === 'airports');
   const schema = useMemo(
     () =>
@@ -114,7 +116,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     defaultValues: {
       name: item?.name ?? (isAircraft ? 'Aeronave' : ''),
       code: item?.code ?? '',
-      extra: item?.extra ?? '',
+      extra: isService ? '' : (item?.extra ?? ''),
       control: item?.control ?? '',
     },
   });
@@ -148,7 +150,9 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
   useEffect(() => {
     if (!modelWrite && !brandWrite) setModelName(selectedModelLabel);
   }, [brandWrite, modelWrite, selectedModelLabel]);
-  const regimes = useCatalogOptions(isAircraft ? 'flight_regimes' : undefined);
+  const regimes = useCatalogOptions(isAircraft || isService ? 'flight_regimes' : undefined);
+  const regimeChoices = withFallback(regimes, REGIME_FALLBACK);
+  const [chosenRegimes, setChosenRegimes] = useState(() => parseServiceRegimes(item?.extra));
   const statuses = useCatalogOptions(isAircraft ? 'aircraft_statuses' : undefined);
   const pilots = useCatalogOptions(isAircraft ? 'users:pilot' : undefined);
   const copilots = useCatalogOptions(isAircraft ? 'users:copilot' : undefined);
@@ -250,6 +254,17 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
     }
     let name = input.name;
     let extra = input.extra?.trim() ?? '';
+    if (isService) {
+      const marked = orderServiceRegimes(
+        chosenRegimes,
+        regimeChoices.map((option) => option.value),
+      );
+      if (marked.length === 0) {
+        notify.toast.warning(t('catalogs.regimesRequired'));
+        return;
+      }
+      extra = serializeServiceRegimes(marked);
+    }
     if (isConcept) {
       const written = fixedAmount.trim();
       if (written) {
@@ -595,7 +610,13 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
               <FormSelect<CatalogItemInput> name="control" label="catalogs.control" options={controlOptions} />
             )}
           </>
-        ) : catalog === 'aircraft_brands' ? null : isConcept ? (
+        ) : catalog === 'aircraft_brands' ? null : isService ? (
+          <ServiceRegimeField
+            options={regimeChoices}
+            value={chosenRegimes}
+            onChange={setChosenRegimes}
+          />
+        ) : isConcept ? (
           <div className="space-y-2 sm:col-span-2">
             <p className="text-xs text-muted-foreground">{t('catalogs.fixedHint')}</p>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -650,7 +671,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
           <AircraftSheetFields
             sheet={sheet}
             phase={sheetPhase}
-            regimes={withFallback(regimes, REGIME_FALLBACK)}
+            regimes={regimeChoices}
             statuses={withFallback(statuses, STATUS_FALLBACK)}
             pilots={pilots}
             copilots={copilots}
@@ -672,6 +693,88 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
         </div>
       </form>
     </FormProvider>
+  );
+}
+
+function ServiceRegimeField({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: string; label: string }[];
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listed = [
+    ...options,
+    ...value
+      .filter((code) => !options.some((option) => option.value === code))
+      .map((code) => ({ value: code, label: code })),
+  ];
+  const shown = value
+    .map((code) => listed.find((option) => option.value === code)?.label ?? code)
+    .join(', ');
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const toggle = (code: string) => {
+    onChange(value.includes(code) ? value.filter((item) => item !== code) : [...value, code]);
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
+      <Label className="mb-1.5 block">{t('catalogs.fields.regime')}</Label>
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-secondary px-3.5 text-left text-sm focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className={shown ? 'truncate' : 'truncate text-muted-foreground'}>
+          {shown || t('catalogs.regimesPlaceholder')}
+        </span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+      </button>
+      {open && (
+        <ul role="listbox" aria-multiselectable="true" className="mt-1 w-full rounded-lg border border-border bg-card py-1">
+          {listed.map((option) => {
+            const checked = value.includes(option.value);
+            return (
+              <li key={option.value} role="option" aria-selected={checked}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-sm hover:bg-secondary"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => toggle(option.value)}
+                >
+                  <input type="checkbox" readOnly checked={checked} className="h-4 w-4" />
+                  {option.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-1 text-xs text-muted-foreground">{t('catalogs.regimesHint')}</p>
+    </div>
   );
 }
 

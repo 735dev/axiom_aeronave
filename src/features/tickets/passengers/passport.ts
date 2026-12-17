@@ -34,7 +34,7 @@ export async function attachPassport(
   file: AttachmentInput,
 ): Promise<ApiResult<Passenger[]>> {
   const row = rows[index];
-  if (!row) throw new Error('Pasajero inexistente');
+  if (!row) throw new Error('Persona inexistente');
   const uploaded = await uploadAttachment(
     ticket.id,
     { ...file, field_key: PASSPORT_FIELD_KEY },

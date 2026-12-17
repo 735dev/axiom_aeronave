@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useCan } from '@/shared/hooks/useCan';
+import { EXCLUSIVE_CREATE_TYPES } from './permissionGroups';
 import { PERMISSIONS } from './permissions';
 
 export type TypeAction = 'view' | 'create' | 'edit';
@@ -16,16 +17,21 @@ export function typePermissionCode(action: TypeAction, typeCode: string): string
 }
 
 /**
- * Acceso por tipo de ticket. El permiso global habilita todos los tipos;
- * el permiso derivado habilita solo el suyo. Así un tipo creado desde la
- * aplicación queda gobernado sin tocar código.
+ * Acceso por tipo de ticket. El permiso global habilita los tipos ordinarios;
+ * el permiso derivado habilita solo el suyo. Un tipo de alta exclusiva
+ * (la operación) ignora el permiso global: hace falta `tickets.create.<tipo>`.
+ * Un tipo nuevo queda gobernado sin tocar código, salvo que se sume a
+ * EXCLUSIVE_CREATE_TYPES.
  */
 export function useTypeAccess() {
   const { can } = useCan();
 
   const canForType = useCallback(
-    (action: TypeAction, typeCode: string) =>
-      can(GLOBAL[action]) || can(typePermissionCode(action, typeCode)),
+    (action: TypeAction, typeCode: string) => {
+      const derived = can(typePermissionCode(action, typeCode));
+      if (action === 'create' && EXCLUSIVE_CREATE_TYPES.has(typeCode)) return derived;
+      return can(GLOBAL[action]) || derived;
+    },
     [can],
   );
 

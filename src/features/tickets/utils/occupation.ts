@@ -55,14 +55,85 @@ function stampMs(day: unknown, clock: unknown): number | null {
   return ms;
 }
 
-/** Departure through return, otherwise through arrival. Without either, one minute. */
+function clockOf(value: unknown, fallback: string): string {
+  return departureSlot(value) ?? fallback;
+}
+
+function stayEndMs(payload: Record<string, unknown>): number | null {
+  if (typeof payload.overnight_until === 'string' && payload.overnight_until) {
+    return stampMs(payload.overnight_until, clockOf(payload.overnight_until_time, '23:59'));
+  }
+  if (typeof payload.overnight_from === 'string' && payload.overnight_from) {
+    return stampMs(payload.overnight_from, clockOf(payload.overnight_from_time, '23:59'));
+  }
+  if (typeof payload.overnight_date === 'string' && payload.overnight_date) {
+    return stampMs(payload.overnight_date, '23:59');
+  }
+  return null;
+}
+
+/** Departure through return, otherwise through arrival. A stay holds the person until it ends. */
 export function occupationMs(payload: Record<string, unknown>): [number, number] | null {
   const start = stampMs(payload.date, payload.departure_time);
   if (start == null) return null;
-  let end = stampMs(payload.return_date, payload.return_time);
+  let end = returnEndMs(payload);
   if (end == null) end = stampMs(payload.destination_date, payload.destination_time);
+  const stay = stayEndMs(payload);
+  if (stay != null && (end == null || stay > end)) end = stay;
   if (end == null || end <= start) end = start + 60_000;
   return [start, end];
+}
+
+function mergeSpans(spans: [number, number][]): [number, number][] {
+  const ordered = [...spans].sort((left, right) => left[0] - right[0]);
+  const merged: [number, number][] = [];
+  for (const [start, rawEnd] of ordered) {
+    const end = rawEnd <= start ? start + 60_000 : rawEnd;
+    const last = merged[merged.length - 1];
+    if (!last || start > last[1]) merged.push([start, end]);
+    else last[1] = Math.max(last[1], end);
+  }
+  return merged;
+}
+
+/**
+ * When the tail cannot take another flight. A pernocta blocks only its window.
+ * Between the arrival and that start the tail is free, unless exclusivity is on
+ * or the ticket still has only the older single stay date.
+ */
+export function aircraftSpansMs(payload: Record<string, unknown>): [number, number][] {
+  const start = stampMs(payload.date, payload.departure_time);
+  if (start == null) return [];
+  let arrival = stampMs(payload.destination_date, payload.destination_time);
+  if (arrival == null || arrival <= start) arrival = start + 60_000;
+  const departing = stampMs(payload.return_date, payload.return_time);
+  const landing = stampMs(payload.return_arrival_date, payload.return_arrival_time);
+  const returning = landing != null && (departing == null || landing > departing) ? landing : departing;
+  const hasRange = typeof payload.overnight_from === 'string' && payload.overnight_from !== '';
+  const exclusive = payload.exclusive_hold === true;
+  if (!hasRange || exclusive) {
+    let end = stayEndMs(payload) ?? returning ?? arrival;
+    if (returning != null && returning > end) end = returning;
+    if (end <= start) end = start + 60_000;
+    return [[start, end]];
+  }
+  const spans: [number, number][] = [[start, arrival]];
+  const opened = stampMs(payload.overnight_from, clockOf(payload.overnight_from_time, '00:00'));
+  const closed = stayEndMs(payload);
+  if (opened != null && closed != null && closed > opened) spans.push([opened, closed]);
+  if (departing != null && landing != null && landing > departing && departing > start) {
+    spans.push([departing, landing]);
+  } else if (returning != null && returning > start) {
+    spans.push([returning, returning + 60_000]);
+  }
+  return mergeSpans(spans);
+}
+
+function returnEndMs(payload: Record<string, unknown>): number | null {
+  const departing = stampMs(payload.return_date, payload.return_time);
+  const landing = stampMs(payload.return_arrival_date, payload.return_arrival_time);
+  if (landing != null && (departing == null || landing > departing)) return landing;
+  return departing;
 }
 
 export function parseWindowStamp(stamp: string): number | null {
@@ -171,12 +242,14 @@ export function describeClashes(
   windows: readonly BusyWindow[],
   payload: Record<string, unknown>,
 ): Clash[] {
-  const slot = occupationMs(payload);
-  if (!slot) return [];
+  const journey = occupationMs(payload);
+  const tails = aircraftSpansMs(payload);
+  if (!journey && tails.length === 0) return [];
   const byCode = new Map<string, Clash>();
   for (const window of windows) {
     const other = windowPair(window);
-    if (!other || !overlaps(slot, other)) continue;
+    const spans = window.kind === 'passenger' ? (journey ? [journey] : []) : tails;
+    if (!other || !spans.some((span) => overlaps(span, other))) continue;
     const when = whenOf(window.start);
     const clash: Clash = {
       kind: window.kind === 'passenger' ? 'passenger' : 'aircraft',
@@ -201,13 +274,13 @@ export function freeDayCodes(
   payload: Record<string, unknown>,
 ): string[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return [];
-  const slot = occupationMs(payload);
+  const spans = aircraftSpansMs(payload);
   const codes: string[] = [];
   const seen = new Set<string>();
   for (const window of windows) {
     if (!busyDays([window]).has(iso) || seen.has(window.code)) continue;
     const other = windowPair(window);
-    if (slot && other && overlaps(slot, other)) continue;
+    if (other && spans.some((span) => overlaps(span, other))) continue;
     seen.add(window.code);
     codes.push(window.code);
   }

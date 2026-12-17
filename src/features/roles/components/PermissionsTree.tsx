@@ -12,6 +12,7 @@ interface Scope {
 interface ActionNode {
   code: string;
   name: string;
+  description?: string;
   scopes: Scope[];
 }
 
@@ -33,7 +34,9 @@ function buildTree(modules: Module[], byModule: Record<string, Permission[]>): M
 
     items
       .filter((p) => p.code.split('.').length === 2)
-      .forEach((p) => actions.set(p.code, { code: p.code, name: p.name, scopes: [] }));
+      .forEach((p) =>
+        actions.set(p.code, { code: p.code, name: p.name, description: p.description, scopes: [] }),
+      );
 
     items
       .filter((p) => p.code.split('.').length > 2)
@@ -151,6 +154,11 @@ export function PermissionsTree({ modules, byModule, query }: Props) {
                         )}
                         <span className="flex-1 text-sm">
                           {action.name}
+                          {action.description ? (
+                            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                              {action.description}
+                            </span>
+                          ) : null}
                           <code className="mt-0.5 block text-xs text-muted-foreground/70 lg:hidden">
                             {action.code}
                           </code>

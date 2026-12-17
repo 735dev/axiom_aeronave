@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useFormContext } from 'react-hook-form';
-import { airportOptionLabel, formatStops, orderAirportsByReach, parseStops, type StopRow } from '../utils/operationRules';
+import {
+  airportOptionLabel,
+  caracasDayKey,
+  formatStops,
+  orderAirportsByReach,
+  parseStops,
+  type StopRow,
+} from '../utils/operationRules';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { LabeledField } from '@/shared/components/form/LabeledField';
@@ -88,6 +95,7 @@ export function StopsField({
               <LabeledField label={t('tickets.route.stopDate')}>
                 <DateTimeField
                   kind="date"
+                  earliest={caracasDayKey(new Date())}
                   ariaLabel={t('tickets.route.stopDate')}
                   value={row.date}
                   disabled={readOnly}

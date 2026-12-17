@@ -351,8 +351,8 @@ describe('conciliación: cierre de período', () => {
   });
 
   it('sin permiso de analítica ni siquiera se consulta', () => {
-    const pilot = loginAs(USERS.pilot);
-    expect(pilot.get('/reconciliation/', { period: freshMonth().period }).status).toBe(403);
+    const maint = loginAs(USERS.maintenance);
+    expect(maint.get('/reconciliation/', { period: freshMonth().period }).status).toBe(403);
   });
 
   it('cerrar queda en la bitácora con el período y el actor', () => {
@@ -497,9 +497,9 @@ describe('conciliación: exportación', () => {
   });
 
   it('sin permiso no se exporta ni queda evento', () => {
-    const pilot = loginAs(USERS.pilot);
+    const maint = loginAs(USERS.maintenance);
     const { period } = freshMonth();
-    expect(pilot.post('/reconciliation/export/', { period }).status).toBe(403);
+    expect(maint.post('/reconciliation/export/', { period }).status).toBe(403);
     const admins = admin();
     expect(
       auditOf(admins, 'export').find(

@@ -3,11 +3,13 @@ import { FieldDef, StepDef } from '../types/ticket.types';
 import {
   alreadyKnown,
   blockedByEarlierRoleStep,
+  blockedByEarlierStep,
   formatStepValue,
   groupStepFields,
   heldByParent,
   statusRoleIds,
   applicableSteps,
+  flowStepsForViewer,
   ownStepFields,
   stepOwnedKeys,
   visibleSteps,
@@ -116,6 +118,21 @@ describe('statusRoleIds', () => {
     const fields = [field('description', { step_code: 'report' })];
     expect(statusRoleIds(fields, steps)).toBeNull();
     expect(statusRoleIds([field('amount')], steps)).toBeNull();
+  });
+});
+
+describe('blockedByEarlierStep', () => {
+  const flow = [
+    { code: 'report', role_id: 'pilot', sort_order: 1 },
+    { code: 'diagnosis', role_id: 'maintenance', sort_order: 2 },
+    { code: 'verification', role_id: 'maintenance', sort_order: 6 },
+  ];
+
+  it('no abre el paso siguiente hasta registrar el anterior, aunque sea de otro rol', () => {
+    const diagnosis = flow[1];
+    if (!diagnosis) throw new Error('fixture');
+    expect(blockedByEarlierStep(diagnosis, flow, new Set())).toBe(true);
+    expect(blockedByEarlierStep(diagnosis, flow, new Set(['report']))).toBe(false);
   });
 });
 
@@ -235,6 +252,30 @@ describe('formatStepValue', () => {
         'engine',
       ),
     ).toBe('Motor');
+  });
+});
+
+describe('flowStepsForViewer', () => {
+  const flow = [
+    { code: 'planning', role_id: 'pilot' },
+    { code: 'ground', role_id: 'ground' },
+    { code: 'sign_captain', role_id: 'pilot' },
+  ];
+
+  it('no quita Planificación ni Apoyo en tierra', () => {
+    const seen = flowStepsForViewer(flow, { role_id: 'pilot', role_code: 'pilot', sees_full_ticket: false }, {});
+    expect(seen.steps.map((step) => step.code)).toEqual(['planning', 'sign_captain']);
+    expect(flow.map((step) => step.code)).toContain('ground');
+    expect(flow.map((step) => step.code)).toContain('planning');
+  });
+
+  it('el copiloto ve la pista en Planificación y apoyo en tierra ve el plan en solo lectura', () => {
+    const copilot = flowStepsForViewer(flow, { role_id: 'copilot', role_code: 'copilot', sees_full_ticket: false }, {});
+    expect(copilot.steps.map((step) => step.code)).toContain('planning');
+    expect(copilot.quiet.get('planning')).toEqual(['runway_length_m']);
+    const ground = flowStepsForViewer(flow, { role_id: 'ground', role_code: 'ground', sees_full_ticket: false }, {});
+    expect(ground.steps.map((step) => step.code)).toEqual(['planning', 'ground']);
+    expect(ground.quiet.get('planning')).toEqual(['planned_fuel', 'inspection_360']);
   });
 });
 

@@ -5,6 +5,7 @@ import { useCatalogDefinitions, useCatalogItems } from '../hooks/useCatalog';
 import { CatalogItemForm } from '../components/CatalogItemForm';
 import { DailyRateForm } from '../components/DailyRateForm';
 import { formatQuote, parseDailyRate } from '../utils/dailyRate';
+import { serviceRegimeLabel } from '../utils/serviceRegimes';
 import { deleteCatalogItem, getCatalogItems, importCatalogItems, syncDailyRate, updateCatalogItem } from '../api/catalogsApi';
 import { deleteServicesOfFbo } from '../utils/fboServices';
 import { CatalogItem, CatalogKey } from '../types/catalog.types';
@@ -68,6 +69,18 @@ export function CatalogListPanel() {
     models: [],
     brands: [],
   });
+  const [regimes, setRegimes] = useState<CatalogItem[]>([]);
+  useEffect(() => {
+    if (active !== 'service_types') return;
+    let alive = true;
+    void getCatalogItems({ catalog: 'flight_regimes', limit: 100 }).then((res) => {
+      if (!alive) return;
+      setRegimes(res.ok ? res.data.data : []);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [active]);
   useEffect(() => {
     if (active !== 'aircrafts' && active !== 'aircraft_models') return;
     let alive = true;
@@ -150,9 +163,13 @@ export function CatalogListPanel() {
   const extraHeader =
     active === 'airports'
       ? 'catalogs.reach'
+      : active === 'service_types'
+        ? 'catalogs.fields.regime'
       : active === 'aircrafts' || active === 'aircraft_models'
         ? 'catalogs.fields.brand'
         : 'list.col.extra';
+  const regimeOptions = regimes.map((row) => ({ value: row.code, label: row.name }));
+  const regimeText = (extra: string | undefined) => serviceRegimeLabel(extra, regimeOptions);
   const codeHeader = active === 'aircrafts' ? 'catalogs.fields.tail' : active === 'airports' ? 'catalogs.fields.icao' : 'list.col.code';
   const nameHeader = isDailyRate
     ? 'catalogs.rateDate'
@@ -211,6 +228,8 @@ export function CatalogListPanel() {
                   ? brandOf(i.extra)
                   : active === 'airports'
                     ? reachLabel(i.extra, t)
+                    : active === 'service_types'
+                      ? regimeText(i.extra)
                     : active === 'expense_concepts'
                       ? fixedPriceLabel(i.extra) || i.extra
                       : i.extra,
@@ -255,6 +274,8 @@ export function CatalogListPanel() {
                           ? brandOf(item.extra)
                           : active === 'airports'
                             ? reachLabel(item.extra, t)
+                            : active === 'service_types'
+                              ? regimeText(item.extra)
                             : active === 'expense_concepts'
                               ? fixedPriceLabel(item.extra) || item.extra || '—'
                               : item.extra || '—'}

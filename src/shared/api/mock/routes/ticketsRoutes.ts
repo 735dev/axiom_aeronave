@@ -1042,7 +1042,7 @@ export function routeTickets(
         entity_label: ticket.code,
         summary: `Actualizó el manifiesto de ${ticket.code}`,
         changes: [
-          { field: 'passengers', label: 'Pasajeros', from: before, to: ticket.passengers.length },
+          { field: 'passengers', label: 'Personas', from: before, to: ticket.passengers.length },
         ],
       });
       return { status: 200, data: ticket.passengers };

@@ -46,7 +46,7 @@ export function loginAs(email: string): Session {
 
 export const USERS = {
   superuser: 'super@transvalor.com',
-  operations: 'operaciones@transvalor.com',
+  operations: 'piloto@transvalor.com',
   pilot: 'piloto@transvalor.com',
   admin: 'admin@transvalor.com',
   director: 'gerencia@transvalor.com',

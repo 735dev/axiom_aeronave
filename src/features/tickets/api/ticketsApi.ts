@@ -1,3 +1,5 @@
+import { uploadPersonFile } from '@/features/clients/api';
+import { isMinor, isUnderTen, todayIso } from '@/features/clients/personRules';
 import { apiAxios } from '@/shared/api/api';
 import { IDEMPOTENCY_HEADER } from '@/shared/offline/idempotency';
 import { handleErrorAxios, handleMessageAxios, isSuccessfully, qs } from '@/shared/api/handlers';
@@ -397,31 +399,82 @@ export async function getPassengers(ticketId: string): Promise<ApiResult<Passeng
   }
 }
 
+/** Cuerpo del manifiesto. El día decide menor, permiso y partida. */
+export function passengerWrite(person: Passenger, day?: string) {
+  const reference = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : todayIso();
+  const minor = isMinor(person.birth_date, reference);
+  const withParents = minor ? person.travels_with_parents !== false : null;
+  return {
+    full_name: person.full_name,
+    document: isUnderTen(person.birth_date, reference) ? '' : person.document.replace(/^[VE]$/i, ''),
+    nationality: person.nationality || undefined,
+    birth_date: person.birth_date || undefined,
+    is_foreign: Boolean(person.is_foreign),
+    passport_number: person.passport_number || undefined,
+    passport_expires_on: person.passport_expires_on || undefined,
+    person_id: person.person_id || undefined,
+    passport_file_id: person.passport_file_id || undefined,
+    is_minor: minor,
+    has_disability: Boolean(person.has_disability),
+    needs_wheelchair: Boolean(person.needs_wheelchair),
+    has_minor_permit: Boolean(person.has_minor_permit),
+    birth_record: person.birth_record || undefined,
+    documents: (person.documents ?? []).filter((item) => item.number.trim()),
+    travels_with_parents: withParents,
+    notarized_permit:
+      minor && withParents === false ? person.notarized_permit || undefined : undefined,
+    disability_note: person.has_disability ? person.disability_note || undefined : undefined,
+    alights_at: person.alights_at || undefined,
+    boards_at: person.boards_at || undefined,
+    leg: person.leg || undefined,
+  };
+}
+
+/** Sube los archivos elegidos cuando el manifiesto ya tiene person_id. */
+export async function uploadDraftPersonFiles(
+  drafts: Passenger[],
+  saved: Passenger[],
+): Promise<boolean> {
+  let ok = true;
+  for (let index = 0; index < drafts.length; index += 1) {
+    const draft = drafts[index];
+    const bag = draft?.pending_files;
+    if (!bag) continue;
+    const jobs = [
+      bag.birth ? { kind: 'birth_record', file: bag.birth } : null,
+      bag.permit ? { kind: 'notarized_permit', file: bag.permit } : null,
+      ...bag.extras.filter(Boolean).map((file) => ({ kind: 'other', file })),
+    ].filter((item): item is { kind: string; file: File } => item !== null);
+    if (jobs.length === 0) continue;
+    const sameName = (row: Passenger | undefined) =>
+      Boolean(
+        row?.person_id &&
+          draft &&
+          row.full_name.trim() === draft.full_name.trim() &&
+          (row.document || '') === (draft.document || ''),
+      );
+    const personId = (sameName(saved[index]) ? saved[index]?.person_id : undefined)
+      ?? saved.find((row) => sameName(row))?.person_id;
+    if (!personId) continue;
+    for (const job of jobs) {
+      const uploaded = await uploadPersonFile(personId, job.kind, job.file);
+      if (!uploaded.ok) ok = false;
+    }
+  }
+  return ok;
+}
+
 /** Reemplaza el manifiesto completo. El servidor fija id, posición y claves de búsqueda. */
 export async function savePassengers(
   ticketId: string,
   passengers: Passenger[],
+  day?: string,
 ): Promise<ApiResult<Passenger[]>> {
   try {
     const res = await apiAxios.put({
       url: `/tickets/${ticketId}/passengers/`,
       data: {
-        passengers: passengers.map((p) => ({
-          full_name: p.full_name,
-          document: p.document,
-          nationality: p.nationality || undefined,
-          birth_date: p.birth_date || undefined,
-          is_foreign: Boolean(p.is_foreign),
-          passport_number: p.passport_number || undefined,
-          passport_expires_on: p.passport_expires_on || undefined,
-          person_id: p.person_id || undefined,
-          passport_file_id: p.passport_file_id || undefined,
-          is_minor: Boolean(p.is_minor),
-          has_disability: Boolean(p.has_disability),
-          needs_wheelchair: Boolean(p.needs_wheelchair),
-          has_minor_permit: Boolean(p.has_minor_permit),
-          alights_at: p.alights_at || undefined,
-        })),
+        passengers: passengers.map((person) => passengerWrite(person, day)),
       } as never,
     });
     if (isSuccessfully(res.status)) return { ok: true, data: res.data };

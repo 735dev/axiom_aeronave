@@ -47,6 +47,35 @@ export function passengerStats(operations: PassengerOperation[]): PassengerStats
   };
 }
 
+function PassengerDocuments({ person }: { person: PassengerMatch }) {
+  const t = useT();
+  const extra = (person as PassengerMatch & { documents?: { kind: string; number: string }[] }).documents;
+  const docs =
+    extra && extra.length > 0
+      ? extra
+      : person.document
+        ? [{ kind: 'cedula', number: person.document }]
+        : [];
+  if (docs.length === 0) return null;
+  return (
+    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+      {docs
+        .map((doc) => {
+          const key =
+            doc.kind === 'cedula' ||
+            doc.kind === 'passport' ||
+            doc.kind === 'birth_record' ||
+            doc.kind === 'notarized_permit' ||
+            doc.kind === 'other'
+              ? `passengers.doc.${doc.kind}`
+              : 'passengers.doc.other';
+          return `${t(key)} ${doc.number}`;
+        })
+        .join(' · ')}
+    </span>
+  );
+}
+
 function Kpi({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="rounded-lg border border-border bg-muted/60 p-3">
@@ -116,6 +145,7 @@ export function PassengerDetail({ person }: { person: PassengerMatch }) {
           <span className="min-w-0">
             <span className="block truncate">{person.full_name}</span>
             <span className="data block text-sm font-normal text-muted-foreground">{person.document}</span>
+            <PassengerDocuments person={person} />
           </span>
         </DialogTitle>
         <DialogDescription>

@@ -3,6 +3,8 @@ export const PERMISSIONS = {
   ticketsView: 'tickets.view',
   ticketsCreate: 'tickets.create',
   ticketsEdit: 'tickets.edit',
+  ticketsStatus: 'tickets.status',
+  ticketsCorrect: 'tickets.correct',
   ticketsDecideAny: 'tickets.decide_any',
   passengersView: 'passengers.view',
   clientsView: 'clients.view',

@@ -3,11 +3,10 @@ import { PNG, SIGNING_STEPS, findTicket, loginAs } from '@/test/mockApi';
 import { routeMockRequest } from './router';
 import { notify } from './notifications';
 
-// Un usuario por rol. Ids de rol: r-2 operaciones, r-3 piloto, r-4 mantenimiento,
+// Un usuario por rol. Ids de rol: r-3 piloto, r-4 mantenimiento,
 // r-5 tierra, r-6 administración, r-7 gerencia general.
 const who = () => ({
   su: loginAs('super@transvalor.com'),
-  ops: loginAs('operaciones@transvalor.com'),
   pilot: loginAs('piloto@transvalor.com'),
   maint: loginAs('mantenimiento@transvalor.com'),
   ground: loginAs('tierra@transvalor.com'),
@@ -77,10 +76,10 @@ const signAllSteps = (s: Sess, op: any) => {
 };
 
 describe('avisos por evento: alta de tickets', () => {
-  it('una operación nueva avisa a Operaciones y al piloto, sobre la operación', () => {
+  it('una operación nueva avisa al piloto, sobre la operación', () => {
     const c = who();
     const op = newOp(c.su);
-    expect(receivers(c, op.id)).toEqual(['ops', 'pilot']);
+    expect(receivers(c, op.id)).toEqual(['pilot']);
     const notice = about(c.pilot, op.id)[0];
     expect(notice.kind).toBe('operation_created');
     expect(notice.body).toContain(op.code);
@@ -103,7 +102,7 @@ describe('avisos por evento: alta de tickets', () => {
     const c = who();
     const op = newOp(c.su, { assigned_user_id: 'u-999' });
     expect(op.assigned_user_id).toBeUndefined();
-    expect(receivers(c, op.id)).toEqual(['ops', 'pilot']);
+    expect(receivers(c, op.id)).toEqual(['pilot']);
   });
 
   it('el superusuario NO recibe avisos de audiencias ajenas', () => {
@@ -134,30 +133,30 @@ describe('avisos por evento: alta de tickets', () => {
 });
 
 describe('avisos por evento: INAC', () => {
-  it('crear un permiso INAC avisa a Operaciones, una sola vez, y a nadie más', () => {
+  it('crear un permiso INAC avisa al piloto, una sola vez, y a nadie más', () => {
     const c = who();
     const op = newOp(c.su);
     const inac = child(c.su, op.id, 'inac_permit');
-    expect(receivers(c, inac.id)).toEqual(['ops']);
-    expect(about(c.ops, inac.id)).toHaveLength(1);
-    expect(about(c.ops, inac.id)[0].kind).toBe('navaid_pending');
+    expect(receivers(c, inac.id)).toEqual(['pilot']);
+    expect(about(c.pilot, inac.id)).toHaveLength(1);
+    expect(about(c.pilot, inac.id)[0].kind).toBe('navaid_pending');
   });
 
-  it('con otro rol asignado, ese rol recibe la asignación y Operaciones el pendiente', () => {
+  it('con otro rol asignado, ese rol recibe la asignación y el piloto el pendiente', () => {
     const c = who();
     const op = newOp(c.su);
     const inac = child(c.su, op.id, 'inac_permit', { assigned_role_id: 'r-6' });
     expect(about(c.admin, inac.id).map((n: any) => n.kind)).toEqual(['ticket_assigned']);
-    expect(about(c.ops, inac.id).map((n: any) => n.kind)).toEqual(['navaid_pending']);
-    expect(about(c.pilot, inac.id)).toHaveLength(0);
+    expect(about(c.pilot, inac.id).map((n: any) => n.kind)).toEqual(['navaid_pending']);
+    expect(about(c.ground, inac.id)).toHaveLength(0);
   });
 
-  it('volver a "falta radioayuda" genera un aviso nuevo para Operaciones', () => {
+  it('volver a "falta radioayuda" genera un aviso nuevo para el piloto', () => {
     const c = who();
     const op = newOp(c.su);
     const inac = child(c.su, op.id, 'inac_permit');
     c.su.patch(`/tickets/${inac.id}/`, { status_code: 'pending_payment' });
-    const pending = about(c.ops, inac.id, 'navaid_pending');
+    const pending = about(c.pilot, inac.id, 'navaid_pending');
     expect(pending).toHaveLength(2);
     expect(pending.some((n: any) => n.body.includes('Falta radioayuda'))).toBe(true);
   });
@@ -167,20 +166,20 @@ describe('avisos por evento: INAC', () => {
     const op = newOp(c.su);
     const inac = child(c.su, op.id, 'inac_permit');
     c.su.patch(`/tickets/${inac.id}/`, { status_code: 'approved' });
-    expect(about(c.ops, inac.id, 'navaid_pending')).toHaveLength(1);
+    expect(about(c.pilot, inac.id, 'navaid_pending')).toHaveLength(1);
   });
 
-  it('intentar cerrar con un INAC sin resolver avisa a Operaciones: cierre bloqueado', () => {
+  it('intentar cerrar con un INAC sin resolver avisa al piloto: cierre bloqueado', () => {
     const c = who();
     const op = newOp(c.su);
     signAllSteps(c.su, op);
     const inac = child(c.su, op.id, 'inac_permit');
     const r = c.su.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
-    const blocked = about(c.ops, op.id, 'close_blocked');
+    const blocked = about(c.pilot, op.id, 'close_blocked');
     expect(blocked).toHaveLength(1);
     expect(blocked[0].body).toContain(inac.code);
-    expect(receivers(c, op.id, 'close_blocked')).toEqual(['ops']);
+    expect(receivers(c, op.id, 'close_blocked')).toEqual(['pilot']);
   });
 
   it('reintentar el cierre bloqueado no inunda: sigue siendo un solo aviso', () => {
@@ -191,7 +190,7 @@ describe('avisos por evento: INAC', () => {
     c.su.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     c.su.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     c.su.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
-    expect(about(c.ops, op.id, 'close_blocked')).toHaveLength(1);
+    expect(about(c.pilot, op.id, 'close_blocked')).toHaveLength(1);
   });
 
   it('un cierre bloqueado por algo que no es INAC no genera el aviso de INAC', () => {
@@ -200,7 +199,7 @@ describe('avisos por evento: INAC', () => {
     // Pasos sin firmar: el cierre falla por pasos, no por permisos.
     const r = c.su.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
-    expect(about(c.ops, op.id, 'close_blocked')).toHaveLength(0);
+    expect(about(c.pilot, op.id, 'close_blocked')).toHaveLength(0);
   });
 });
 
@@ -247,12 +246,12 @@ describe('avisos por evento: reporte técnico, comprobantes y cierre', () => {
     expect(about(c.admin, ex.id, 'receipt_validation')).toHaveLength(0);
   });
 
-  it('cerrar la operación avisa a Operaciones, Administración y tripulación', () => {
+  it('cerrar la operación avisa a Administración y a la tripulación', () => {
     const c = who();
     const op = newOp(c.su);
     signAllSteps(c.su, op);
     expect(c.su.patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
-    expect(receivers(c, op.id, 'operation_closed')).toEqual(['admin', 'ground', 'ops', 'pilot']);
+    expect(receivers(c, op.id, 'operation_closed')).toEqual(['admin', 'ground', 'pilot']);
   });
 
   it('el cierre llega además al responsable puntual, sea cual sea su rol', () => {
@@ -276,22 +275,20 @@ describe('filtrado por audiencia (servidor)', () => {
   it('cada usuario recibe solo los avisos de su rol: las semillas no se cruzan', () => {
     const c = who();
     const ids = (s: Sess) => (list(s, { limit: '200' }).data as any[]).map((n) => n.id);
-    // n-2 es de Administración y Operaciones.
+    // n-2 es de Administración y del piloto.
     expect(ids(c.admin)).toContain('n-2');
-    expect(ids(c.ops)).toContain('n-2');
-    expect(ids(c.pilot)).not.toContain('n-2');
+    expect(ids(c.pilot)).toContain('n-2');
     expect(ids(c.maint)).not.toContain('n-2');
     expect(ids(c.exec)).not.toContain('n-2');
     // n-1 es de piloto, mantenimiento y tierra.
     expect(ids(c.pilot)).toContain('n-1');
-    expect(ids(c.ops)).not.toContain('n-1');
     expect(ids(c.admin)).not.toContain('n-1');
   });
 
   it('un aviso ajeno se responde como inexistente (404), no 403, y no se marca', () => {
     const c = who();
     const before = list(c.admin).unread;
-    expect(c.pilot.patch('/notifications/n-2/').status).toBe(404);
+    expect(c.maint.patch('/notifications/n-2/').status).toBe(404);
     expect(list(c.admin).unread).toBe(before);
     expect(list(c.admin, { limit: '200' }).data.find((n: any) => n.id === 'n-2').read).toBe(false);
   });
@@ -314,7 +311,7 @@ describe('filtrado por audiencia (servidor)', () => {
   it('la lista llega del más nuevo al más viejo', () => {
     const c = who();
     newOp(c.su);
-    const dates = (list(c.ops, { limit: '200' }).data as any[]).map((n) => n.created_at);
+    const dates = (list(c.pilot, { limit: '200' }).data as any[]).map((n) => n.created_at);
     expect([...dates].sort().reverse()).toEqual(dates);
   });
 });
@@ -344,19 +341,19 @@ describe('lectura por usuario y conteo de no leídos', () => {
   it('marcar dos veces es idempotente: el conteo baja una vez', () => {
     const c = who();
     const op = newOp(c.su);
-    const id = about(c.ops, op.id)[0].id;
-    const before = list(c.ops).unread;
-    c.ops.patch(`/notifications/${id}/`);
-    c.ops.patch(`/notifications/${id}/`);
-    expect(list(c.ops).unread).toBe(before - 1);
+    const id = about(c.pilot, op.id)[0].id;
+    const before = list(c.pilot).unread;
+    c.pilot.patch(`/notifications/${id}/`);
+    c.pilot.patch(`/notifications/${id}/`);
+    expect(list(c.pilot).unread).toBe(before - 1);
   });
 
   it('un aviso nuevo sube el conteo solo de su audiencia', () => {
     const c = who();
-    const ops = list(c.ops).unread;
+    const ops = list(c.pilot).unread;
     const maint = list(c.maint).unread;
     newOp(c.su);
-    expect(list(c.ops).unread).toBe(ops + 1);
+    expect(list(c.pilot).unread).toBe(ops + 1);
     expect(list(c.maint).unread).toBe(maint);
   });
 
@@ -364,17 +361,17 @@ describe('lectura por usuario y conteo de no leídos', () => {
     const c = who();
     newOp(c.su);
     newOp(c.su);
-    const full = list(c.ops, { limit: '200' });
-    const paged = list(c.ops, { limit: '1' });
+    const full = list(c.pilot, { limit: '200' });
+    const paged = list(c.pilot, { limit: '1' });
     expect(paged.data).toHaveLength(1);
     expect(paged.unread).toBe(full.data.filter((n: any) => !n.read).length);
     expect(paged.total).toBe(full.total);
   });
 
-  it('las semillas conservan su lectura por usuario: n-4 ya la leyeron Operaciones y Administración', () => {
+  it('las semillas conservan su lectura por usuario: n-4 ya la leyeron el piloto y Administración', () => {
     const c = who();
     const read = (s: Sess) => list(s, { limit: '200' }).data.find((n: any) => n.id === 'n-4')?.read;
-    expect(read(c.ops)).toBe(true);
+    expect(read(c.pilot)).toBe(true);
     expect(read(c.admin)).toBe(true);
   });
 });
@@ -390,7 +387,7 @@ describe('notify directo', () => {
     const c = who();
     const op = newOp(c.su);
     const ticket = { id: op.id, code: op.code, parent_code: undefined, type_is_root: true };
-    const e = { kind: 'close_blocked' as const, title: 't', body: 'igual', ticket, roles: ['r-2'] };
+    const e = { kind: 'close_blocked' as const, title: 't', body: 'igual', ticket, roles: ['r-3'] };
     expect(notify(e)).not.toBeNull();
     expect(notify(e)).toBeNull();
   });
@@ -415,7 +412,6 @@ describe('Mis misiones (filtro mine)', () => {
     const c = who();
     const op = newOp(c.su, { assigned_role_id: 'r-3' });
     expect(mine(c.maint).map((t) => t.id)).not.toContain(op.id);
-    expect(mine(c.ops).map((t) => t.id)).not.toContain(op.id);
   });
 
   it('incluye trabajo (hijos) del rol y lo asignado al usuario por id', () => {
@@ -441,10 +437,10 @@ describe('Mis misiones (filtro mine)', () => {
   it('solo trae lo abierto: al cerrar la operación sale de Mis misiones', () => {
     const c = who();
     const op = newOp(c.su);
-    expect(mine(c.ops).map((t) => t.id)).toContain(op.id);
+    expect(mine(c.pilot).map((t) => t.id)).toContain(op.id);
     signAllSteps(c.su, op);
     c.su.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
-    expect(mine(c.ops).map((t) => t.id)).not.toContain(op.id);
+    expect(mine(c.pilot).map((t) => t.id)).not.toContain(op.id);
   });
 
   it('reasignar con PATCH mueve la misión de una persona a otra', () => {

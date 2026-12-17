@@ -14,10 +14,12 @@ import {
 import { CalendarBoard } from '../components/CalendarBoard';
 import { PeopleField } from '../components/PeopleField';
 import { addDays, addMonths, localDateInput, rangeTitle, visibleRange, type CalendarView } from '../grid';
+import { caracasDayKey } from '@/features/tickets/utils/operationRules';
 import { LabeledField } from '@/shared/components/form/LabeledField';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/shared/components/ui/dialog';
 import { Input } from '@/shared/components/ui/input';
+import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { useCan } from '@/shared/hooks/useCan';
 import { useMobileNav } from '@/shared/hooks/useMobileNav';
 import { useT } from '@/shared/hooks/useT';
@@ -66,7 +68,12 @@ export function CalendarPage() {
   const [time, setTime] = useState('09:00');
   const [remind, setRemind] = useState('60');
   const [notes, setNotes] = useState('');
+  const [aircraft, setAircraft] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [endTime, setEndTime] = useState('18:00');
+  const [blocks, setBlocks] = useState(false);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const tails = useCatalogOptions(manage ? 'aircrafts' : undefined);
   const [people, setPeople] = useState<CalendarPerson[]>([]);
   const [busy, setBusy] = useState(false);
   const [mine, setMine] = useState(false);
@@ -101,10 +108,17 @@ export function CalendarPage() {
     return [{ id: me.id, full_name: me.full_name || me.email, role_name: me.role_name }, ...people];
   }, [people, me]);
 
+  const todayKey = caracasDayKey(new Date());
   const shown = useMemo(() => {
-    if (!mine || !me) return events;
-    return events.filter((event) => (event.duties ?? []).some((duty) => duty.user_id === me.id));
-  }, [events, mine, me]);
+    const upcoming = events.filter((event) => {
+      const when = new Date(event.starts_at);
+      if (Number.isNaN(when.getTime())) return false;
+      return caracasDayKey(when) >= todayKey;
+    });
+    if (!mine || !me) return upcoming;
+    return upcoming.filter((event) => (event.duties ?? []).some((duty) => duty.user_id === me.id));
+  }, [events, mine, me, todayKey]);
+  const canUseDay = (day: Date) => caracasDayKey(day) >= todayKey;
 
   const emptyAreas = useMemo(() => {
     const names = new Map<string, string>();
@@ -125,11 +139,19 @@ export function CalendarPage() {
   }
 
   function openCreate(day: Date, clock: string) {
+    if (!canUseDay(day)) {
+      notify.toast.warning(t('calendar.past'));
+      return;
+    }
     setTitle('');
     setNotes('');
     setDate(localDateInput(day));
     setTime(clock);
     setRemind('60');
+    setAircraft('');
+    setEndDate('');
+    setEndTime('18:00');
+    setBlocks(false);
     setAssigneeIds([]);
     setCreating(true);
   }
@@ -140,12 +162,27 @@ export function CalendarPage() {
   }
 
   async function save() {
+    if (date < todayKey || (endDate !== '' && endDate < todayKey)) {
+      notify.toast.warning(t('calendar.past'));
+      return;
+    }
+    if (blocks && !aircraft.trim()) {
+      notify.toast.warning(t('calendar.needTail'));
+      return;
+    }
+    if (blocks && !endDate) {
+      notify.toast.warning(t('calendar.needEnd'));
+      return;
+    }
     setBusy(true);
     const res = await createCalendarEvent({
       title: title.trim(),
       starts_at: eventStart(date, time),
+      ends_at: endDate ? eventStart(endDate, endTime || '18:00') : null,
       remind_minutes: remind === '' ? null : Number(remind),
       notes: notes.trim() || null,
+      aircraft_code: aircraft.trim() ? aircraft.trim().toUpperCase() : null,
+      blocks_aircraft: blocks,
       assignee_ids: assigneeIds,
     });
     setBusy(false);
@@ -258,6 +295,7 @@ export function CalendarPage() {
         locale={locale}
         weekStartsOn={weekStartsOn}
         canCreate={manage}
+        canUseDay={canUseDay}
         onCreate={openCreate}
         onOpen={openEvent}
         onOpenDay={(day) => {
@@ -275,12 +313,48 @@ export function CalendarPage() {
             </LabeledField>
             <div className="grid gap-2 sm:grid-cols-2">
               <LabeledField label={t('calendar.date')}>
-                <Input aria-label={t('calendar.date')} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+                <Input aria-label={t('calendar.date')} type="date" min={todayKey} value={date} onChange={(event) => setDate(event.target.value)} />
               </LabeledField>
               <LabeledField label={t('calendar.time')}>
                 <Input aria-label={t('calendar.time')} type="time" value={time} onChange={(event) => setTime(event.target.value)} />
               </LabeledField>
             </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <LabeledField label={t('calendar.endDate')}>
+                <Input aria-label={t('calendar.endDate')} type="date" min={todayKey} value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+              </LabeledField>
+              <LabeledField label={t('calendar.endTime')}>
+                <Input aria-label={t('calendar.endTime')} type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} />
+              </LabeledField>
+            </div>
+            <LabeledField label={t('calendar.aircraft')}>
+              <select
+                className="h-10 rounded-lg border border-input bg-secondary px-3 text-sm"
+                aria-label={t('calendar.aircraft')}
+                value={aircraft}
+                onChange={(event) => setAircraft(event.target.value)}
+              >
+                <option value="">{t('calendar.none')}</option>
+                {tails.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </LabeledField>
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={blocks}
+                aria-label={t('calendar.blocks')}
+                onChange={(event) => setBlocks(event.target.checked)}
+              />
+              <span>
+                {t('calendar.blocks')}
+                <span className="mt-0.5 block text-xs text-muted-foreground">{t('calendar.blocksHint')}</span>
+              </span>
+            </label>
             <LabeledField label={t('calendar.reminder')}>
               <ReminderSelect value={remind} onChange={setRemind} />
             </LabeledField>
@@ -307,6 +381,13 @@ export function CalendarPage() {
               <DialogTitle className="pr-8 text-left">{selected.title}</DialogTitle>
               <div className="mt-3 space-y-2 text-sm">
                 <p>{formatDateTime(selected.starts_at, lang)}</p>
+                {selected.ends_at && <p>{formatDateTime(selected.ends_at, lang)}</p>}
+                {selected.aircraft_code && (
+                  <p>
+                    {selected.aircraft_code}
+                    {selected.blocks_aircraft ? ` · ${t('calendar.blocks')}` : ''}
+                  </p>
+                )}
                 <p className="text-muted-foreground">{reminderLabel(selected.remind_minutes, t)}</p>
                 {selected.notes && <p>{selected.notes}</p>}
                 {(selected.duties ?? []).length > 0 && (

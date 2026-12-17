@@ -24,11 +24,24 @@ export function useEntityAudit(entity: AuditEvent['entity'], entityId?: string) 
     if (!entityId) return;
     let active = true;
     setLoading(true);
-    void getAuditEvents({ entity, entity_id: entityId, limit: 50 }).then((res) => {
+    void (async () => {
+      const collected: AuditEvent[] = [];
+      let page = 1;
+      while (active && page <= 20) {
+        const res = await getAuditEvents({ entity, entity_id: entityId, limit: 100, page });
+        if (!active) return;
+        if (!res.ok) {
+          setLoading(false);
+          return;
+        }
+        collected.push(...res.data.data);
+        if (collected.length >= res.data.total || res.data.data.length === 0) break;
+        page += 1;
+      }
       if (!active) return;
-      if (res.ok) setEvents(res.data.data);
+      setEvents(collected);
       setLoading(false);
-    });
+    })();
     return () => {
       active = false;
     };

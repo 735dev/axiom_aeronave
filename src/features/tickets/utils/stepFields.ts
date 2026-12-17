@@ -70,6 +70,23 @@ export function groupStepFields(
 }
 
 /**
+ * El siguiente paso espera a que se registre el anterior, sea de quien sea.
+ * El reporte técnico se llena así: un paso abierto, el resto cerrado.
+ */
+export function blockedByEarlierStep(
+  step: Pick<StepDef, 'code' | 'sort_order'>,
+  steps: Pick<StepDef, 'code' | 'sort_order'>[],
+  decided: ReadonlySet<string>,
+): boolean {
+  return steps.some(
+    (earlier) =>
+      earlier.code !== step.code &&
+      earlier.sort_order < step.sort_order &&
+      !decided.has(earlier.code),
+  );
+}
+
+/**
  * Un paso posterior del mismo rol espera a que se registre el anterior de ese rol.
  * El paso de otro rol no cuenta: quien puede actuar por todos abre el primero
  * pendiente de cada rol sin esperar a los demás.
@@ -119,6 +136,44 @@ export function visibleSteps<T extends { code: string; role_id?: string | null }
 ): T[] {
   if (viewer.sees_full_ticket !== false || viewer.canActForOthers) return steps;
   return steps.filter((step) => !step.role_id || step.role_id === viewer.role_id);
+}
+
+const PLANNING = 'planning';
+
+export interface FlowView<T> {
+  steps: T[];
+  /** Paso visible, pero solo con esas claves y sin registrarlo. */
+  quiet: ReadonlyMap<string, readonly string[]>;
+}
+
+/**
+ * Planificación y Apoyo en tierra no se quitan.
+ * El copiloto ve la capacidad de pista en Planificación.
+ * Apoyo en tierra ve el combustible previsto y la inspección 360, en solo lectura.
+ */
+export function flowStepsForViewer<T extends { code: string; role_id?: string | null }>(
+  steps: T[],
+  viewer: StepViewer,
+  payload: { fbo_processed?: unknown } | null | undefined,
+): FlowView<T> {
+  const applicable = applicableSteps(steps, payload);
+  const visible = visibleSteps(applicable, viewer);
+  const seen = new Set(visible.map((step) => step.code));
+  const quiet = new Map<string, readonly string[]>();
+  const planning = applicable.find((step) => step.code === PLANNING);
+  if (planning && !viewer.canActForOthers) {
+    if (viewer.role_code === 'copilot' && !seen.has(PLANNING)) {
+      visible.push(planning);
+      quiet.set(PLANNING, ['runway_length_m']);
+    }
+    if (viewer.role_code === 'ground') {
+      if (!seen.has(PLANNING)) visible.push(planning);
+      quiet.set(PLANNING, ['planned_fuel', 'inspection_360']);
+    }
+  }
+  const order = new Map(applicable.map((step, index) => [step.code, index]));
+  visible.sort((a, b) => (order.get(a.code) ?? 0) - (order.get(b.code) ?? 0));
+  return { steps: visible, quiet };
 }
 
 /** Campos del reporte que este rol llena. El paso de otro rol no se muestra. */

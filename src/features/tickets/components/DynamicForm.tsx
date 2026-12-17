@@ -1,25 +1,39 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, Fragment, MutableRefObject, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { buildDynamicSchema, DynamicValues } from '../schemas/dynamicSchema';
-import { Extraction, FieldDef, Passenger } from '../types/ticket.types';
+import { Attachment, Extraction, FieldDef, Passenger } from '../types/ticket.types';
 import { DynamicField } from './DynamicField';
+import { AttachRow } from '@/features/clients/components/PersonFields';
+import { uploadAttachment } from '../api/ticketsApi';
+import { AttachmentRejected, toAttachmentInput } from '../utils/prepareFile';
+import { newIdempotencyKey } from '@/shared/offline/idempotency';
 import { BookingWatch, useBooking } from './BookingWatch';
 import { BusyWindow, describeClashes, formatBusyDate } from '../utils/occupation';
 import { withoutPersonNotices } from '../utils/personNotices';
 import { RouteEditor } from './RouteEditor';
+import { RouteDraftProvider } from './routeDraft';
 import { resolveAircraftAutofill } from '../utils/aircraftAutofill';
 import {
   aircraftConditionLabel,
   emptyFor,
+  conditionList,
   headcountTotal,
   isEmptyValue,
+  isTruthyGate,
   isWhenFieldVisible,
+  occupiesFullRow,
   parseStops,
   resolveOperationScope,
+  retainUnlistedValues,
   routeOrderIssue,
+  caracasDayKey,
+  isPastOperationDay,
+  serviceCodes,
+  servicesForRegime,
 } from '../utils/operationRules';
 import { hiddenByPassengerMode } from '../utils/passengerMode';
+import { acttFromMinutes, operatedMinutes } from '../utils/actt';
 import { sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
 import { ExchangeRate, getExchangeRate } from '../api/exchangeRateApi';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
@@ -28,6 +42,14 @@ import { useT } from '@/shared/hooks/useT';
 import { useAppSelector } from '@/shared/store/hooks';
 import { notify } from '@/shared/utils/notify';
 import { cn } from '@/shared/utils/cn';
+
+/** Pausado: «Fuera del aeropuerto base» y lo que solo aparece con esa marca. */
+const PAUSED_OFF_BASE = new Set([
+  'off_base',
+  'off_base_fuel_liters',
+  'off_base_fuel_slip',
+  'off_base_catering',
+]);
 
 const ROUTE_OWNED = new Set([
   'date',
@@ -38,8 +60,20 @@ const ROUTE_OWNED = new Set([
   'destination_time',
   'return_date',
   'return_time',
+  'return_arrival_date',
+  'return_arrival_time',
+  'return_origin',
+  'return_destination',
+  'overnight_date',
+  'overnight_from',
+  'overnight_from_time',
+  'overnight_until',
+  'overnight_until_time',
+  'exclusive_hold',
   'stops',
   'boarding',
+  'return_airport',
+  'leg_alternates',
 ]);
 
 function scaleBoarding(values: Record<string, unknown>): boolean {
@@ -74,16 +108,37 @@ interface Props {
   /** Impide enviar. El aviso se muestra junto al botón. */
   submitDisabled?: boolean;
   submitNote?: string | null;
+  /** El diálogo de edición junta dos formularios y pone un solo Guardar. */
+  hideSubmit?: boolean;
   /** Personas ya escritas en el alta. El manifiesto de una edición llega por `excludeTicketId`. */
-  watchPeople?: ReadonlyArray<
-    Pick<Passenger, 'document' | 'passport_number'> & { full_name?: string }
-  >;
+  watchPeople?: readonly Passenger[];
+  /** Reparte esas personas en los aeropuertos de una escala. */
+  onPeopleChange?: (people: Passenger[]) => void;
   excludeTicketId?: string;
+  /** Permiso de animales vivos del vuelo abierto. El alta todavía no tiene ticket. */
+  animalPermit?: {
+    ticketId: string;
+    files: Attachment[];
+    onUploaded: () => void;
+  };
+  /** El alta guarda aquí el permiso elegido, para enviarlo con el ticket. */
+  animalFileSink?: MutableRefObject<File | null>;
+  /** Permiso especial INAC del vuelo abierto. El alta todavía no tiene ticket. */
+  inacPermit?: {
+    ticketId: string;
+    files: Attachment[];
+    onUploaded: () => void;
+  };
+  /** El alta guarda aquí el permiso INAC elegido, para enviarlo con el ticket. */
+  inacFileSink?: MutableRefObject<File | null>;
 }
 
-const NO_PEOPLE: ReadonlyArray<
-  Pick<Passenger, 'document' | 'passport_number'> & { full_name?: string }
-> = [];
+export interface DynamicFormHandle {
+  /** Valores limpios, o null si la validación no deja guardar. */
+  collect: () => Promise<DynamicValues | null>;
+}
+
+const NO_PEOPLE: readonly Passenger[] = [];
 
 function namedPeople(
   people: ReadonlyArray<{ full_name?: string }>,
@@ -101,7 +156,7 @@ function namedPeople(
  */
 const isFormField = (f: FieldDef) => f.type !== 'file';
 
-export function DynamicForm({
+export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function DynamicForm({
   fields,
   defaultValues,
   submitLabel = 'common.save',
@@ -119,13 +174,22 @@ export function DynamicForm({
   bypassFieldEdit,
   submitDisabled,
   submitNote,
+  hideSubmit,
   watchPeople,
+  onPeopleChange,
   excludeTicketId,
-}: Props) {
+  animalPermit,
+  animalFileSink,
+  inacPermit,
+  inacFileSink,
+}: Props, ref) {
   const t = useT();
   const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
   const windowsRef = useRef<BusyWindow[]>([]);
-  const formFields = useMemo(() => withoutPersonNotices(fields), [fields]);
+  const formFields = useMemo(
+    () => withoutPersonNotices(fields).filter((field) => field.key !== 'inac_permit_number'),
+    [fields],
+  );
   const watchesRoute = formFields.some((field) => field.key === 'origin');
   const fieldsRef = useRef(formFields);
   fieldsRef.current = formFields;
@@ -144,13 +208,23 @@ export function DynamicForm({
   }, [formFields, defaultValues]);
 
   const methods = useForm<DynamicValues>({
-    resolver: (values, context, options) => {
+    resolver: async (values, context, options) => {
+      const routeOpen =
+        Boolean(readOnly) || conditionList(values.service_condition).length > 0;
       const active = fieldsRef.current
         .filter(isFormField)
         .map((field) =>
-          isWhenFieldVisible(field.depends_on, values) ? field : { ...field, required: false },
+          isWhenFieldVisible(field.depends_on, values) &&
+          (routeOpen || !ROUTE_OWNED.has(field.key))
+            ? field
+            : { ...field, required: false },
         );
-      return zodResolver(buildDynamicSchema(active))(values, context, options);
+      const result = await zodResolver(buildDynamicSchema(active))(values, context, options);
+      if (Object.keys(result.errors).length > 0) return result;
+      return {
+        values: retainUnlistedValues(result.values, values, ROUTE_OWNED) as DynamicValues,
+        errors: {},
+      };
     },
     defaultValues: initial,
   });
@@ -316,6 +390,12 @@ export function DynamicForm({
   // no dejan guardar hasta entonces: nada leído por máquina entra sin que
   // alguien responda por ello.
   const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
+  const [animalFile, setAnimalFile] = useState<File | null>(null);
+  const animalFileHeld = useRef<File | null>(null);
+  animalFileHeld.current = animalFile;
+  const [inacFile, setInacFile] = useState<File | null>(null);
+  const inacFileHeld = useRef<File | null>(null);
+  inacFileHeld.current = inacFile;
   const proposed = useMemo(
     () => new Map((proposal?.fields ?? []).map((f) => [f.key, f])),
     [proposal],
@@ -337,10 +417,72 @@ export function DynamicForm({
     (f) => f.confidence === 'low' && !confirmed.has(f.key),
   );
 
-  const submit = methods.handleSubmit((values) => {
+  const accept = async (values: DynamicValues): Promise<DynamicValues | null> => {
     if (pendingLow.length > 0) {
       notify.toast.warning(t('tickets.confirmReadFields'));
-      return;
+      return null;
+    }
+    const animals = serviceCodes(values.service_type).includes('live_animals');
+    const storedPermits = (animalPermit?.files ?? []).filter(
+      (file) => file.document_type === 'permiso_animales',
+    ).length;
+    const picked = animalFileHeld.current;
+    if (animals && storedPermits === 0 && !picked) {
+      notify.toast.warning(t('tickets.liveAnimals.need'));
+      return null;
+    }
+    if (animals && storedPermits === 0 && picked && animalPermit) {
+      try {
+        const prepared = await toAttachmentInput(picked);
+        const uploaded = await uploadAttachment(
+          animalPermit.ticketId,
+          { ...prepared, field_key: 'animal_permit' },
+          newIdempotencyKey(),
+        );
+        if (!uploaded.ok) {
+          notify.fromApiError(uploaded);
+          return null;
+        }
+        animalPermit.onUploaded();
+      } catch (error) {
+        notify.toast.error(
+          error instanceof AttachmentRejected
+            ? t(error.messageKey, error.vars)
+            : t('attachments.failed'),
+        );
+        return null;
+      }
+    }
+    const inac = isTruthyGate(values.inac_permit);
+    const storedInac = (inacPermit?.files ?? []).filter(
+      (file) => file.document_type === 'permiso_inac_adjunto',
+    ).length;
+    const pickedInac = inacFileHeld.current;
+    if (inac && storedInac === 0 && !pickedInac) {
+      notify.toast.warning(t('tickets.inac.needAttachment'));
+      return null;
+    }
+    if (inac && pickedInac && inacPermit) {
+      try {
+        const prepared = await toAttachmentInput(pickedInac);
+        const uploaded = await uploadAttachment(
+          inacPermit.ticketId,
+          { ...prepared, field_key: 'inac_permit_file' },
+          newIdempotencyKey(),
+        );
+        if (!uploaded.ok) {
+          notify.fromApiError(uploaded);
+          return null;
+        }
+        inacPermit.onUploaded();
+      } catch (error) {
+        notify.toast.error(
+          error instanceof AttachmentRejected
+            ? t(error.messageKey, error.vars)
+            : t('attachments.failed'),
+        );
+        return null;
+      }
     }
     const cleaned = { ...values };
     for (const field of formFields.filter(isFormField)) {
@@ -351,11 +493,24 @@ export function DynamicForm({
         cleaned[field.key] = emptyFor(field.type);
       }
     }
+    if (formFields.some((field) => field.key === 'date') && isPastOperationDay(cleaned.date, caracasDayKey(new Date()))) {
+      notify.toast.warning(t('tickets.route.pastDate'));
+      return null;
+    }
     if (formFields.some((field) => field.key === 'origin')) {
-      const issue = routeOrderIssue(cleaned, { requireDestination: true });
+      if (!readOnly && conditionList(cleaned.service_condition).length === 0) {
+        notify.toast.warning(t('tickets.route.needsCondition'));
+        return null;
+      }
+      const modes = conditionList(cleaned.service_condition);
+      const issue = routeOrderIssue(cleaned, {
+        requireDestination: true,
+        requireReturn: modes.includes('round_trip'),
+        requireOvernight: modes.includes('overnight'),
+      });
       if (issue) {
         notify.toast.warning(t(issue.key, { n: issue.n ?? 1 }));
-        return;
+        return null;
       }
       const clash = describeClashes(windowsRef.current, cleaned)[0];
       if (clash) {
@@ -364,7 +519,7 @@ export function DynamicForm({
         notify.toast.warning(
           t(key, { ...clash, aircraft, date: formatBusyDate(clash.date, locale) }),
         );
-        return;
+        return null;
       }
     }
     const aboard = headcountTotal(
@@ -375,10 +530,83 @@ export function DynamicForm({
     if (formFields.some((field) => field.key === 'passengers') && aboard !== null) {
       cleaned.passengers = aboard;
     }
-    onSubmit(cleaned);
+    return cleaned;
+  };
+
+  useImperativeHandle(ref, () => ({
+    collect: () =>
+      new Promise((resolve) => {
+        void methods.handleSubmit(
+          (values) => {
+            void accept(values).then(resolve);
+          },
+          () => resolve(null),
+        )();
+      }),
+  }));
+
+  const submit = methods.handleSubmit((values) => {
+    void accept(values).then((cleaned) => {
+      if (cleaned) onSubmit(cleaned);
+    });
   });
 
   const watched = useWatch({ control: methods.control });
+  const animalsOn = serviceCodes((watched ?? {}).service_type).includes('live_animals');
+  const storedPermit = (animalPermit?.files ?? []).some(
+    (file) => file.document_type === 'permiso_animales',
+  );
+  const permitMissing = animalsOn && !storedPermit && !animalFile;
+  useEffect(() => {
+    if (animalFileSink) animalFileSink.current = animalsOn ? animalFile : null;
+    if (!animalsOn && animalFile) setAnimalFile(null);
+  }, [animalFile, animalFileSink, animalsOn]);
+  const inacOn = isTruthyGate((watched ?? {}).inac_permit);
+  const storedInac = (inacPermit?.files ?? []).find(
+    (file) => file.document_type === 'permiso_inac_adjunto',
+  );
+  const inacMissing = inacOn && !storedInac && !inacFile;
+  useEffect(() => {
+    if (inacFileSink) inacFileSink.current = inacOn ? inacFile : null;
+    if (!inacOn && inacFile) setInacFile(null);
+  }, [inacFile, inacFileSink, inacOn]);
+  const blockedNote = [
+    permitMissing ? t('tickets.liveAnimals.need') : null,
+    inacMissing ? t('tickets.inac.needAttachment') : null,
+  ]
+    .filter((note): note is string => Boolean(note))
+    .join(' ');
+  const regimeNow = (watched as Record<string, unknown> | undefined)?.regime;
+  useEffect(() => {
+    const showsFigures = formFields.some(
+      (field) => field.key === 'operated_minutes' || field.key === 'actt',
+    );
+    if (!showsFigures) return;
+    const minutes = operatedMinutes((watched ?? {}) as Record<string, unknown>);
+    const nextMinutes = minutes ?? '';
+    const nextActt = minutes == null ? '' : acttFromMinutes(minutes);
+    if (String(methods.getValues('operated_minutes') ?? '') !== String(nextMinutes)) {
+      methods.setValue('operated_minutes', nextMinutes as never, { shouldDirty: false });
+    }
+    if (String(methods.getValues('actt') ?? '') !== nextActt) {
+      methods.setValue('actt', nextActt as never, { shouldDirty: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watched, formFields]);
+  useEffect(() => {
+    const field = formFields.find((item) => item.key === 'service_type');
+    if (!field) return;
+    const allowed = new Set(servicesForRegime(field.options ?? [], regimeNow).map((option) => option.value));
+    const current = methods.getValues('service_type');
+    if (!Array.isArray(current)) return;
+    const next = current.filter((item): item is string => typeof item === 'string' && allowed.has(item));
+    if (next.length === current.length) return;
+    methods.setValue('service_type', next, { shouldDirty: true, shouldValidate: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regimeNow, formFields]);
+  const showRoute =
+    Boolean(readOnly) ||
+    conditionList((watched as Record<string, unknown> | undefined)?.service_condition).length > 0;
   const named = namedPeople(watchPeople ?? NO_PEOPLE);
   useEffect(() => {
     const current = (watched ?? {}) as Record<string, unknown>;
@@ -406,6 +634,7 @@ export function DynamicForm({
           (field) =>
             field.key !== 'scope' && field.key !== 'passengers' && field.key !== 'control_number',
         )
+        .filter((field) => !PAUSED_OFF_BASE.has(field.key))
         .filter(
           (field) =>
             field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>),
@@ -417,8 +646,16 @@ export function DynamicForm({
         .filter((field) =>
           isWhenFieldVisible(field.depends_on, (watched ?? {}) as Record<string, unknown>),
         )
+        .map((field) =>
+          field.key === 'service_type'
+            ? {
+                ...field,
+                options: servicesForRegime(field.options ?? [], regimeNow),
+              }
+            : field,
+        )
         .sort((a, b) => a.sort_order - b.sort_order),
-    [formFields, watched, named],
+    [formFields, watched, named, regimeNow],
   );
 
   return (
@@ -430,6 +667,7 @@ export function DynamicForm({
         excludeId={excludeTicketId}
         windowsRef={windowsRef}
       >
+        <RouteDraftProvider>
         <form onSubmit={submit} className={cn('space-y-4', comfortable && 'text-base')}>
           {children}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -444,9 +682,24 @@ export function DynamicForm({
                 return (
                   <Fragment key={field.id}>
                     {lead}
-                    <div className="sm:col-span-2">
-                      <RouteEditor readOnly={readOnly} comfortable={comfortable} />
-                    </div>
+                    {showRoute ? (
+                      <div className="sm:col-span-2">
+                        <RouteEditor
+                          readOnly={readOnly}
+                          comfortable={comfortable}
+                          people={watchPeople ?? NO_PEOPLE}
+                          onPeopleChange={onPeopleChange}
+                        />
+                      </div>
+                    ) : (
+                      <p
+                        className="text-sm text-muted-foreground sm:col-span-2"
+                        role="status"
+                        data-testid="route-needs-condition"
+                      >
+                        {t('tickets.route.needsCondition')}
+                      </p>
+                    )}
                   </Fragment>
                 );
               }
@@ -457,7 +710,7 @@ export function DynamicForm({
                 <div
                   key={field.id}
                   className={cn(
-                    field.width !== 'half' ? 'sm:col-span-2' : 'sm:col-span-1',
+                    occupiesFullRow(field, formFields) ? 'sm:col-span-2' : 'sm:col-span-1',
                     low && 'rounded-md ring-2 ring-warning/60 ring-offset-2',
                   )}
                 >
@@ -466,6 +719,43 @@ export function DynamicForm({
                     locked={readOnly}
                     comfortable={comfortable}
                     bypassFieldEdit={bypassFieldEdit}
+                    belowChoices={
+                      field.key === 'service_type' &&
+                      serviceCodes((watched ?? {}).service_type).includes('live_animals') ? (
+                        <div className="mt-2" data-testid="live-animals-permit">
+                          <AttachRow
+                            label={t('tickets.liveAnimals.file')}
+                            name={
+                              animalFile?.name ??
+                              animalPermit?.files.find(
+                                (file) => file.document_type === 'permiso_animales',
+                              )?.name
+                            }
+                            required
+                            disabled={readOnly}
+                            onFile={(file) => {
+                              animalFileHeld.current = file;
+                              if (animalFileSink) animalFileSink.current = file;
+                              setAnimalFile(file);
+                            }}
+                          />
+                        </div>
+                      ) : field.key === 'inac_permit' && inacOn ? (
+                        <div className="mt-2" data-testid="inac-permit-file">
+                          <AttachRow
+                            label={t('tickets.inac.file')}
+                            name={inacFile?.name ?? storedInac?.name}
+                            required
+                            disabled={readOnly}
+                            onFile={(file) => {
+                              inacFileHeld.current = file;
+                              if (inacFileSink) inacFileSink.current = file;
+                              setInacFile(file);
+                            }}
+                          />
+                        </div>
+                      ) : undefined
+                    }
                   />
                   {rateEditable && field.key === rateKey && (
                     <p
@@ -513,6 +803,17 @@ export function DynamicForm({
               );
             })}
           </div>
+          {formFields.some((field) => field.key === 'actual_arrival' || field.key === 'actual_departure') &&
+            operatedMinutes(watched ?? {}) != null && (
+              <p className="text-sm" data-testid="actt-live" role="status">
+                <span className="text-muted-foreground">{t('tickets.actt.minutes')}: </span>
+                <span className="data font-medium">{operatedMinutes(watched ?? {})}</span>
+                <span className="text-muted-foreground"> · {t('tickets.actt.value')}: </span>
+                <span className="data font-medium">
+                  {acttFromMinutes(operatedMinutes(watched ?? {}) as number)}
+                </span>
+              </p>
+            )}
           {conditionLabel && (
             <p
               className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
@@ -521,21 +822,22 @@ export function DynamicForm({
               {t('tickets.aircraftCondition', { label: conditionLabel })}
             </p>
           )}
-          {!readOnly && (
+          {!readOnly && !hideSubmit && (
             <SaveActions
               submitLabel={submitLabel}
               isSubmitting={isSubmitting}
-              submitDisabled={submitDisabled}
-              submitNote={submitNote}
+              submitDisabled={submitDisabled || permitMissing || inacMissing}
+              submitNote={blockedNote || submitNote}
               onCancel={onCancel}
               blockWhenBusy={watchesRoute}
             />
           )}
         </form>
+        </RouteDraftProvider>
       </BookingWatch>
     </FormProvider>
   );
-}
+});
 
 function SaveActions({
   submitLabel,

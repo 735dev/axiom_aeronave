@@ -30,6 +30,16 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
   const destinationTime = textOf(payload.destination_time);
   const returnDate = textOf(payload.return_date);
   const returning = textOf(payload.return_time);
+  const returnOrigin = textOf(payload.return_origin) || destination;
+  const returnDestination = textOf(payload.return_destination);
+  const overnightDate = textOf(payload.overnight_date);
+  const overnightFrom = textOf(payload.overnight_from);
+  const overnightUntil = textOf(payload.overnight_until);
+  const overnightLabel = overnightFrom
+    ? [overnightFrom, textOf(payload.overnight_from_time), overnightUntil ? `→ ${overnightUntil}` : '', textOf(payload.overnight_until_time)]
+        .filter(Boolean)
+        .join(' ')
+    : overnightDate;
   const stops = parseStops(payload.stops).filter((row) => row.airport);
   if (
     !origin &&
@@ -40,7 +50,9 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
     !destinationDate &&
     !destinationTime &&
     !returning &&
-    !returnDate
+    !returnDate &&
+    !returnDestination &&
+    !overnightLabel
   ) {
     return null;
   }
@@ -81,6 +93,36 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
               </span>
             )}
           </li>
+          {overnightLabel && (
+            <li>
+              <span className="text-muted-foreground">{t('tickets.route.overnightFrom')}: </span>
+              <span className="font-medium">{overnightLabel}</span>
+              {payload.exclusive_hold === true && (
+                <span className="text-muted-foreground"> · {t('tickets.route.exclusive')}</span>
+              )}
+              {destination && (
+                <span className="text-muted-foreground"> · {place(destination)}</span>
+              )}
+            </li>
+          )}
+          {(returnDate || returning || returnDestination) && (
+            <li>
+              <span className="text-muted-foreground">{t('tickets.route.returnLeg')}: </span>
+              <span className="font-medium">{place(returnOrigin)}</span>
+              {(returnDate || returning) && (
+                <span className="text-muted-foreground">
+                  {' '}
+                  · {[returnDate, returning].filter(Boolean).join(' ')}
+                </span>
+              )}
+              {returnDestination && (
+                <span>
+                  {' → '}
+                  <span className="font-medium">{place(returnDestination)}</span>
+                </span>
+              )}
+            </li>
+          )}
         </ol>
         {(departure || returning || returnDate) && (
           <p className="text-muted-foreground">

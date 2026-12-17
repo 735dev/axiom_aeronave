@@ -1,26 +1,26 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { useWatch } from 'react-hook-form';
-import { AttachmentInput, readReceipt, savePassengers } from '../api/ticketsApi';
+import { AttachmentInput, passengerWrite, readReceipt, savePassengers, uploadDraftPersonFiles } from '../api/ticketsApi';
 import { createWithAttachments } from '../api/createWithAttachments';
 import { getClients, getPersons } from '@/features/clients/api';
+import { PersonFields } from '@/features/clients/components/PersonFields';
+import { personFieldProblem } from '@/features/clients/personRules';
 import { Client, Person } from '@/features/clients/types';
-import { Passenger } from '../types/ticket.types';
+import { Passenger, PassengerFiles } from '../types/ticket.types';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
-import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { LabeledField } from '@/shared/components/form/LabeledField';
-import { NationalityField } from '@/shared/components/form/NationalityField';
 import { Select } from '@/shared/components/ui/select';
-import { Input } from '@/shared/components/ui/input';
 import { useCan } from '@/shared/hooks/useCan';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { PendingFiles } from './PendingFiles';
-import { scansReceipts } from '../utils/prepareFile';
+import { scansReceipts, toAttachmentInput } from '../utils/prepareFile';
 import { DynamicForm } from './DynamicForm';
 import { Extraction, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { firstPassportTripIssue, passportTripCopy, passportTripIssue } from '../passengers/passportExpiry';
-import { fboServicesBesideName, headcountTotal, omitSystemFields } from '../utils/operationRules';
-import { listOwnsPeople } from '../utils/passengerMode';
+import { carriesPeople, fboServicesBesideName, omitSystemFields, serviceCodes } from '../utils/operationRules';
+import { ageReference, normalizePassengerRoute } from '../utils/passengerMode';
+import { PassengerAge, PassengerCountLine } from './PassengerAge';
 import { alreadyKnown, heldByParent } from '../utils/stepFields';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
@@ -74,6 +74,9 @@ export function NewTicketDialog({
   const [proposal, setProposal] = useState<Extraction | undefined>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | undefined>();
   const [passengerGap, setPassengerGap] = useState<string | null>(null);
+  const personFiles = useRef<Record<string, PassengerFiles>>({});
+  const animalPermitFile = useRef<File | null>(null);
+  const inacPermitFile = useRef<File | null>(null);
 
   // Con la primera foto el sistema lee el comprobante y propone el renglón.
   // Si no puede (ilegible, sin señal) la carga sigue siendo manual, sin trabar.
@@ -122,6 +125,7 @@ export function NewTicketDialog({
     setProposal(undefined);
     setClientId('');
     setPeople([]);
+    personFiles.current = {};
     setPassengerGap(null);
     onOpenChange(false);
   };
@@ -139,13 +143,12 @@ export function NewTicketDialog({
     has_minor_permit: false,
     passport_number: '',
     passport_expires_on: '',
+    birth_record: '',
+    documents: [],
+    travels_with_parents: true,
+    notarized_permit: '',
+    disability_note: '',
   });
-
-  const personFlags = [
-    ['has_disability', 'passengers.disability'],
-    ['needs_wheelchair', 'passengers.wheelchair'],
-    ['has_minor_permit', 'passengers.minorPermit'],
-  ] as const;
 
   const internationalRoute = (values: DynamicValues) => {
     const codes = [values.origin, values.destination, values.alternate].filter(
@@ -159,27 +162,13 @@ export function NewTicketDialog({
   const onSubmit = async (values: DynamicValues) => {
     if (!selected) return;
     const filled = selected.is_root ? people.filter((p) => p.full_name.trim()) : [];
-    const listed = listOwnsPeople(values.passenger_mode, filled.length);
-    const expected = selected.is_root
-      ? headcountTotal(
-          values.passengers_adults,
-          values.passengers_minors,
-          values.passengers_seniors,
-        )
-      : null;
-    if (!listed && expected !== null && filled.length !== expected) {
-      notify.toast.warning(t('passengers.mustMatch', { count: expected, current: filled.length }));
+    if (selected.is_root && carriesPeople(values.service_type) && filled.length === 0) {
+      notify.toast.warning(t('tickets.service.needPeople'));
       return;
     }
     const abroad = selected.is_root && internationalRoute(values);
-    const incomplete = filled.some(
-      (p) =>
-        !p.nationality?.trim() ||
-        !p.birth_date ||
-        (!p.is_foreign && !p.document.trim()) ||
-        (p.is_foreign && !p.passport_number?.trim()) ||
-        (abroad && (!p.passport_number?.trim() || !p.passport_expires_on)),
-    );
+    const personDay = ageReference(typeof values.date === 'string' ? values.date : undefined);
+    const incomplete = filled.some((person) => personFieldProblem(person, personDay));
     if (incomplete) {
       notify.toast.warning(t('passengers.check'));
       return;
@@ -187,7 +176,7 @@ export function NewTicketDialog({
     const dayOf = (value: unknown) => (typeof value === 'string' ? value : null);
     const expired = firstPassportTripIssue(
       filled,
-      [dayOf(values.date), dayOf(values.destination_date), dayOf(values.return_date)],
+      [dayOf(values.date), dayOf(values.destination_date), dayOf(values.overnight_date), dayOf(values.return_date)],
       abroad,
     );
     if (expired) {
@@ -219,8 +208,13 @@ export function NewTicketDialog({
         payload[key] = inherited.trim();
       }
     }
-    if (filled.length > 0 && payload.passenger_mode !== 'counts') {
-      payload.passenger_mode = 'people';
+    if (selected.is_root) {
+      // The list is who flies. Send the mode only when this type still has that field.
+      if (selected.fields.some((field) => field.key === 'passenger_mode')) {
+        payload.passenger_mode = 'people';
+      } else {
+        delete payload.passenger_mode;
+      }
       for (const key of [
         'passengers',
         'passengers_adults',
@@ -238,26 +232,39 @@ export function NewTicketDialog({
       assigned_role_id: selected.default_role_id,
       payload,
       client_id: selected.is_root && clientId ? clientId : undefined,
-      passengers: filled.map((person) => ({
-        full_name: person.full_name,
-        document: person.document,
-        nationality: person.nationality,
-        birth_date: person.birth_date,
-        is_foreign: Boolean(person.is_foreign),
-        passport_number: person.passport_number || undefined,
-        passport_expires_on: person.passport_expires_on || undefined,
-        person_id: person.person_id,
-        is_minor: Boolean(person.is_minor),
-        has_disability: Boolean(person.has_disability),
-        needs_wheelchair: Boolean(person.needs_wheelchair),
-        has_minor_permit: Boolean(person.has_minor_permit),
-      })),
+      passengers: filled.map((person) => passengerWrite(person, personDay)),
     };
     const key = newIdempotencyKey();
+    const attachmentKey = selected.fields.find(
+      (field) => field.key === 'attachments' && field.type === 'file',
+    )?.key;
+    const staged = attachmentKey
+      ? files.map((file) => ({ ...file, field_key: attachmentKey }))
+      : [...files];
+    const permit = animalPermitFile.current;
+    const inacPermit = inacPermitFile.current;
+    if (permit && serviceCodes(payload.service_type).includes('live_animals')) {
+      try {
+        staged.push({ ...(await toAttachmentInput(permit)), field_key: 'animal_permit' });
+      } catch {
+        notify.toast.error(t('attachments.failed'));
+        setSubmitting(false);
+        return;
+      }
+    }
+    if (inacPermit && payload.inac_permit === true) {
+      try {
+        staged.push({ ...(await toAttachmentInput(inacPermit)), field_key: 'inac_permit_file' });
+      } catch {
+        notify.toast.error(t('attachments.failed'));
+        setSubmitting(false);
+        return;
+      }
+    }
     // Una operación raíz no se difiere: su numeración correlativa la decide el
     // servidor y tiene que verla el resto del equipo al momento.
     const outcome = selected.is_root
-      ? { queued: false as const, result: await createWithAttachments(input, files, key) }
+      ? { queued: false as const, result: await createWithAttachments(input, staged, key) }
       : await submitOrQueue(
           offlineQueue,
           {
@@ -267,9 +274,9 @@ export function NewTicketDialog({
             label:
               `${t('offline.kindCreate')}: ${selected.name}${parentCode ? ` · ${parentCode}` : ''}` +
               (files.length > 0 ? ` · ${t('offline.withFiles', { count: files.length })}` : ''),
-            request: { body: input, attachments: files },
+            request: { body: input, attachments: staged },
           },
-          () => createWithAttachments(input, files, key),
+          () => createWithAttachments(input, staged, key),
         );
     setSubmitting(false);
     if (outcome.queued) {
@@ -280,13 +287,24 @@ export function NewTicketDialog({
     const res = outcome.result;
     if (res.ok) {
       if (filled.length > 0) {
-        const saved = await savePassengers(res.data.id, filled);
+        const stamped = filled.map((person) =>
+          personFiles.current[person.id]
+            ? { ...person, pending_files: personFiles.current[person.id] }
+            : person,
+        );
+        const saved = await savePassengers(
+          res.data.id,
+          stamped.map((person) => normalizePassengerRoute(person, values)),
+          personDay,
+        );
         if (!saved.ok) {
           notify.fromApiError(saved);
           onCreated();
           close();
           return;
         }
+        const filesOk = await uploadDraftPersonFiles(stamped, saved.data);
+        if (!filesOk) notify.toast.warning(t('persons.fileKept'));
       }
       notify.toast.success(t('tickets.createdOk'));
       onCreated();
@@ -350,14 +368,13 @@ export function NewTicketDialog({
             >
               ‹ {t('common.back')}
             </Button>
-            {!selected.is_root && (
-              <PendingFiles
-                files={files}
-                onChange={setFiles}
-                disabled={isSubmitting}
-                scan={scansReceipts(selected.fields)}
-              />
-            )}
+            <PendingFiles
+              files={files}
+              onChange={setFiles}
+              disabled={isSubmitting}
+              scan={!selected.is_root && scansReceipts(selected.fields)}
+              titleKey={selected.is_root ? 'attachments.operationTitle' : undefined}
+            />
             {selected.is_root && !selected.fields.some((field) => field.key === 'origin') && (
               <DraftPeople
                 showClient={can(PERMISSIONS.clientsView)}
@@ -368,12 +385,16 @@ export function NewTicketDialog({
                 people={people}
                 onPeople={setPeople}
                 onAdd={() => setPeople((prev) => [...prev, blankPerson()])}
-                flags={personFlags}
+                filesRef={personFiles}
               />
             )}
             <DynamicForm
               fields={fboServicesBesideName(selected.fields).filter(
                 (field) =>
+                  field.type !== 'file' &&
+                  field.read_only !== true &&
+                  field.key !== 'operated_minutes' &&
+                  field.key !== 'actt' &&
                   !field.step_code &&
                   !alreadyKnown(field, selected.code) &&
                   !heldByParent(field, new Set(parentFieldKeys ?? []), parentPayload),
@@ -398,16 +419,19 @@ export function NewTicketDialog({
                     people={people}
                     onPeople={setPeople}
                     onAdd={() => setPeople((prev) => [...prev, blankPerson()])}
-                    flags={personFlags}
+                    filesRef={personFiles}
                     airports={airports}
                     live
                     onGap={setPassengerGap}
                   />
                 ) : undefined
               }
+              animalFileSink={animalPermitFile}
+              inacFileSink={inacPermitFile}
               onSubmit={onSubmit}
               onCancel={close}
               watchPeople={selected.code === 'operation' ? people : undefined}
+              onPeopleChange={selected.code === 'operation' ? setPeople : undefined}
               submitLabel="tickets.create"
               submitDisabled={passengerGap !== null}
               submitNote={passengerGap}
@@ -429,41 +453,26 @@ function LivePassengerGap({
   onGap?: (message: string | null) => void;
 }) {
   const t = useT();
-  const mode = useWatch({ name: 'passenger_mode' });
-  const adults = useWatch({ name: 'passengers_adults' });
-  const minors = useWatch({ name: 'passengers_minors' });
-  const seniors = useWatch({ name: 'passengers_seniors' });
   const origin = useWatch({ name: 'origin' });
   const destination = useWatch({ name: 'destination' });
   const alternate = useWatch({ name: 'alternate' });
   const date = useWatch({ name: 'date' });
   const destinationDate = useWatch({ name: 'destination_date' });
   const returnDate = useWatch({ name: 'return_date' });
-  const expected = headcountTotal(adults, minors, seniors);
   const named = people.filter((person) => person.full_name.trim());
-  const headcount =
-    !listOwnsPeople(mode, named.length) && expected !== null && named.length !== expected
-      ? t('passengers.mustMatch', { count: expected, current: named.length })
-      : null;
   const international = [origin, destination, alternate].some(
     (code) => typeof code === 'string' && airports.some((airport) => airport.value === code && airport.extra === 'international'),
   );
   const passport = firstPassportTripIssue(named, [date, destinationDate, returnDate], international);
   const passportCopy = passport ? passportTripCopy(passport) : null;
   const passportText = passportCopy ? t(passportCopy.key, passportCopy.vars) : null;
-  const message = [headcount, passportText].filter(Boolean).join(' ');
 
   useEffect(() => {
-    onGap?.(message || null);
+    onGap?.(passportText);
     return () => onGap?.(null);
-  }, [message, onGap]);
+  }, [passportText, onGap]);
 
-  if (!headcount) return null;
-  return (
-    <p className="text-sm text-warning" role="status" data-testid="passenger-gap">
-      {headcount}
-    </p>
-  );
+  return null;
 }
 
 function PassportHint({
@@ -495,7 +504,7 @@ function PassportHint({
   );
 }
 
-function DraftPeople(props: {
+export function DraftPeople(props: {
   showClient: boolean;
   canPickPeople: boolean;
   clients: Client[];
@@ -504,18 +513,23 @@ function DraftPeople(props: {
   people: Passenger[];
   onPeople: Dispatch<SetStateAction<Passenger[]>>;
   onAdd: () => void;
-  flags: readonly (readonly ['has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
-  airports?: { value: string; extra?: string | null }[];
+  filesRef?: MutableRefObject<Record<string, PassengerFiles>>;
+  airports?: { value: string; label?: string; extra?: string | null }[];
   live?: boolean;
   onGap?: (message: string | null) => void;
 }) {
-  if (!props.live) return <PeopleEditor {...props} mode={undefined} />;
+  if (!props.live) return <PeopleEditor {...props} />;
   return <PeopleEditorInForm {...props} />;
 }
 
-function PeopleEditorInForm(props: Omit<PeopleEditorProps, 'mode'>) {
-  const mode = useWatch({ name: 'passenger_mode' });
-  return <PeopleEditor {...props} mode={typeof mode === 'string' ? mode : undefined} />;
+function PeopleEditorInForm(props: Omit<PeopleEditorProps, 'flightDate'>) {
+  const flightDate = useWatch({ name: 'date' });
+  return (
+    <PeopleEditor
+      {...props}
+      flightDate={typeof flightDate === 'string' ? flightDate : undefined}
+    />
+  );
 }
 
 interface PeopleEditorProps {
@@ -527,12 +541,12 @@ interface PeopleEditorProps {
   people: Passenger[];
   onPeople: Dispatch<SetStateAction<Passenger[]>>;
   onAdd: () => void;
-  flags: readonly (readonly ['has_disability' | 'needs_wheelchair' | 'has_minor_permit', string])[];
-  airports?: { value: string; extra?: string | null }[];
+  filesRef?: MutableRefObject<Record<string, PassengerFiles>>;
+  airports?: { value: string; label?: string; extra?: string | null }[];
   /** Compara el conteo de a bordo con la lista mientras se escribe. Solo dentro del formulario. */
   live?: boolean;
   onGap?: (message: string | null) => void;
-  mode?: string;
+  flightDate?: string;
 }
 
 function PeopleEditor({
@@ -544,24 +558,42 @@ function PeopleEditor({
   people,
   onPeople,
   onAdd,
-  flags,
+  filesRef,
   airports = [],
   live,
   onGap,
-  mode,
+  flightDate,
 }: PeopleEditorProps) {
   const t = useT();
+  const flightDay = ageReference(flightDate);
+  const ownFiles = useRef<Record<string, PassengerFiles>>({});
+  const files = filesRef ?? ownFiles;
+  const keepFile = (id: string, slot: 'birth' | 'permit' | `extra:${number}`, file: File) => {
+    const current = files.current[id] ?? { extras: [] };
+    const extras = [...current.extras];
+    if (slot === 'birth') files.current[id] = { ...current, birth: file, extras };
+    else if (slot === 'permit') files.current[id] = { ...current, permit: file, extras };
+    else {
+      extras[Number(slot.slice(6))] = file;
+      files.current[id] = { ...current, extras };
+    }
+  };
+  const dropFile = (id: string, slot: 'birth' | 'permit' | `extra:${number}`) => {
+    const current = files.current[id];
+    if (!current) return;
+    if (slot === 'permit') files.current[id] = { ...current, permit: undefined };
+    else if (slot.startsWith('extra:')) {
+      const extras = [...current.extras];
+      extras.splice(Number(slot.slice(6)), 1);
+      files.current[id] = { ...current, extras };
+    }
+  };
   const [saved, setSaved] = useState<Person[]>([]);
   const [savedReady, setSavedReady] = useState(false);
   const patch = (index: number, values: Partial<Passenger>) =>
     onPeople((prev) =>
       prev.map((person, item) => (item === index ? { ...person, ...values } : person)),
     );
-
-  useEffect(() => {
-    if (mode !== 'counts') return;
-    onPeople((prev) => (prev.length === 0 ? prev : []));
-  }, [mode, onPeople]);
 
   useEffect(() => {
     if (!canPickPeople || !clientId) {
@@ -595,11 +627,18 @@ function PeopleEditor({
         birth_date: found.birth_date,
         is_foreign: found.is_foreign,
         is_minor: false,
-        has_disability: false,
         needs_wheelchair: false,
         has_minor_permit: false,
         passport_number: found.passport_number ?? '',
         passport_expires_on: found.passport_expires_on ?? '',
+        birth_record: found.birth_record ?? '',
+        documents: (found.documents ?? []).filter(
+          (item) => !['cedula', 'passport', 'birth_record', 'notarized_permit'].includes(item.kind),
+        ),
+        travels_with_parents: found.travels_with_parents !== false,
+        notarized_permit: found.notarized_permit ?? '',
+        has_disability: Boolean(found.has_disability),
+        disability_note: found.disability_note ?? '',
       };
       const blank = prev.findIndex((item) => !item.full_name.trim() && !item.person_id);
       if (blank >= 0)
@@ -623,9 +662,12 @@ function PeopleEditor({
           </Select>
         </label>
       )}
-      {mode !== 'counts' && (
       <div className="space-y-2">
         <p className="text-sm font-medium">{t('passengers.title')}</p>
+        <PassengerCountLine
+          births={people.filter((row) => row.full_name.trim()).map((row) => row.birth_date)}
+          day={flightDay}
+        />
         {live && <LivePassengerGap people={people} airports={airports} onGap={onGap} />}
         {canPickPeople && clientId && saved.length > 0 && (
           <LabeledField label={t('passengers.pickPerson')}>
@@ -652,7 +694,7 @@ function PeopleEditor({
         )}
         {people.map((row, index) =>
           row.person_id ? (
-            <div key={row.id} className="rounded-md border border-border px-3 py-2">
+            <div key={row.id} className="space-y-2 rounded-md border border-border px-3 py-2">
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">
                   {row.full_name}
@@ -670,87 +712,35 @@ function PeopleEditor({
                   {t('common.delete')}
                 </Button>
               </div>
+              <PassengerAge birth={row.birth_date} day={flightDay} />
               {live && <PassportHint person={row} airports={airports} className="mt-1" />}
             </div>
           ) : (
-            <div
-              key={row.id}
-              className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-2"
-            >
-              <LabeledField label={t('passengers.name')}>
-                <Input
-                  placeholder={t('passengers.name')}
-                  value={row.full_name}
-                  onChange={(event) => patch(index, { full_name: event.target.value })}
-                />
-              </LabeledField>
-              <LabeledField label={t('passengers.document')}>
-                <Input
-                  placeholder={t('passengers.document')}
-                  value={row.document}
-                  onChange={(event) => patch(index, { document: event.target.value })}
-                />
-              </LabeledField>
-              <LabeledField label={t('passengers.nationality')}>
-                <NationalityField
-                  value={row.nationality ?? ''}
-                  onChange={(nationality) => patch(index, { nationality })}
-                />
-              </LabeledField>
-              <LabeledField label={t('passengers.birthDate')}>
-                <DateTimeField
-                  kind="date"
-                  yearFirst
-                  ariaLabel={t('passengers.birthDate')}
-                  value={row.birth_date ?? ''}
-                  onChange={(birth_date) => patch(index, { birth_date })}
-                />
-              </LabeledField>
-              <div className="grid gap-2 sm:col-span-2 sm:grid-cols-2">
-                <label className="flex min-h-10 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4"
-                    checked={Boolean(row.is_foreign)}
-                    onChange={(event) => patch(index, { is_foreign: event.target.checked })}
-                  />
-                  {t('passengers.foreign')}
-                </label>
-                {flags.map(([key, label]) => (
-                  <label key={key} className="flex min-h-10 items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4"
-                      checked={Boolean(row[key])}
-                      onChange={(event) => patch(index, { [key]: event.target.checked })}
-                    />
-                    {t(label)}
-                  </label>
-                ))}
-              </div>
-              <div className="grid gap-2 sm:col-span-2 sm:grid-cols-2">
-                <LabeledField label={t('passengers.passportNumber')}>
-                  <Input
-                    placeholder={t('passengers.passportNumber')}
-                    value={row.passport_number ?? ''}
-                    onChange={(event) => patch(index, { passport_number: event.target.value })}
-                  />
-                </LabeledField>
-                <LabeledField label={t('passengers.passportExpires')}>
-                  <DateTimeField
-                    kind="date"
-                    ariaLabel={t('passengers.passportExpires')}
-                    value={row.passport_expires_on ?? ''}
-                    onChange={(passport_expires_on) => patch(index, { passport_expires_on })}
-                  />
-                </LabeledField>
-                {live && (
-                  <div className="sm:col-span-2">
-                    <PassportHint person={row} airports={airports} />
-                  </div>
-                )}
-              </div>
-              <div className="flex justify-end sm:col-span-2">
+            <div key={row.id} className="space-y-2 rounded-md border border-border p-3">
+              {(row.full_name.trim() || row.birth_date) && (
+                <PassengerAge birth={row.birth_date} day={flightDay} />
+              )}
+              <PersonFields
+                value={row}
+                day={flightDay}
+                onChange={(next) =>
+                  patch(index, {
+                    ...next,
+                    nationality: next.nationality ?? '',
+                    birth_date: next.birth_date ?? '',
+                    passport_number: next.passport_number ?? '',
+                    passport_expires_on: next.passport_expires_on ?? '',
+                    birth_record: next.birth_record ?? '',
+                    notarized_permit: next.notarized_permit ?? '',
+                    disability_note: next.disability_note ?? '',
+                    documents: next.documents ?? [],
+                  })
+                }
+                onAttach={(slot, file) => keepFile(row.id, slot, file)}
+                onForget={(slot) => dropFile(row.id, slot)}
+              />
+              {live && <PassportHint person={row} airports={airports} />}
+              <div className="flex justify-end">
                 <Button
                   type="button"
                   size="sm"
@@ -768,7 +758,6 @@ function PeopleEditor({
           {t('passengers.add')}
         </Button>
       </div>
-      )}
     </div>
   );
 }

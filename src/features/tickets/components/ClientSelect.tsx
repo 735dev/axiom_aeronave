@@ -10,12 +10,13 @@ interface Props {
   ticketId: string;
   clientId?: string;
   clientName?: string;
+  clientCode?: string;
   readOnly?: boolean;
   onSaved: () => void;
 }
 
 /** Optional client of a root operation. Creating clients is another screen. */
-export function ClientSelect({ ticketId, clientId, clientName, readOnly, onSaved }: Props) {
+export function ClientSelect({ ticketId, clientId, clientName, clientCode, readOnly, onSaved }: Props) {
   const t = useT();
   const [clients, setClients] = useState<Client[]>([]);
 
@@ -29,7 +30,7 @@ export function ClientSelect({ ticketId, clientId, clientName, readOnly, onSaved
     return (
       <p className="text-sm">
         <span className="text-muted-foreground">{t('passengers.client')}: </span>
-        {clientName || t('passengers.noClient')}
+        {[clientCode, clientName].filter(Boolean).join(' · ') || t('passengers.noClient')}
       </p>
     );
   }

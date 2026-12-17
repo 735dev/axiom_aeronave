@@ -72,6 +72,23 @@ export async function createPerson(input: PersonPayload): Promise<ApiResult<Pers
   }
 }
 
+export async function uploadPersonFile(
+  id: string,
+  kind: string,
+  file: File,
+): Promise<ApiResult<Person>> {
+  const body = new FormData();
+  body.set('kind', kind);
+  body.set('file', file);
+  try {
+    const res = await apiAxios.post({ url: `/persons/${id}/files/`, data: body });
+    if (isSuccessfully(res.status, res.data, 'id')) return { ok: true, data: res.data };
+    return handleMessageAxios(res.data);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
 export async function updatePerson(
   id: string,
   input: Partial<PersonPayload>,
