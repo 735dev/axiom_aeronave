@@ -3,7 +3,7 @@ import { useWatch } from 'react-hook-form';
 import { AttachmentInput, passengerWrite, readReceipt, savePassengers, uploadDraftPersonFiles } from '../api/ticketsApi';
 import { createWithAttachments } from '../api/createWithAttachments';
 import { getClients, getPersons } from '@/features/clients/api';
-import { PersonFields } from '@/features/clients/components/PersonFields';
+import { PersonFields, type PersonFileSlot } from '@/features/clients/components/PersonFields';
 import { personFieldProblem } from '@/features/clients/personRules';
 import { Client, Person } from '@/features/clients/types';
 import { Passenger, PassengerFiles } from '../types/ticket.types';
@@ -568,20 +568,24 @@ function PeopleEditor({
   const flightDay = ageReference(flightDate);
   const ownFiles = useRef<Record<string, PassengerFiles>>({});
   const files = filesRef ?? ownFiles;
-  const keepFile = (id: string, slot: 'birth' | 'permit' | `extra:${number}`, file: File) => {
+  const keepFile = (id: string, slot: PersonFileSlot, file: File) => {
     const current = files.current[id] ?? { extras: [] };
     const extras = [...current.extras];
     if (slot === 'birth') files.current[id] = { ...current, birth: file, extras };
     else if (slot === 'permit') files.current[id] = { ...current, permit: file, extras };
+    else if (slot === 'cedula') files.current[id] = { ...current, cedula: file, extras };
+    else if (slot === 'passport') files.current[id] = { ...current, passport: file, extras };
     else {
       extras[Number(slot.slice(6))] = file;
       files.current[id] = { ...current, extras };
     }
   };
-  const dropFile = (id: string, slot: 'birth' | 'permit' | `extra:${number}`) => {
+  const dropFile = (id: string, slot: PersonFileSlot) => {
     const current = files.current[id];
     if (!current) return;
     if (slot === 'permit') files.current[id] = { ...current, permit: undefined };
+    else if (slot === 'cedula') files.current[id] = { ...current, cedula: undefined };
+    else if (slot === 'passport') files.current[id] = { ...current, passport: undefined };
     else if (slot.startsWith('extra:')) {
       const extras = [...current.extras];
       extras.splice(Number(slot.slice(6)), 1);
@@ -738,6 +742,16 @@ function PeopleEditor({
                 }
                 onAttach={(slot, file) => keepFile(row.id, slot, file)}
                 onForget={(slot) => dropFile(row.id, slot)}
+                onRetype={(from, to) => {
+                  if (!from.startsWith('extra:')) return;
+                  const current = files.current[row.id];
+                  if (!current) return;
+                  const index = Number(from.slice(6));
+                  const extras = [...current.extras];
+                  const file = extras[index];
+                  extras.splice(index, 1);
+                  files.current[row.id] = { ...current, extras, [to]: file ?? current[to] };
+                }}
               />
               {live && <PassportHint person={row} airports={airports} />}
               <div className="flex justify-end">

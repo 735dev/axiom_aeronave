@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, IdCard, Plus, Trash2, UserRound } from 'lucide-react';
+import { IdCard, Plus, Trash2, UserRound } from 'lucide-react';
 import { getPassengers } from '../api/ticketsApi';
 import { apiAxios } from '@/shared/api/api';
 import { handleErrorAxios, handleMessageAxios, isSuccessfully } from '@/shared/api/handlers';
 import { getClientPeople } from '../api/passengersApi';
-import { fetchPersonFile, getPersons } from '@/features/clients/api';
+import { getPersons } from '@/features/clients/api';
+import { isStoredPersonFile, ViewPersonFile } from '@/features/clients/components/ViewPersonFile';
 import { Person } from '@/features/clients/types';
 import { cedulaShapeIssue, passportShapeIssue } from '@/features/clients/documentKind';
 import {
@@ -28,6 +29,7 @@ const PERSON_FLAGS = [
   ['has_minor_permit', 'passengers.minorPermit'],
 ] as const;
 import { AttachmentImage } from './AttachmentImage';
+import { OpenAttachment } from './OpenAttachment';
 import { Input } from '@/shared/components/ui/input';
 import { Switch } from '@/shared/components/ui/switch';
 import { Textarea } from '@/shared/components/ui/textarea';
@@ -106,55 +108,63 @@ async function putPassengers(ticketId: string, people: Passenger[], day: string)
   }
 }
 
-function DocumentList({ person }: { person: Passenger }) {
-  const t = useT();
-  const [opening, setOpening] = useState<string | null>(null);
-  const docs = mergeDocuments(person);
-  if (docs.length === 0) return null;
-
-  const openFile = async (stored: string) => {
-    if (!person.person_id) return;
-    const tab = window.open('', '_blank');
-    setOpening(stored);
-    try {
-      const res = await fetchPersonFile(person.person_id, stored);
-      if (!res.ok || !tab) {
-        tab?.close();
-        if (!res.ok) notify.fromApiError(res);
-        return;
-      }
-      const url = URL.createObjectURL(res.data);
-      tab.opener = null;
-      tab.location.href = url;
-    } finally {
-      setOpening(null);
+function withSavedFiles(person: Passenger, directory: Person[]): Passenger {
+  const saved = directory.find((item) => item.id === person.person_id);
+  if (!saved?.documents?.length) return person;
+  const documents = (person.documents ?? []).map((doc) => ({ ...doc }));
+  for (const doc of saved.documents) {
+    const same = documents.find((item) => item.kind === doc.kind && item.number === doc.number);
+    if (same) {
+      if (!same.file_name && doc.file_name) same.file_name = doc.file_name;
+      continue;
     }
-  };
+    const byKind =
+      doc.kind === 'other'
+        ? undefined
+        : documents.find((item) => item.kind === doc.kind && !item.file_name);
+    if (byKind && doc.file_name) {
+      byKind.file_name = doc.file_name;
+      continue;
+    }
+    documents.push({ ...doc });
+  }
+  return { ...person, documents };
+}
+
+function DocumentList({ person, ticketId }: { person: Passenger; ticketId: string }) {
+  const t = useT();
+  const docs = mergeDocuments(person);
+  if (docs.length === 0 && !person.passport_file_id) return null;
 
   return (
-    <div>
-      <p className="text-[11px] text-muted-foreground">{t('passengers.documents')}</p>
-      <ul className="space-y-1 text-sm" data-testid="passenger-documents">
+    <div className="rounded-md border border-border px-3 py-2" data-testid="passenger-documents">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {t('passengers.documents')}
+      </p>
+      <ul className="mt-1 space-y-1 text-sm">
         {docs.map((doc) => (
           <li key={`${doc.kind}-${doc.number}`} className="flex flex-wrap items-center gap-2">
             <span className="data min-w-0 flex-1">
               {t(docLabel(doc.kind))}: {doc.number}
+              {doc.kind === 'passport' && person.passport_expires_on
+                ? ` · ${person.passport_expires_on}`
+                : ''}
             </span>
-            {person.person_id && doc.file_name && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={opening === doc.file_name}
-                aria-label={`${t('attachments.view')}: ${doc.number}`}
-                onClick={() => void openFile(doc.file_name as string)}
-              >
-                <Eye className="h-4 w-4" />
-                {t('attachments.view')}
-              </Button>
-            )}
+            {person.person_id && isStoredPersonFile(doc.file_name) ? (
+              <ViewPersonFile personId={person.person_id} stored={doc.file_name} name={doc.number} />
+            ) : null}
           </li>
         ))}
+        {person.passport_file_id && (
+          <li className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1">{t('passengers.passport')}</span>
+            <OpenAttachment
+              ticketId={ticketId}
+              fileId={person.passport_file_id}
+              name={t('passengers.passport')}
+            />
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -218,6 +228,10 @@ interface Props {
   route?: Record<string, unknown>;
   places?: { value: string; label: string }[];
   readOnly?: boolean;
+  /** Solo quién viajó. El alta de la persona sigue en el panel completo. */
+  marksOnly?: boolean;
+  /** Quien registra Planificación puede marcar el manifiesto, aunque no sea el rol Piloto. */
+  canMark?: boolean;
   onSaved: () => void;
 }
 
@@ -240,6 +254,8 @@ export function PassengersPanel({
   departed,
   route = {},
   readOnly,
+  marksOnly = false,
+  canMark = false,
   onSaved,
 }: Props) {
   const t = useT();
@@ -346,6 +362,7 @@ export function PassengersPanel({
   };
 
   const frozen = Boolean(readOnly || departed);
+  const markEnabled = !readOnly && !departed && (canMark || crew);
 
   const add = () => {
     edited.current = true;
@@ -422,6 +439,53 @@ export function PassengersPanel({
     onSaved();
   };
 
+  if (marksOnly) {
+    const listed = rows.filter((row) => row.full_name.trim());
+    return (
+      <div className="space-y-2" data-testid="planning-manifest">
+        <p className="text-sm font-medium">{t('passengers.manifestMark')}</p>
+        {listed.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('passengers.empty')}</p>
+        ) : (
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {listed.map((person) => (
+              <li key={person.id} className="space-y-2 px-3 py-3">
+                <p className="text-sm font-medium">
+                  {person.full_name}
+                  {person.document ? (
+                    <span className="font-normal text-muted-foreground"> · {person.document}</span>
+                  ) : null}
+                </p>
+                {(person.boards_at || person.alights_at) && (
+                  <p className="text-xs text-muted-foreground">
+                    {[person.boards_at, person.alights_at].filter(Boolean).join(' → ')}
+                  </p>
+                )}
+                {markEnabled ? (
+                  <ManifestMark
+                    index={rows.indexOf(person)}
+                    traveled={person.traveled}
+                    enabled
+                    onChange={(traveled) => set(rows.indexOf(person), { traveled })}
+                  />
+                ) : (
+                  <p className="text-sm">
+                    {person.traveled ? t('passengers.traveled') : t('passengers.didNotTravel')}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {markEnabled && listed.length > 0 && (
+          <Button size="sm" disabled={isSaving} onClick={() => void save()}>
+            {t('common.save')}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   const named = rows.filter((row) => row.full_name.trim());
   const countLine = (
     <PassengerCountLine births={named.map((row) => row.birth_date)} day={day} />
@@ -451,6 +515,7 @@ export function PassengersPanel({
         {departedNote}
         <ul className="divide-y divide-border rounded-lg border border-border">
           {rows.map((p) => {
+            const shown = withSavedFiles(p, directory);
             const facts = [
               [t('passengers.nationality'), p.nationality ? nationalityLabel(p.nationality) : ''],
               [t('passengers.birthDate'), p.birth_date],
@@ -475,9 +540,6 @@ export function PassengersPanel({
                 t('passengers.alights'),
                 p.alights_at || (landings.length > 1 ? t('passengers.alightsFinal') : ''),
               ],
-              [t('passengers.document'), p.document],
-              [t('passengers.passportNumber'), p.passport_number],
-              [t('passengers.passportExpires'), p.passport_expires_on],
               [t('passengers.foreign'), p.is_foreign ? t('common.yes') : t('common.no')],
               ...PERSON_FLAGS.filter(([key]) => p[key]).map(([, label]) => [t(label), t('common.yes')] as const),
             ].filter(([, value]) => value);
@@ -486,16 +548,17 @@ export function PassengersPanel({
                 <div className="flex items-center gap-2">
                   <UserRound className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 text-sm font-medium">{p.full_name}</span>
-                  {passportOf(p) && (
+                  {passportOf(shown) && (
                     <AttachmentImage
                       ticketId={ticketId}
-                      fileId={p.passport_file_id as string}
+                      fileId={shown.passport_file_id as string}
                       name={t('passengers.passport')}
                       zoom
                       className="h-10 w-10 rounded border border-border"
                     />
                   )}
                 </div>
+                <DocumentList person={shown} ticketId={ticketId} />
                 <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
                   {facts.map(([label, value]) => (
                     <div key={label}>
@@ -504,7 +567,6 @@ export function PassengersPanel({
                     </div>
                   ))}
                 </dl>
-                <DocumentList person={p} />
                 {crew && !readOnly ? (
                   <ManifestMark
                     index={rows.indexOf(p)}
@@ -624,7 +686,7 @@ export function PassengersPanel({
             </Button>
             </div>
             <PassengerAge birth={row.birth_date} day={day} />
-            <DocumentList person={row} />
+            <DocumentList person={withSavedFiles(row, directory)} ticketId={ticketId} />
             {(isUnderTen(row.birth_date, day) || (isMinor(row.birth_date, day) && !row.is_foreign)) && (
               <LabeledField label={t('passengers.birthRecord')}>
                 <Input
@@ -856,7 +918,7 @@ export function PassengersPanel({
               />
             </LabeledField>
           )}
-          <DocumentList person={row} />
+          <DocumentList person={withSavedFiles(row, directory)} ticketId={ticketId} />
           <ManifestMark
             index={index}
             traveled={row.traveled}

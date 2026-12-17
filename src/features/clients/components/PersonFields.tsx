@@ -1,5 +1,6 @@
-import { useRef } from 'react';
-import { DOCUMENT_KINDS, isMinor, isUnderTen, isVenezuelan } from '../personRules';
+import { useRef, type ReactNode } from 'react';
+import { isStoredPersonFile, ViewPersonFile } from './ViewPersonFile';
+import { isMinor, isUnderTen, isVenezuelan } from '../personRules';
 import { cedulaShapeIssue, DocKind, passportShapeIssue, readDocument, writeDocument } from '../documentKind';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { LabeledField } from '@/shared/components/form/LabeledField';
@@ -29,7 +30,7 @@ export interface PersonFieldValue {
   is_active?: boolean;
 }
 
-export type PersonFileSlot = 'birth' | 'permit' | `extra:${number}`;
+export type PersonFileSlot = 'birth' | 'permit' | 'cedula' | 'passport' | `extra:${number}`;
 
 interface Props {
   value: PersonFieldValue;
@@ -38,9 +39,13 @@ interface Props {
   day: string;
   /** Estatus del directorio: activo y apto para volar. */
   showDirectory?: boolean;
+  /** Person already saved. Its archived files can be opened. */
+  personId?: string;
   onAttach?: (slot: PersonFileSlot, file: File) => void;
   /** El archivo deja de aplicar, por ejemplo al marcar que viaja con los padres. */
   onForget?: (slot: PersonFileSlot) => void;
+  /** Un archivo suelto pasa a ser la cédula o el pasaporte. */
+  onRetype?: (from: PersonFileSlot, to: 'cedula' | 'passport') => void;
 }
 
 function fileLabel(file: File): string {
@@ -54,6 +59,8 @@ export function AttachRow({
   disabled,
   onFile,
   onRemove,
+  view,
+  leading,
 }: {
   label: string;
   name?: string | null;
@@ -61,18 +68,22 @@ export function AttachRow({
   disabled?: boolean;
   onFile: (file: File) => void;
   onRemove?: () => void;
+  view?: ReactNode;
+  leading?: ReactNode;
 }) {
   const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const shown = name?.trim() ?? '';
   return (
     <div className="flex items-center gap-2 rounded-lg border border-input bg-secondary px-3 py-2">
+      {leading}
       <div className="min-w-0 flex-1">
         <p className="text-sm">{label}</p>
         <p className={`truncate text-xs ${shown ? 'text-foreground' : 'text-muted-foreground'}`}>
           {shown || (required ? t('persons.fileRequired') : t('persons.noFile'))}
         </p>
       </div>
+      {view}
       <Button
         type="button"
         variant="outline"
@@ -104,7 +115,46 @@ export function AttachRow({
 }
 
 /** Los mismos datos de una persona, en el módulo y en el vuelo. */
-export function PersonFields({ value, onChange, day, showDirectory, onAttach, onForget }: Props) {
+const STORED_KINDS = new Set(['cedula', 'passport', 'birth_record', 'notarized_permit']);
+const FILE_KINDS = ['cedula', 'passport', 'other'] as const;
+
+function IdentityFile({
+  label,
+  saved,
+  personId,
+  doc,
+  onFile,
+}: {
+  label: string;
+  saved: string;
+  personId?: string;
+  doc?: { number: string; label?: string | null; file_name?: string | null };
+  onFile: (file: File) => void;
+}) {
+  const pending = doc?.label?.trim();
+  const storedName = doc?.file_name;
+  return (
+    <AttachRow
+      label={label}
+      name={isStoredPersonFile(storedName) ? saved : pending || ''}
+      onFile={onFile}
+      view={
+        personId && isStoredPersonFile(storedName) ? (
+          <ViewPersonFile personId={personId} stored={storedName} name={doc?.label || doc?.number || label} />
+        ) : null
+      }
+    />
+  );
+}
+
+function officialCedula(value: PersonFieldValue): string {
+  const current = readDocument(value.document ?? '', Boolean(value.is_foreign));
+  if (current.kind === 'P') return '';
+  const written = writeDocument(current.kind, current.number);
+  return /^[VE]\d{6,9}$/.test(written) ? written : '';
+}
+
+export function PersonFields({ value, onChange, day, showDirectory, personId, onAttach, onForget, onRetype }: Props) {
   const t = useT();
   const minor = isMinor(value.birth_date, day);
   const underTen = isUnderTen(value.birth_date, day);
@@ -313,21 +363,97 @@ export function PersonFields({ value, onChange, day, showDirectory, onAttach, on
             }}
           />
         )}
-        {documents.map((item, index) => (
+        {!underTen && current.kind !== 'P' && (
+          <IdentityFile
+            label={t('persons.doc.cedula')}
+            saved={t('persons.fileSaved')}
+            personId={personId}
+            doc={documents.find((item) => item.kind === 'cedula')}
+            onFile={(file) => {
+              onAttach?.('cedula', file);
+              const number = officialCedula(value) || fileLabel(file);
+              onChange({
+                ...value,
+                documents: [
+                  ...documents.filter((item) => item.kind !== 'cedula'),
+                  { kind: 'cedula', number, label: fileLabel(file) },
+                ],
+              });
+            }}
+          />
+        )}
+        <IdentityFile
+          label={t('persons.doc.passport')}
+          saved={t('persons.fileSaved')}
+          personId={personId}
+          doc={documents.find((item) => item.kind === 'passport')}
+          onFile={(file) => {
+            onAttach?.('passport', file);
+            const number = (value.passport_number ?? '').trim() || fileLabel(file);
+            onChange({
+              ...value,
+              documents: [
+                ...documents.filter((item) => item.kind !== 'passport'),
+                { kind: 'passport', number, label: fileLabel(file) },
+              ],
+            });
+          }}
+        />
+        {documents.map((item, index) => ({ item, index })).filter(({ item }) => !STORED_KINDS.has(item.kind)).map(({ item, index }, extraIndex) => (
           <AttachRow
             key={`${item.kind}-${index}`}
-            label={t(`persons.doc.${DOCUMENT_KINDS.includes(item.kind as (typeof DOCUMENT_KINDS)[number]) ? item.kind : 'other'}`)}
-            name={item.file_name || item.number}
+            label={t(`persons.doc.${FILE_KINDS.includes(item.kind as (typeof FILE_KINDS)[number]) ? item.kind : 'other'}`)}
+            name={item.label || item.number}
+            leading={
+              <Select
+                aria-label={t('persons.extraKind')}
+                className="w-36 shrink-0"
+                value={FILE_KINDS.includes(item.kind as (typeof FILE_KINDS)[number]) ? item.kind : 'other'}
+                onChange={(event) => {
+                  const kind = event.target.value === 'cedula' || event.target.value === 'passport' ? event.target.value : 'other';
+                  if (kind === item.kind) return;
+                  const label = item.label || item.number;
+                  const number = kind === 'cedula'
+                    ? officialCedula(value) || item.number
+                    : kind === 'passport'
+                      ? (value.passport_number ?? '').trim() || item.number
+                      : label || item.number;
+                  const nextItem = { ...item, kind, number, label };
+                  const rest = documents.filter((_, at) => at !== index);
+                  onChange({
+                    ...value,
+                    documents: kind === 'other' ? [...rest, nextItem] : [...rest.filter((row) => row.kind !== kind), nextItem],
+                  });
+                  if (kind !== 'other') onRetype?.(`extra:${extraIndex}`, kind);
+                }}
+              >
+                <option value="cedula">{t('persons.doc.cedula')}</option>
+                <option value="passport">{t('persons.doc.passport')}</option>
+                <option value="other">{t('persons.doc.other')}</option>
+              </Select>
+            }
             onFile={(file) => {
-              onAttach?.(`extra:${index}`, file);
+              onAttach?.(`extra:${extraIndex}`, file);
               const next = [...documents];
-              next[index] = { ...item, kind: item.kind || 'other', number: fileLabel(file), file_name: file.name };
+              const kind = item.kind || 'other';
+              next[index] = {
+                ...item,
+                kind,
+                number: kind === 'other' ? fileLabel(file) : item.number,
+                label: fileLabel(file),
+                file_name: undefined,
+              };
               onChange({ ...value, documents: next });
             }}
             onRemove={() => {
-              onForget?.(`extra:${index}`);
+              onForget?.(`extra:${extraIndex}`);
               onChange({ ...value, documents: documents.filter((_, at) => at !== index) });
             }}
+            view={
+              personId && isStoredPersonFile(item.file_name) ? (
+                <ViewPersonFile personId={personId} stored={item.file_name} name={item.label || item.number || item.file_name} />
+              ) : null
+            }
           />
         ))}
         <Button

@@ -101,6 +101,8 @@ export interface StepDef {
   code: string;
   name: string;
   role_id?: string;
+  /** Código del rol dueño. Capitán y copiloto comparten los pasos operativos. */
+  role_code?: string | null;
   role_name?: string;
   /** Área operativa responsable cuando no coincide con un rol de acceso. */
   responsible_area?: string;
@@ -335,6 +337,8 @@ export interface TicketSummary {
 export interface PassengerFiles {
   birth?: File;
   permit?: File;
+  cedula?: File;
+  passport?: File;
   extras: File[];
 }
 

@@ -488,7 +488,8 @@
       "overnightHint": "Entre la llegada y el inicio el avión queda libre para otro vuelo. Si el cliente exige exclusividad, queda reservado hasta el fin. El cobro lo define el tarifario.",
       "overnightOrder": "La pernocta termina antes de empezar.",
       "stops": "Paradas",
-      "help": "Origen y destino llevan aeropuerto, fecha y hora. La salida va primero. Cada escala sigue en el orden del vuelo. Dos tramos no pueden compartir la misma hora.",
+      "timesLater": "Origen y destino bastan. Las fechas y horas son opcionales aquí y se reconfirman más adelante. Si faltan, se usa la fecha del ticket.",
+      "help": "Origen y destino llevan aeropuerto. Las fechas y horas son opcionales al planificar y se reconfirman más adelante. Si faltan, se usa la fecha del ticket. La salida va primero. Cada escala sigue en el orden del vuelo.",
       "needsCondition": "Elige una condición para indicar el origen y el destino.",
       "needDestination": "El destino necesita fecha y hora, después del origen.",
       "needStop": "La escala {n} necesita fecha y hora, después del tramo anterior.",
@@ -499,6 +500,9 @@
       "returnAirport": "Aeropuerto de retorno",
       "returnAirportHint": "Puede ser otro aeropuerto.",
       "uncontrolled": "Aeropuerto no controlado",
+      "controlled": "Aeropuerto controlado",
+      "controlUnknown": "Sin dato de torre",
+      "runway": "Pista {meters} m",
       "pastDate": "La fecha de la operación no puede ser anterior a hoy.",
       "alternates": "Alternos",
       "alternateHint": "Aeropuerto de contingencia, hora y día de cada tramo. Los llena el piloto.",
@@ -616,7 +620,7 @@
       "towsNoInvoice": "Los remolques no llevan factura."
     },
     "pilotFiles": {
-      "hint": "Adjunta el pago DOSA, el soporte de combustible y, si hubo viáticos, sus facturas. Los viáticos pueden ser cero."
+      "hint": "Revisa la ruta, las horas, los litros previstos y quiénes viajan. El monto de cada gasto lo carga administración."
     },
     "manifest": {
       "notEnrollment": "El manifiesto (viajó o no viajó) no es el alta de la persona."
@@ -1243,6 +1247,7 @@
     "fileKept": "La persona quedó guardada. El archivo no se pudo adjuntar.",
     "fileRequired": "Obligatorio",
     "noFile": "Sin archivo",
+    "fileSaved": "Archivo guardado",
     "extraKind": "Tipo",
     "removeDocument": "Quitar documento",
     "doc": {

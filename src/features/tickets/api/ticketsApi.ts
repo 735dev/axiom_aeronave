@@ -440,10 +440,17 @@ export async function uploadDraftPersonFiles(
     const draft = drafts[index];
     const bag = draft?.pending_files;
     if (!bag) continue;
+    const loose = (draft.documents ?? []).filter(
+      (item) => !['cedula', 'passport', 'birth_record', 'notarized_permit'].includes(item.kind),
+    );
     const jobs = [
       bag.birth ? { kind: 'birth_record', file: bag.birth } : null,
       bag.permit ? { kind: 'notarized_permit', file: bag.permit } : null,
-      ...bag.extras.filter(Boolean).map((file) => ({ kind: 'other', file })),
+      bag.cedula ? { kind: 'cedula', file: bag.cedula } : null,
+      bag.passport ? { kind: 'passport', file: bag.passport } : null,
+      ...bag.extras.flatMap((file, index) =>
+        file ? [{ kind: loose[index]?.kind || 'other', file }] : [],
+      ),
     ].filter((item): item is { kind: string; file: File } => item !== null);
     if (jobs.length === 0) continue;
     const sameName = (row: Passenger | undefined) =>

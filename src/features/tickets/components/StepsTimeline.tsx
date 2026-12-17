@@ -1,9 +1,15 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, CircleSlash, X } from 'lucide-react';
 import { Decision, DecisionValue, FieldDef, StepDef } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { decideStep } from '../api/ticketsApi';
-import { blockedByEarlierRoleStep, blockedByEarlierStep, groupStepFields } from '../utils/stepFields';
+import {
+  blockedByEarlierRoleStep,
+  blockedByEarlierStep,
+  fieldsForPlanning,
+  groupStepFields,
+  sharesOperationalStep,
+} from '../utils/stepFields';
 import { inacAttachmentIssue, isTruthyGate, reportArrivalIssue, withoutFboOnlyFields } from '../utils/operationRules';
 import { DynamicForm } from './DynamicForm';
 import { StepFields } from './StepFields';
@@ -49,6 +55,8 @@ interface Props {
   quiet?: ReadonlyMap<string, readonly string[]>;
   /** Adjuntos del ticket. El permiso INAC no se registra sin uno. */
   files?: readonly unknown[];
+  /** Manifiesto de quién viajó, debajo de la ruta de Planificación. */
+  planningExtra?: ReactNode;
 }
 
 export function StepsTimeline({
@@ -68,6 +76,7 @@ export function StepsTimeline({
   startIndex = 0,
   quiet,
   files,
+  planningExtra,
 }: Props) {
   const t = useT();
   const { user } = useAuth();
@@ -79,12 +88,19 @@ export function StepsTimeline({
 
   const sorted = [...steps].sort((a, b) => a.sort_order - b.sort_order);
   const fieldsByStep = groupStepFields(fields, steps, typeCode);
-  const canAct = (step: Pick<StepDef, 'role_id' | 'code'> & { requires_signature?: boolean }) => {
+  const canAct = (
+    step: Pick<StepDef, 'role_id' | 'role_code' | 'code'> & { requires_signature?: boolean },
+  ) => {
     if (!canDecide) return false;
     const isMine = !step.role_id || step.role_id === user?.role_id;
     // La firma es personal: decide_any no la abre.
     if (step.requires_signature) return isMine;
-    return isMine || canDecideAny;
+    const crewShare = sharesOperationalStep(
+      user?.role_code,
+      step.role_code,
+      Boolean(step.requires_signature),
+    );
+    return isMine || crewShare || canDecideAny;
   };
   const decided = new Set(decisions.map((item) => item.step_code));
   const waitsEarlier = (step: (typeof sorted)[number]) =>
@@ -170,9 +186,11 @@ export function StepsTimeline({
           const Icon = taken ? ICONS[taken.decision] : null;
           const quietKeys = quiet?.get(step.code);
           const allowed = canAct(step) && !quietKeys;
-          const stepFields = withoutFboOnlyFields(fieldsByStep.get(step.code) ?? [], payload.fbo_processed).filter(
+          const ownFields = withoutFboOnlyFields(fieldsByStep.get(step.code) ?? [], payload.fbo_processed).filter(
             (field) => !quietKeys || quietKeys.includes(field.key),
           );
+          const planning = step.code === 'planning';
+          const stepFields = planning ? fieldsForPlanning(fields, ownFields) : ownFields;
           const isLater = !taken && waitsEarlier(step);
           const showingForm = openCode === step.code && stepFields.length > 0 && allowed && !isLater;
 
@@ -272,7 +290,21 @@ export function StepsTimeline({
                   <p>{t('tickets.ground.towsNoInvoice')}</p>
                 </div>
               )}
-              {quietKeys && stepFields.length > 0 && (
+              {planning && !showingForm && stepFields.length > 0 && (
+                <div className="pl-10" data-testid="planning-route">
+                  <DynamicForm
+                    fields={stepFields}
+                    defaultValues={payload}
+                    readOnly
+                    hideSubmit
+                    comfortable={comfortable}
+                    excludeTicketId={ticketId}
+                    fixedConditions
+                    onSubmit={() => undefined}
+                  />
+                </div>
+              )}
+              {quietKeys && !planning && stepFields.length > 0 && (
                 <div className="pl-10">
                   <DynamicForm
                     fields={stepFields}
@@ -285,7 +317,7 @@ export function StepsTimeline({
                 </div>
               )}
               {showingForm && (
-                <div className="pl-10">
+                <div className="pl-10" data-testid={planning ? 'planning-route' : undefined}>
                   <StepFields
                     fields={stepFields}
                     payload={payload}
@@ -295,6 +327,8 @@ export function StepsTimeline({
                     serverErrors={serverErrors}
                     comfortable={comfortable}
                     bypassFieldEdit={canDecideAny}
+                    excludeTicketId={ticketId}
+                    fixedConditions={planning}
                     submitLabel={
                       canDecideAny && step.role_id && step.role_id !== user?.role_id
                         ? 'tickets.decideAsAdmin'
@@ -304,6 +338,7 @@ export function StepsTimeline({
                   />
                 </div>
               )}
+              {planning && planningExtra ? <div className="mt-3 pl-10">{planningExtra}</div> : null}
             </li>
           );
         })}

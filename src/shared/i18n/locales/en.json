@@ -488,7 +488,8 @@
       "overnightHint": "Between arrival and this start the aircraft is free for another flight. Exclusivity keeps it reserved until the end. The charge follows the rate card.",
       "overnightOrder": "The overnight stay ends before it starts.",
       "stops": "Stops",
-      "help": "Origin and destination each take an airport, a date and a time. Departure comes first. Each stop follows in flight order. Two legs cannot share the same time.",
+      "timesLater": "Origin and destination are enough. Dates and times are optional here and are confirmed later. If missing, the ticket date is used.",
+      "help": "Origin and destination need an airport. Dates and times are optional when planning and are confirmed later. If missing, the ticket date is used. Departure comes first. Each stop follows in flight order.",
       "needsCondition": "Choose a condition to enter the origin and the destination.",
       "needDestination": "The destination needs a date and a time, after the origin.",
       "needStop": "Stop {n} needs a date and a time, after the previous leg.",
@@ -498,7 +499,10 @@
       "needReturnAirport": "A private round trip needs the return airport.",
       "returnAirport": "Return airport",
       "returnAirportHint": "It can be another airport.",
-      "uncontrolled": "Aeropuerto no controlado",
+      "uncontrolled": "Uncontrolled airport",
+      "controlled": "Controlled airport",
+      "controlUnknown": "Tower not recorded",
+      "runway": "Runway {meters} m",
       "pastDate": "The operation date cannot be before today.",
       "alternates": "Alternates",
       "alternateHint": "Contingency airport, time and day of each leg. The pilot fills them in.",
@@ -616,7 +620,7 @@
       "towsNoInvoice": "Los remolques no llevan factura."
     },
     "pilotFiles": {
-      "hint": "Attach the DOSA payment, the fuel support and, if there were any, the per-diem invoices. Per diem can be zero."
+      "hint": "Check the route, the times, the planned litres and who is flying. Administration enters each amount."
     },
     "manifest": {
       "notEnrollment": "The manifest (flew or did not fly) is not the person's registration."
@@ -1243,6 +1247,7 @@
     "fileKept": "The person was saved. The file could not be attached.",
     "fileRequired": "Required",
     "noFile": "No file",
+    "fileSaved": "File saved",
     "extraKind": "Type",
     "removeDocument": "Remove document",
     "doc": {

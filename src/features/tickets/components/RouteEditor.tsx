@@ -82,11 +82,17 @@ export function RouteEditor({
   comfortable,
   people = [],
   onPeopleChange,
+  hideAlternates,
+  lockOvernight,
 }: {
   readOnly?: boolean;
   comfortable?: boolean;
   people?: readonly Passenger[];
   onPeopleChange?: (people: Passenger[]) => void;
+  /** Planificación no pide un aeródromo de alternativa. */
+  hideAlternates?: boolean;
+  /** La pernocta la fijó quien abrió el vuelo. Aquí solo se lee. */
+  lockOvernight?: boolean;
 }) {
   const t = useT();
   const earliestDay = caracasDayKey(new Date());
@@ -106,6 +112,7 @@ export function RouteEditor({
   const [stops, setStops] = useState<StopRow[]>([]);
   const [alternates, setAlternates] = useState<StopRow[]>([]);
   const [airportControl, setAirportControl] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [runwayByCode, setRunwayByCode] = useState<ReadonlyMap<string, number>>(() => new Map());
   const { setStops: publishStops } = useRouteDraft();
   const written = useRef<string | null>(null);
   const alternatesWritten = useRef<string | null>(null);
@@ -134,6 +141,7 @@ export function RouteEditor({
   const showReturn = modes.includes('round_trip');
   const privateReturn = returnAirportEligible(regime, condition);
   const alternatesReadOnly = Boolean(readOnly) || user?.role_code !== 'pilot';
+  const overnightLocked = Boolean(readOnly || lockOvernight);
   const showOvernight = modes.includes('overnight');
   const wasReturn = useRef<boolean | null>(null);
   const wasOvernight = useRef<boolean | null>(null);
@@ -170,6 +178,13 @@ export function RouteEditor({
     void fetchCatalogOptions('airports').then((items) => {
       if (!alive || !items) return;
       setAirportControl(new Map(items.map((item) => [item.code, item.control ?? ''])));
+      setRunwayByCode(
+        new Map(
+          items.flatMap((item) =>
+            typeof item.runway_length_m === 'number' ? [[item.code, item.runway_length_m] as const] : [],
+          ),
+        ),
+      );
     });
     return () => {
       alive = false;
@@ -423,7 +438,7 @@ export function RouteEditor({
       overnight_until: overnightUntil,
       stops: formatStops(stops),
     },
-    { requireDestination: true, requireReturn: showReturn, requireOvernight: showOvernight },
+    { requireReturn: showReturn },
   );
 
   function airportSelect(
@@ -457,11 +472,25 @@ export function RouteEditor({
     );
   }
 
-  function uncontrolledNote(code: string) {
-    if (!isUncontrolledAirport(airportControl.get(code))) return null;
+  function towerNote(code: string) {
+    const trimmed = code.trim();
+    if (!trimmed) return null;
+    const control = airportControl.get(trimmed);
+    const uncontrolled = isUncontrolledAirport(control);
+    const tower = uncontrolled
+      ? t('tickets.route.uncontrolled')
+      : control === 'controlled'
+        ? t('tickets.route.controlled')
+        : t('tickets.route.controlUnknown');
+    const runway = runwayByCode.get(trimmed);
     return (
-      <p className="mt-1 text-sm font-medium" role="status" data-testid="uncontrolled-airport">
-        {t('tickets.route.uncontrolled')}
+      <p
+        className={cn('mt-1 text-sm', uncontrolled ? 'font-medium' : 'text-muted-foreground')}
+        role="status"
+        data-testid={uncontrolled ? 'uncontrolled-airport' : 'airport-tower'}
+      >
+        {tower}
+        {typeof runway === 'number' ? ` · ${t('tickets.route.runway', { meters: runway })}` : ''}
       </p>
     );
   }
@@ -482,6 +511,7 @@ export function RouteEditor({
     <div className="grid gap-5 rounded-md border border-border p-3">
       <section className="grid gap-4">
       <p className="label-strip">{t('tickets.route.outbound')}</p>
+      <p className="text-sm text-muted-foreground">{t('tickets.route.timesLater')}</p>
       <div>
         <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
           {t('tickets.route.origin')}
@@ -499,7 +529,7 @@ export function RouteEditor({
               },
               t('tickets.route.origin'),
             )}
-            {uncontrolledNote(typeof origin === 'string' ? origin : '')}
+            {towerNote(typeof origin === 'string' ? origin : '')}
             {assignLegs && legList('out')}
             {assignOnRoute && (
               <AirportPeople
@@ -643,7 +673,7 @@ export function RouteEditor({
                 )
               }
             />
-            {uncontrolledNote(typeof destination === 'string' ? destination : '')}
+            {towerNote(typeof destination === 'string' ? destination : '')}
             {assignOnRoute && (
               <AirportPeople
                 pointId="destination"
@@ -722,7 +752,7 @@ export function RouteEditor({
                       earliest={overnightBound.day}
                       ariaLabel={t('tickets.route.overnightFrom')}
                       value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={readOnly}
+                      disabled={overnightLocked}
                       className={controlClass}
                       onChange={field.onChange}
                     />
@@ -738,7 +768,7 @@ export function RouteEditor({
                       kind="time"
                       ariaLabel={t('tickets.route.overnightFromTime')}
                       value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={readOnly}
+                      disabled={overnightLocked}
                       className={controlClass}
                       onChange={field.onChange}
                     />
@@ -755,7 +785,7 @@ export function RouteEditor({
                       earliest={overnightUntilBound.day}
                       ariaLabel={t('tickets.route.overnightUntil')}
                       value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={readOnly}
+                      disabled={overnightLocked}
                       className={controlClass}
                       onChange={field.onChange}
                     />
@@ -771,7 +801,7 @@ export function RouteEditor({
                       kind="time"
                       ariaLabel={t('tickets.route.overnightUntilTime')}
                       value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={readOnly}
+                      disabled={overnightLocked}
                       className={controlClass}
                       earliestTime={routeEarliestClock(
                         typeof overnightUntil === 'string' ? overnightUntil : '',
@@ -791,7 +821,7 @@ export function RouteEditor({
                   <input
                     type="checkbox"
                     checked={field.value === true}
-                    disabled={readOnly}
+                    disabled={overnightLocked}
                     onChange={(event) => field.onChange(event.target.checked)}
                   />
                   {t('tickets.route.exclusive')}
@@ -821,7 +851,7 @@ export function RouteEditor({
                   },
                   t('tickets.stops.airport'),
                 )}
-                {uncontrolledNote(row.airport)}
+                {towerNote(row.airport)}
                 {assignOnRoute && (
                   <AirportPeople
                     pointId={`stop:${index}`}
@@ -897,6 +927,7 @@ export function RouteEditor({
           </div>
         </div>
       )}
+      {!hideAlternates && (
       <div>
         <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
           {t('tickets.route.alternates')}
@@ -916,7 +947,7 @@ export function RouteEditor({
                 undefined,
                 alternatesReadOnly,
               )}
-              {uncontrolledNote(row.airport)}
+              {towerNote(row.airport)}
               <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
                 <FieldSlot label={t('tickets.route.date')}>
                   <DateTimeField
@@ -976,6 +1007,7 @@ export function RouteEditor({
           )}
         </div>
       </div>
+      )}
       {showReturn && (
         <section className="grid gap-3 border-t border-border pt-4">
           <p className="label-strip">{t('tickets.route.returnLeg')}</p>
@@ -990,7 +1022,7 @@ export function RouteEditor({
                 (code) => setValue('return_origin', code, { shouldDirty: true, shouldValidate: true }),
                 t('tickets.route.returnOrigin'),
               )}
-              {uncontrolledNote(
+              {towerNote(
                 (typeof returnOrigin === 'string' && returnOrigin) ||
                   (typeof destination === 'string' ? destination : ''),
               )}
@@ -1078,7 +1110,7 @@ export function RouteEditor({
                         field.onChange,
                         t('tickets.route.returnAirport'),
                       )}
-                      {uncontrolledNote(typeof field.value === 'string' ? field.value : '')}
+                      {towerNote(typeof field.value === 'string' ? field.value : '')}
                     </>
                   )}
                 />

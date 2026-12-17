@@ -30,6 +30,7 @@ import {
   alreadyKnown,
   flowStepsForViewer,
   heldByParent,
+  PLANNING_ROUTE_KEYS,
   stepOwnedKeys,
 } from '../utils/stepFields';
 import {
@@ -151,8 +152,11 @@ export function TicketDetailPage() {
     (field) =>
       !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
   );
+  const routeOnThisPlanning = ticketFlow.steps.some((step) => step.code === 'planning');
+  const planningRoute = new Set<string>([...PLANNING_ROUTE_KEYS, 'service_condition']);
   const shownLoose = looseFields.filter(
     (field) =>
+      !(routeOnThisPlanning && planningRoute.has(field.key)) &&
       field.type !== 'file' &&
       ((canCorrect && !ticket.status_is_final) ||
         seesAll ||
@@ -377,6 +381,28 @@ export function TicketDetailPage() {
     notify.fromApiError(res);
   };
 
+  const manifestOf = (flight: typeof ticket, quiet: boolean) =>
+    seesPeople && !quiet && !flight.status_is_final ? (
+      <PassengersPanel
+        marksOnly
+        canMark
+        ticketId={flight.id}
+        files={flight.files}
+        clientId={flight.client_id}
+        international={flight.payload.scope === 'international'}
+        tripDates={tripDatesOf(flight.payload)}
+        flightDate={typeof flight.payload.date === 'string' ? flight.payload.date : undefined}
+        landings={landingChoices(flight.payload)}
+        departed={hasDeparted(flight.payload)}
+        route={flight.payload}
+        readOnly={hasDeparted(flight.payload)}
+        onSaved={() => {
+          reload();
+          void reloadParent();
+        }}
+      />
+    ) : null;
+
   const gaps = ticket.type_code === 'operation' ? expenseGaps(ticket.payload, children) : [];
 
   return (
@@ -544,6 +570,11 @@ export function TicketDetailPage() {
                   canDecide={false}
                   canDecideAny={false}
                   quiet={operationFlow.quiet}
+                  planningExtra={
+                    parentOperation
+                      ? manifestOf(parentOperation, operationFlow.quiet.has('planning'))
+                      : null
+                  }
                   onSave={async () => false}
                   onDecided={() => undefined}
                 />
@@ -603,6 +634,11 @@ export function TicketDetailPage() {
                     serverErrors={fieldErrors}
                     comfortable
                     quiet={operationFlow.quiet}
+                    planningExtra={
+                      parentOperation
+                        ? manifestOf(parentOperation, operationFlow.quiet.has('planning'))
+                        : null
+                    }
                     onSave={persistOperation}
                     onDecided={() => {
                       reload();
@@ -626,6 +662,7 @@ export function TicketDetailPage() {
                     startIndex={flightOnReport ? operationSteps.length : 0}
                     quiet={ticketFlow.quiet}
                     files={ticket.files}
+                    planningExtra={manifestOf(ticket, ticketFlow.quiet.has('planning'))}
                     onSave={persist}
                     onDecided={reload}
                   />

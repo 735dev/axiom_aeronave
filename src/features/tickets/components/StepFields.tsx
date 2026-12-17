@@ -15,7 +15,11 @@ interface Props {
   comfortable?: boolean;
   /** El permiso mayor registra este paso por su rol. */
   bypassFieldEdit?: boolean;
+  /** La ruta no debe chocar con el propio vuelo. */
+  excludeTicketId?: string;
   submitLabel?: string;
+  /** Ida y vuelta y pernocta fijas. Solo la escala sigue editable. */
+  fixedConditions?: boolean;
   onSubmit: (values: DynamicValues) => void;
 }
 
@@ -28,7 +32,9 @@ export function StepFields({
   serverErrors,
   comfortable,
   bypassFieldEdit,
+  excludeTicketId,
   submitLabel = 'tickets.decide',
+  fixedConditions,
   onSubmit,
 }: Props) {
   const t = useT();
@@ -63,6 +69,8 @@ export function StepFields({
         isSubmitting={isSubmitting}
         serverErrors={serverErrors}
         comfortable={comfortable}
+        excludeTicketId={excludeTicketId}
+        fixedConditions={fixedConditions}
         onSubmit={onSubmit}
       />
       {showPhotoHint && <p className="text-xs text-muted-foreground">{t('tickets.stepPhoto')}</p>}

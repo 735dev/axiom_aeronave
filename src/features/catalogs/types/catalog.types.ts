@@ -35,6 +35,7 @@ export interface CatalogItem {
   name: string;
   extra?: string;
   control?: string | null;
+  runway_length_m?: number | null;
   is_system: boolean;
   is_active: boolean;
   sort_order: number;

@@ -130,15 +130,80 @@ export function applicableSteps<T extends { code: string }>(
   return steps.filter((step) => !FBO_STEPS.has(step.code));
 }
 
-export function visibleSteps<T extends { code: string; role_id?: string | null }>(
-  steps: T[],
-  viewer: StepViewer,
-): T[] {
+/** Capitán y copiloto registran los mismos pasos operativos. La firma es personal. */
+export const FLIGHT_CREW = new Set(['pilot', 'copilot']);
+
+export function sharesOperationalStep(
+  roleCode: string | null | undefined,
+  stepRoleCode: string | null | undefined,
+  signature = false,
+): boolean {
+  if (signature || !roleCode || !stepRoleCode || roleCode === stepRoleCode) return false;
+  return FLIGHT_CREW.has(roleCode) && FLIGHT_CREW.has(stepRoleCode);
+}
+
+export function visibleSteps<
+  T extends {
+    code: string;
+    role_id?: string | null;
+    role_code?: string | null;
+    requires_signature?: boolean;
+  },
+>(steps: T[], viewer: StepViewer): T[] {
   if (viewer.sees_full_ticket !== false || viewer.canActForOthers) return steps;
-  return steps.filter((step) => !step.role_id || step.role_id === viewer.role_id);
+  return steps.filter(
+    (step) =>
+      !step.role_id ||
+      step.role_id === viewer.role_id ||
+      sharesOperationalStep(viewer.role_code, step.role_code, Boolean(step.requires_signature)),
+  );
 }
 
 const PLANNING = 'planning';
+
+/** La ruta del alta. En Planificación se vuelve a mostrar con el mismo editor. */
+export const PLANNING_ROUTE_KEYS = [
+  'origin',
+  'date',
+  'departure_time',
+  'destination',
+  'destination_date',
+  'destination_time',
+  'return_date',
+  'return_time',
+  'return_arrival_date',
+  'return_arrival_time',
+  'return_origin',
+  'return_destination',
+  'overnight_date',
+  'overnight_from',
+  'overnight_from_time',
+  'overnight_until',
+  'overnight_until_time',
+  'exclusive_hold',
+  'stops',
+  'boarding',
+  'return_airport',
+  'leg_alternates',
+] as const;
+
+const PLANNING_ROUTE = new Set<string>(PLANNING_ROUTE_KEYS);
+
+/** La condición abre escalas, vuelta y pernocta dentro del mismo editor del alta. */
+const PLANNING_LEAD = ['service_condition'] as const;
+
+/**
+ * Planificación muestra la ruta del alta además de sus propias marcas.
+ * La condición va primero: sin ella el editor no abre las escalas.
+ */
+export function fieldsForPlanning<T extends { key: string }>(all: readonly T[], own: readonly T[]): T[] {
+  const kept = own.filter((field) => field.key !== 'alternate');
+  const seen = new Set(kept.map((field) => field.key));
+  const leadKeys = new Set<string>(PLANNING_LEAD);
+  const lead = all.filter((field) => leadKeys.has(field.key) && !seen.has(field.key));
+  const route = all.filter((field) => PLANNING_ROUTE.has(field.key) && !seen.has(field.key));
+  return [...lead, ...route, ...kept];
+}
 
 export interface FlowView<T> {
   steps: T[];
@@ -148,28 +213,25 @@ export interface FlowView<T> {
 
 /**
  * Planificación y Apoyo en tierra no se quitan.
- * El copiloto ve la capacidad de pista en Planificación.
- * Apoyo en tierra ve el combustible previsto y la inspección 360, en solo lectura.
+ * Capitán y copiloto registran Planificación.
+ * Apoyo en tierra ve la ruta y el combustible previsto, en solo lectura.
  */
-export function flowStepsForViewer<T extends { code: string; role_id?: string | null }>(
-  steps: T[],
-  viewer: StepViewer,
-  payload: { fbo_processed?: unknown } | null | undefined,
-): FlowView<T> {
+export function flowStepsForViewer<
+  T extends {
+    code: string;
+    role_id?: string | null;
+    role_code?: string | null;
+    requires_signature?: boolean;
+  },
+>(steps: T[], viewer: StepViewer, payload: { fbo_processed?: unknown } | null | undefined): FlowView<T> {
   const applicable = applicableSteps(steps, payload);
   const visible = visibleSteps(applicable, viewer);
   const seen = new Set(visible.map((step) => step.code));
   const quiet = new Map<string, readonly string[]>();
   const planning = applicable.find((step) => step.code === PLANNING);
-  if (planning && !viewer.canActForOthers) {
-    if (viewer.role_code === 'copilot' && !seen.has(PLANNING)) {
-      visible.push(planning);
-      quiet.set(PLANNING, ['runway_length_m']);
-    }
-    if (viewer.role_code === 'ground') {
-      if (!seen.has(PLANNING)) visible.push(planning);
-      quiet.set(PLANNING, ['planned_fuel', 'inspection_360']);
-    }
+  if (planning && !viewer.canActForOthers && viewer.role_code === 'ground') {
+    if (!seen.has(PLANNING)) visible.push(planning);
+    quiet.set(PLANNING, ['planned_fuel', 'inspection_360']);
   }
   const order = new Map(applicable.map((step, index) => [step.code, index]));
   visible.sort((a, b) => (order.get(a.code) ?? 0) - (order.get(b.code) ?? 0));

@@ -284,47 +284,46 @@ interface RoutePoint {
   minutes: number | null;
 }
 
-function pushPoint(points: RoutePoint[], key: string, day: string, clock: string, both: boolean): RouteIssue | null {
-  if (!day && !clock) return null;
-  if (!ROUTE_DATE.test(day) || routeMinutes(clock) === null) {
-    if (key === 'destination') return { key: 'tickets.route.needDestination' };
-    if (key === 'return') return { key: 'tickets.route.needReturn' };
-    if (key === 'returnArrival') return { key: 'tickets.route.needReturnArrival' };
-    return { key: 'tickets.route.needStop' };
-  }
-  if (both && routeMinutes(clock) === null) return { key: 'tickets.route.needDestination' };
-  points.push({ key, day, minutes: routeMinutes(clock) });
-  return null;
+/** Puts a dated point on the route. A clock without a day reuses the ticket day. */
+function pushPoint(
+  points: RoutePoint[],
+  key: string,
+  day: string,
+  clock: string,
+  fallbackDay: string,
+): void {
+  const minutes = routeMinutes(clock);
+  const stamped = ROUTE_DATE.test(day) ? day : minutes !== null && ROUTE_DATE.test(fallbackDay) ? fallbackDay : '';
+  if (!stamped && minutes === null) return;
+  if (!stamped) return;
+  points.push({ key, day: stamped, minutes });
 }
 
 /**
  * Origin, then each stop, then destination, then the return.
- * The form requires the arrival when the departure is already set.
- * A round trip leaves again from that destination, on a new date and time,
- * toward a different airport. An overnight stay is a date at the destination.
+ * Airports are required on the form. Dates and hours are optional at planning
+ * and can be filled later; a missing day falls back to the ticket date.
+ * A round trip still needs the return airport. An overnight stay is a date
+ * at the destination when it is filled.
  */
 export function routeOrderIssue(
   payload: Record<string, unknown>,
   options?: { requireDestination?: boolean; requireReturn?: boolean; requireOvernight?: boolean },
 ): RouteIssue | null {
   const originDay = typeof payload.date === 'string' ? payload.date : '';
-  if (!ROUTE_DATE.test(originDay)) return null;
+  const ticketDay = ROUTE_DATE.test(originDay) ? originDay : '';
   const originMinutes = routeMinutes(typeof payload.departure_time === 'string' ? payload.departure_time : '');
-  const points: RoutePoint[] = [{ key: 'origin', day: originDay, minutes: originMinutes }];
+  const points: RoutePoint[] = [];
+  if (ticketDay) {
+    points.push({ key: 'origin', day: ticketDay, minutes: originMinutes });
+  }
   const stops = parseStops(payload.stops);
   stops.forEach((stop, index) => {
     if (!stop.airport.trim()) return;
-    if (!ROUTE_DATE.test(stop.date) || routeMinutes(stop.time) === null) {
-      points.push({ key: `stop-${index}`, day: '', minutes: null });
-    } else {
-      points.push({ key: `stop-${index}`, day: stop.date, minutes: routeMinutes(stop.time) });
-    }
+    // Airport-only stops are fine until times are confirmed later.
+    if (!stop.date && !stop.time) return;
+    pushPoint(points, `stop-${index}`, stop.date, stop.time, ticketDay);
   });
-  const incomplete = points.find((point) => point.key.startsWith('stop-') && !point.day);
-  if (incomplete) {
-    const n = Number(incomplete.key.slice(5)) + 1;
-    return { key: 'tickets.route.needStop', n };
-  }
   const destination = typeof payload.destination === 'string' ? payload.destination.trim() : '';
   const departsFrom = (
     typeof payload.return_origin === 'string' && payload.return_origin.trim()
@@ -333,13 +332,7 @@ export function routeOrderIssue(
   ).trim();
   const destinationDay = typeof payload.destination_date === 'string' ? payload.destination_date : '';
   const destinationClock = typeof payload.destination_time === 'string' ? payload.destination_time : '';
-  if (options?.requireDestination && destination && (!ROUTE_DATE.test(destinationDay) || routeMinutes(destinationClock) === null)) {
-    return { key: 'tickets.route.needDestination' };
-  }
-  const destinationIssue = pushPoint(points, 'destination', destinationDay, destinationClock, false);
-  if (destinationDay || destinationClock) {
-    if (destinationIssue) return destinationIssue;
-  }
+  pushPoint(points, 'destination', destinationDay, destinationClock, ticketDay);
   const returnDay = typeof payload.return_date === 'string' ? payload.return_date : '';
   const returnClock = typeof payload.return_time === 'string' ? payload.return_time : '';
   const privateRound = payload.regime === 'rav_91';
@@ -350,9 +343,6 @@ export function routeOrderIssue(
         ? payload.return_destination
         : ''
   ).trim();
-  if (options?.requireReturn && (!ROUTE_DATE.test(returnDay) || routeMinutes(returnClock) === null)) {
-    return { key: 'tickets.route.needReturn' };
-  }
   // RAV 91 puede volver a otro aeropuerto, o al mismo. El resto no sale y llega al mismo sitio.
   if (!privateRound && returnPlace && departsFrom && returnPlace === departsFrom) {
     return { key: 'tickets.route.sameReturn' };
@@ -360,19 +350,11 @@ export function routeOrderIssue(
   if (options?.requireReturn && !returnPlace) {
     return { key: privateRound ? 'tickets.route.needReturnAirport' : 'tickets.route.sameReturn' };
   }
-  if (returnDay || returnClock) {
-    const returnIssue = pushPoint(points, 'return', returnDay, returnClock, false);
-    if (returnIssue) return returnIssue;
-  }
+  pushPoint(points, 'return', returnDay, returnClock, ticketDay);
   const arrivalDay = typeof payload.return_arrival_date === 'string' ? payload.return_arrival_date : '';
   const arrivalClock = typeof payload.return_arrival_time === 'string' ? payload.return_arrival_time : '';
-  if (options?.requireReturn && (!ROUTE_DATE.test(arrivalDay) || routeMinutes(arrivalClock) === null)) {
-    return { key: 'tickets.route.needReturnArrival' };
-  }
-  if (arrivalDay || arrivalClock) {
-    const arrivalIssue = pushPoint(points, 'returnArrival', arrivalDay, arrivalClock, false);
-    if (arrivalIssue) return arrivalIssue;
-  }
+  const returnStamp = ROUTE_DATE.test(returnDay) ? returnDay : returnClock && ticketDay ? ticketDay : '';
+  pushPoint(points, 'returnArrival', arrivalDay, arrivalClock, returnStamp || ticketDay);
   const legacy = typeof payload.overnight_date === 'string' ? payload.overnight_date : '';
   const stayFrom = typeof payload.overnight_from === 'string' && payload.overnight_from ? payload.overnight_from : legacy;
   const stayUntil =
@@ -383,10 +365,16 @@ export function routeOrderIssue(
   if (ROUTE_DATE.test(stayFrom) && ROUTE_DATE.test(stayUntil) && stayUntil < stayFrom) {
     return { key: 'tickets.route.overnightOrder' };
   }
-  if (ROUTE_DATE.test(stayFrom) && ROUTE_DATE.test(destinationDay) && stayFrom < destinationDay) {
+  const resolvedDestinationDay = ROUTE_DATE.test(destinationDay)
+    ? destinationDay
+    : destinationClock && ticketDay
+      ? ticketDay
+      : '';
+  if (ROUTE_DATE.test(stayFrom) && ROUTE_DATE.test(resolvedDestinationDay) && stayFrom < resolvedDestinationDay) {
     return { key: 'tickets.route.before' };
   }
-  if (ROUTE_DATE.test(stayUntil) && ROUTE_DATE.test(returnDay) && returnDay < stayUntil) {
+  const resolvedReturnDay = ROUTE_DATE.test(returnDay) ? returnDay : returnClock && ticketDay ? ticketDay : '';
+  if (ROUTE_DATE.test(stayUntil) && ROUTE_DATE.test(resolvedReturnDay) && resolvedReturnDay < stayUntil) {
     return { key: 'tickets.route.before' };
   }
   let previous: RoutePoint | null = null;
@@ -394,10 +382,8 @@ export function routeOrderIssue(
     if (!point.day) continue;
     if (previous?.day) {
       if (point.day < previous.day) return { key: 'tickets.route.before' };
-      if (point.day === previous.day) {
-        if (point.minutes === null || previous.minutes === null || point.minutes === previous.minutes) {
-          return { key: 'tickets.route.clash' };
-        }
+      if (point.day === previous.day && point.minutes !== null && previous.minutes !== null) {
+        if (point.minutes === previous.minutes) return { key: 'tickets.route.clash' };
         if (point.minutes < previous.minutes) return { key: 'tickets.route.before' };
       }
     }

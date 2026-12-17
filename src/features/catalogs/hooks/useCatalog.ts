@@ -113,6 +113,8 @@ export function useCatalogOptions(catalog: CatalogKey | undefined) {
         // Dos aeronaves del mismo modelo se leerían idénticas: la matrícula las distingue.
         label: catalog === 'aircrafts' ? `${i.code} · ${i.name}` : i.name,
         extra: i.extra,
+        control: i.control ?? '',
+        runway_length_m: i.runway_length_m ?? null,
       })),
     [items, catalog],
   );

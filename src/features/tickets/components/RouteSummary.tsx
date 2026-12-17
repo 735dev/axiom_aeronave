@@ -3,23 +3,51 @@ import { airportOptionLabel, parseStops } from '../utils/operationRules';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { useT } from '@/shared/hooks/useT';
+import { cn } from '@/shared/utils/cn';
 
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function whenOf(...parts: string[]): string {
+  return parts.filter(Boolean).join(' ');
+}
+
+type Place = { title: string; meta: string };
+
+type Point = {
+  key: string;
+  role: string;
+  place: Place;
+  when?: string;
+  note?: string;
+};
+
 /**
- * The whole route, next to the step the role is working. Ground needs it to
- * line up the tows; the crew needs the same picture of the flight.
+ * The whole route as a vertical timeline so the crew can follow the flight
+ * from the first takeoff to the last landing.
  */
 export function RouteSummary({ payload }: { payload: DynamicValues }) {
   const t = useT();
   const airports = useCatalogOptions('airports');
-  const place = (code: string) => {
-    if (!code) return '—';
+  const place = (code: string): Place => {
+    if (!code) return { title: '—', meta: '' };
     const hit = airports.find((option) => option.value === code);
-    if (!hit) return code;
-    return `${airportOptionLabel(hit.label, hit.extra)} (${code})`;
+    if (!hit) return { title: code, meta: '' };
+    const tower =
+      hit.control === 'controlled'
+        ? t('tickets.route.controlled')
+        : hit.control === 'uncontrolled'
+          ? t('tickets.route.uncontrolled')
+          : t('tickets.route.controlUnknown');
+    const runway =
+      typeof hit.runway_length_m === 'number'
+        ? t('tickets.route.runway', { meters: hit.runway_length_m })
+        : '';
+    return {
+      title: `${airportOptionLabel(hit.label, hit.extra)} (${code})`,
+      meta: [tower, runway].filter(Boolean).join(' · '),
+    };
   };
 
   const origin = textOf(payload.origin);
@@ -30,118 +58,126 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
   const destinationTime = textOf(payload.destination_time);
   const returnDate = textOf(payload.return_date);
   const returning = textOf(payload.return_time);
+  const returnArrivalDate = textOf(payload.return_arrival_date);
+  const returnArrivalTime = textOf(payload.return_arrival_time);
   const returnOrigin = textOf(payload.return_origin) || destination;
   const returnDestination = textOf(payload.return_destination);
   const overnightDate = textOf(payload.overnight_date);
   const overnightFrom = textOf(payload.overnight_from);
   const overnightUntil = textOf(payload.overnight_until);
   const overnightLabel = overnightFrom
-    ? [overnightFrom, textOf(payload.overnight_from_time), overnightUntil ? `→ ${overnightUntil}` : '', textOf(payload.overnight_until_time)]
+    ? [
+        overnightFrom,
+        textOf(payload.overnight_from_time),
+        overnightUntil ? `→ ${overnightUntil}` : '',
+        textOf(payload.overnight_until_time),
+      ]
         .filter(Boolean)
         .join(' ')
     : overnightDate;
   const stops = parseStops(payload.stops).filter((row) => row.airport);
-  if (
-    !origin &&
-    !destination &&
-    stops.length === 0 &&
-    !originDate &&
-    !departure &&
-    !destinationDate &&
-    !destinationTime &&
-    !returning &&
-    !returnDate &&
-    !returnDestination &&
-    !overnightLabel
-  ) {
-    return null;
+
+  const ticketDay = originDate;
+  const points: Point[] = [];
+  if (origin || originDate || departure) {
+    points.push({
+      key: 'origin',
+      role: t('tickets.routeOrigin'),
+      place: place(origin),
+      when: whenOf(originDate, departure),
+    });
   }
+  stops.forEach((stop, index) => {
+    points.push({
+      key: `stop-${stop.airport}-${index}`,
+      role: t('tickets.routeStop'),
+      place: place(stop.airport),
+      when: whenOf(stop.date || (stop.time ? ticketDay : ''), stop.time),
+    });
+  });
+  if (destination || destinationDate || destinationTime) {
+    points.push({
+      key: 'destination',
+      role: t('tickets.routeDestination'),
+      place: place(destination),
+      when: whenOf(destinationDate || (destinationTime ? ticketDay : ''), destinationTime),
+    });
+  }
+  if (overnightLabel) {
+    points.push({
+      key: 'overnight',
+      role: t('tickets.route.overnightFrom'),
+      place: destination ? place(destination) : { title: overnightLabel, meta: '' },
+      when: overnightFrom ? overnightLabel : overnightDate,
+      note: payload.exclusive_hold === true ? t('tickets.route.exclusive') : undefined,
+    });
+  }
+  if (returnDate || returning || returnDestination) {
+    const returnDay = returnDate || (returning ? ticketDay : '');
+    points.push({
+      key: 'return-depart',
+      role: t('tickets.route.returnOrigin'),
+      place: place(returnOrigin),
+      when: whenOf(returnDay, returning),
+    });
+    if (returnDestination) {
+      points.push({
+        key: 'return-arrive',
+        role: t('tickets.route.returnDestination'),
+        place: place(returnDestination),
+        when: whenOf(
+          returnArrivalDate || (returnArrivalTime ? returnDay || ticketDay : ''),
+          returnArrivalTime,
+        ),
+      });
+    }
+  }
+
+  if (points.length === 0) return null;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="label-strip">{t('tickets.routeTitle')}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2 text-sm">
-        <ol className="space-y-1.5">
-          <li>
-            <span className="text-muted-foreground">{t('tickets.routeOrigin')}: </span>
-            <span className="font-medium">{place(origin)}</span>
-            {(originDate || departure) && (
-              <span className="text-muted-foreground"> · {[originDate, departure].filter(Boolean).join(' ')}</span>
-            )}
-          </li>
-          {stops.map((stop, index) => (
-            <li key={`${stop.airport}-${index}`}>
-              <span className="text-muted-foreground">{t('tickets.routeStop')}: </span>
-              <span className="font-medium">{place(stop.airport)}</span>
-              {(stop.date || stop.time) && (
-                <span className="text-muted-foreground">
-                  {' '}
-                  · {[stop.date, stop.time].filter(Boolean).join(' ')}
-                </span>
-              )}
-            </li>
-          ))}
-          <li>
-            <span className="text-muted-foreground">{t('tickets.routeDestination')}: </span>
-            <span className="font-medium">{place(destination)}</span>
-            {(destinationDate || destinationTime) && (
-              <span className="text-muted-foreground">
-                {' '}
-                · {[destinationDate, destinationTime].filter(Boolean).join(' ')}
-              </span>
-            )}
-          </li>
-          {overnightLabel && (
-            <li>
-              <span className="text-muted-foreground">{t('tickets.route.overnightFrom')}: </span>
-              <span className="font-medium">{overnightLabel}</span>
-              {payload.exclusive_hold === true && (
-                <span className="text-muted-foreground"> · {t('tickets.route.exclusive')}</span>
-              )}
-              {destination && (
-                <span className="text-muted-foreground"> · {place(destination)}</span>
-              )}
-            </li>
-          )}
-          {(returnDate || returning || returnDestination) && (
-            <li>
-              <span className="text-muted-foreground">{t('tickets.route.returnLeg')}: </span>
-              <span className="font-medium">{place(returnOrigin)}</span>
-              {(returnDate || returning) && (
-                <span className="text-muted-foreground">
-                  {' '}
-                  · {[returnDate, returning].filter(Boolean).join(' ')}
-                </span>
-              )}
-              {returnDestination && (
-                <span>
-                  {' → '}
-                  <span className="font-medium">{place(returnDestination)}</span>
-                </span>
-              )}
-            </li>
-          )}
+      <CardContent>
+        <ol className="space-y-0" data-testid="route-timeline">
+          {points.map((point, index) => {
+            const last = index === points.length - 1;
+            return (
+              <li key={point.key} className="flex gap-3">
+                <div className="flex w-7 shrink-0 flex-col items-center">
+                  <span
+                    className={cn(
+                      'mt-0.5 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-muted font-mono text-[11px] text-muted-foreground',
+                      index === 0 && 'border-primary/40 bg-primary/10 text-primary',
+                      last && points.length > 1 && 'border-success/30 bg-success/10 text-success',
+                    )}
+                    aria-hidden
+                  >
+                    {index + 1}
+                  </span>
+                  {!last && <span className="mt-1 w-px flex-1 bg-border" aria-hidden />}
+                </div>
+                <div className={cn('min-w-0 flex-1', !last && 'pb-4')}>
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {point.role}
+                  </p>
+                  <p className="text-sm font-medium text-foreground">{point.place.title}</p>
+                  {point.place.meta && (
+                    <p className="text-xs text-muted-foreground">{point.place.meta}</p>
+                  )}
+                  {point.when && (
+                    <p className="data mt-0.5 text-sm text-foreground">{point.when}</p>
+                  )}
+                  {point.note && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">{point.note}</p>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ol>
-        {(departure || returning || returnDate) && (
-          <p className="text-muted-foreground">
-            {departure && (
-              <span>
-                {t('tickets.routeDeparture')}: <span className="font-medium text-foreground">{departure}</span>
-              </span>
-            )}
-            {departure && (returning || returnDate) && <span> · </span>}
-            {(returning || returnDate) && (
-              <span>
-                {t('tickets.routeReturn')}:{' '}
-                <span className="font-medium text-foreground">
-                  {[returnDate, returning].filter(Boolean).join(' ')}
-                </span>
-              </span>
-            )}
-          </p>
-        )}
       </CardContent>
     </Card>
   );

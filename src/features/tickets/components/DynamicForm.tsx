@@ -131,6 +131,11 @@ interface Props {
   };
   /** El alta guarda aquí el permiso INAC elegido, para enviarlo con el ticket. */
   inacFileSink?: MutableRefObject<File | null>;
+  /**
+   * Planificación: ida y vuelta y pernocta quedan como las abrió gerencia.
+   * Solo la escala se puede cambiar, y no se pide aeródromo de alternativa.
+   */
+  fixedConditions?: boolean;
 }
 
 export interface DynamicFormHandle {
@@ -182,6 +187,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   animalFileSink,
   inacPermit,
   inacFileSink,
+  fixedConditions,
 }: Props, ref) {
   const t = useT();
   const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
@@ -204,6 +210,15 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
       }
       base[f.key] = f.type === 'checkbox' ? false : f.type === 'checkbox_group' ? [] : '';
     });
+    // La ruta del paso no trae la condición ni la matrícula como campos,
+    // y el editor las necesita para escalas, vuelta y la ocupación.
+    if (defaultValues && formFields.some((field) => field.key === 'origin')) {
+      for (const key of ['service_condition', 'regime', 'aircraft'] as const) {
+        if (base[key] === undefined && defaultValues[key] !== undefined) {
+          base[key] = defaultValues[key];
+        }
+      }
+    }
     return base;
   }, [formFields, defaultValues]);
 
@@ -504,9 +519,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
       }
       const modes = conditionList(cleaned.service_condition);
       const issue = routeOrderIssue(cleaned, {
-        requireDestination: true,
         requireReturn: modes.includes('round_trip'),
-        requireOvernight: modes.includes('overnight'),
       });
       if (issue) {
         notify.toast.warning(t(issue.key, { n: issue.n ?? 1 }));
@@ -604,9 +617,12 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
     methods.setValue('service_type', next, { shouldDirty: true, shouldValidate: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regimeNow, formFields]);
+  const routeValues = (watched ?? {}) as Record<string, unknown>;
   const showRoute =
     Boolean(readOnly) ||
-    conditionList((watched as Record<string, unknown> | undefined)?.service_condition).length > 0;
+    conditionList(routeValues.service_condition).length > 0 ||
+    String(routeValues.origin ?? '').trim() !== '' ||
+    String(routeValues.destination ?? '').trim() !== '';
   const named = namedPeople(watchPeople ?? NO_PEOPLE);
   useEffect(() => {
     const current = (watched ?? {}) as Record<string, unknown>;
@@ -689,6 +705,8 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                           comfortable={comfortable}
                           people={watchPeople ?? NO_PEOPLE}
                           onPeopleChange={onPeopleChange}
+                          hideAlternates={fixedConditions}
+                          lockOvernight={fixedConditions}
                         />
                       </div>
                     ) : (
@@ -719,6 +737,15 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                     locked={readOnly}
                     comfortable={comfortable}
                     bypassFieldEdit={bypassFieldEdit}
+                    lockedValues={
+                      fixedConditions && field.key === 'service_condition'
+                        ? new Set(
+                            (field.options ?? [])
+                              .map((option) => option.value)
+                              .filter((value) => value !== 'stopover'),
+                          )
+                        : undefined
+                    }
                     belowChoices={
                       field.key === 'service_type' &&
                       serviceCodes((watched ?? {}).service_type).includes('live_animals') ? (

@@ -76,6 +76,7 @@ export function DynamicField({
   comfortable,
   bypassFieldEdit,
   belowChoices,
+  lockedValues,
 }: {
   field: FieldDef;
   locked?: boolean;
@@ -85,6 +86,8 @@ export function DynamicField({
   bypassFieldEdit?: boolean;
   /** Se dibuja entre las opciones y la ayuda. El permiso de animales va ahí. */
   belowChoices?: ReactNode;
+  /** Opciones que se ven marcadas o no, pero no se pueden cambiar. */
+  lockedValues?: ReadonlySet<string>;
 }) {
   const t = useT();
   const { can } = useCan();
@@ -289,13 +292,15 @@ export function DynamicField({
                     key={option.value}
                     className={cn(
                       'flex items-center gap-2.5 rounded-md px-1.5 py-1',
-                      readOnly ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-muted/60',
+                      readOnly || lockedValues?.has(option.value)
+                        ? 'cursor-not-allowed'
+                        : 'cursor-pointer hover:bg-muted/60',
                       comfortable ? 'min-h-10 text-base' : 'text-sm',
                     )}
                   >
                     <ChoiceBox
                       checked={selected.includes(option.value)}
-                      disabled={readOnly}
+                      disabled={readOnly || lockedValues?.has(option.value)}
                       onChange={(value) => rhf.onChange(
                         field.key === 'service_condition'
                           ? reconcileServiceCondition(selected, option.value, value)

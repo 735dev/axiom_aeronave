@@ -7,6 +7,7 @@ import { Client, Person, PersonDocument, PersonPayload } from '../types';
 import { isMinor, isUnderTen, isVenezuelan, personFieldProblem, todayIso } from '../personRules';
 import { readDocument, writeDocument } from '../documentKind';
 import { PersonFields } from '../components/PersonFields';
+import { isStoredPersonFile } from '../components/ViewPersonFile';
 import { PersonQuery, createPerson, getClients, getPersons, updatePerson, uploadPersonFile } from '../api';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -62,7 +63,13 @@ export function PersonsPage() {
   const [draft, setDraft] = useState<PersonPayload | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const pendingFiles = useRef<{ birth?: File; permit?: File; extras: File[] }>({ extras: [] });
+  const pendingFiles = useRef<{
+    birth?: File;
+    permit?: File;
+    cedula?: File;
+    passport?: File;
+    extras: File[];
+  }>({ extras: [] });
   const storedFiles = useRef<PersonDocument[]>([]);
 
   useEffect(() => {
@@ -183,7 +190,7 @@ export function PersonsPage() {
       passport_expires_on: row.passport_expires_on ?? '',
       birth_record: row.birth_record ?? '',
       documents: (row.documents ?? []).filter(
-        (item) => !['cedula', 'passport', 'birth_record', 'notarized_permit'].includes(item.kind),
+        (item) => !['birth_record', 'notarized_permit'].includes(item.kind),
       ),
       travels_with_parents: row.travels_with_parents !== false,
       notarized_permit: row.notarized_permit ?? '',
@@ -208,10 +215,17 @@ export function PersonsPage() {
       return;
     }
     setSaving(true);
-    const kept = (draft.documents ?? []).flatMap((item, index) => {
-      if (pendingFiles.current.extras[index]) return [];
-      if (!item.number.trim() && !item.file_name) return [];
-      return [item];
+    const pending = pendingFiles.current;
+    let extraIndex = -1;
+    const kept: PersonDocument[] = (draft.documents ?? []).flatMap((item) => {
+      const kind = item.kind || 'other';
+      const loose = !['cedula', 'passport', 'birth_record', 'notarized_permit'].includes(kind);
+      if (loose) extraIndex += 1;
+      if (kind === 'cedula' && pending.cedula) return [];
+      if (kind === 'passport' && pending.passport) return [];
+      if (loose && pending.extras[extraIndex]) return [];
+      if (!item.number.trim() && !isStoredPersonFile(item.file_name)) return [];
+      return [{ ...item, kind, file_name: isStoredPersonFile(item.file_name) ? item.file_name : null }];
     });
     if (needsRecord && !pendingFiles.current.birth) {
       const stored = storedFiles.current.find((item) => item.kind === 'birth_record');
@@ -251,10 +265,14 @@ export function PersonsPage() {
       needsPermit && pendingFiles.current.permit
         ? { kind: 'notarized_permit', file: pendingFiles.current.permit }
         : null,
-      ...(draft.documents ?? []).flatMap((item, index) => {
-        const file = pendingFiles.current.extras[index];
-        return file ? [{ kind: item.kind || 'other', file }] : [];
-      }),
+      pending.cedula ? { kind: 'cedula', file: pending.cedula } : null,
+      pending.passport ? { kind: 'passport', file: pending.passport } : null,
+      ...(draft.documents ?? [])
+        .filter((item) => !['cedula', 'passport', 'birth_record', 'notarized_permit'].includes(item.kind))
+        .flatMap((item, index) => {
+          const file = pending.extras[index];
+          return file ? [{ kind: item.kind || 'other', file }] : [];
+        }),
     ].filter((item): item is { kind: string; file: File } => item !== null);
     for (const item of queued) {
       const uploaded = await uploadPersonFile(personId, item.kind, item.file);
@@ -340,6 +358,7 @@ export function PersonsPage() {
                 value={draft}
                 day={todayIso()}
                 showDirectory
+                personId={editingId ?? undefined}
                 onChange={(next) =>
                   setDraft({
                     ...draft,
@@ -354,11 +373,22 @@ export function PersonsPage() {
                 onAttach={(slot, file) => {
                   if (slot === 'birth') pendingFiles.current.birth = file;
                   else if (slot === 'permit') pendingFiles.current.permit = file;
+                  else if (slot === 'cedula') pendingFiles.current.cedula = file;
+                  else if (slot === 'passport') pendingFiles.current.passport = file;
                   else pendingFiles.current.extras[Number(slot.slice(6))] = file;
                 }}
                 onForget={(slot) => {
                   if (slot === 'permit') pendingFiles.current.permit = undefined;
+                  else if (slot === 'cedula') pendingFiles.current.cedula = undefined;
+                  else if (slot === 'passport') pendingFiles.current.passport = undefined;
                   else if (slot.startsWith('extra:')) pendingFiles.current.extras.splice(Number(slot.slice(6)), 1);
+                }}
+                onRetype={(from, to) => {
+                  if (!from.startsWith('extra:')) return;
+                  const index = Number(from.slice(6));
+                  const file = pendingFiles.current.extras[index];
+                  pendingFiles.current.extras.splice(index, 1);
+                  if (file) pendingFiles.current[to] = file;
                 }}
               />
             </div>

@@ -207,10 +207,8 @@ describe('secuencia de la ruta', () => {
     );
   });
 
-  it('exige llegada después de la salida', () => {
-    expect(routeOrderIssue({ ...flight, destination_date: '', destination_time: '' }, { requireDestination: true })?.key).toBe(
-      'tickets.route.needDestination',
-    );
+  it('exige llegada después de la salida cuando hay horas', () => {
+    expect(routeOrderIssue({ ...flight, destination_date: '', destination_time: '' })).toBeNull();
     expect(routeOrderIssue({ ...flight, destination_time: '07:00' })?.key).toBe('tickets.route.before');
     expect(routeOrderIssue({ ...flight, destination_time: '08:00' })?.key).toBe('tickets.route.clash');
   });
@@ -226,8 +224,8 @@ describe('secuencia de la ruta', () => {
       routeOrderIssue({
         ...flight,
         stops: 'SVBC',
-      })?.key,
-    ).toBe('tickets.route.needStop');
+      }),
+    ).toBeNull();
     expect(
       routeOrderIssue({
         ...flight,
@@ -298,15 +296,11 @@ describe('secuencia de la ruta', () => {
         { requireReturn: true },
       )?.key,
     ).toBe('tickets.route.sameReturn');
-    expect(routeOrderIssue({ ...back, return_date: '' }, { requireReturn: true })?.key).toBe(
-      'tickets.route.needReturn',
-    );
+    expect(routeOrderIssue({ ...back, return_date: '' }, { requireReturn: true })).toBeNull();
     expect(routeOrderIssue({ ...back, return_arrival_time: '08:00' }, { requireReturn: true })?.key).toBe(
       'tickets.route.before',
     );
-    expect(routeOrderIssue({ ...back, return_arrival_date: '' }, { requireReturn: true })?.key).toBe(
-      'tickets.route.needReturnArrival',
-    );
+    expect(routeOrderIssue({ ...back, return_arrival_date: '' }, { requireReturn: true })).toBeNull();
   });
 
   it('la pernocta es un día en el destino, no antes de llegar', () => {
@@ -323,6 +317,16 @@ describe('secuencia de la ruta', () => {
         { requireOvernight: true },
       )?.key,
     ).toBe('tickets.route.before');
+  });
+
+  it('sin fechas ni horas solo exige origen y destino en el formulario', () => {
+    expect(
+      routeOrderIssue({
+        origin: 'SVMI',
+        destination: 'SVRS',
+        return_destination: 'SVMI',
+      }, { requireReturn: true }),
+    ).toBeNull();
   });
 });
 
