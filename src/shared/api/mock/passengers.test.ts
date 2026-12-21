@@ -189,7 +189,7 @@ describe('pasaporte enlazado al pasajero', () => {
     const b = s.post('/tickets/', {
       type_code: 'operation',
       title: 'Otra operación',
-      payload: { date: '2026-09-01', origin: 'CCS', destination: 'MAR', aircraft: 'YV2323' },
+      payload: { date: '2099-09-01', origin: 'CCS', destination: 'MAR', aircraft: 'YV2323' },
     }).data;
     expect(b.id).not.toBe(a.id);
     const foreign = upload(s, b.id).data.files.at(-1);

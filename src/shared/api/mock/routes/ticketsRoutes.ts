@@ -37,6 +37,7 @@ import {
   setTicketLookup,
 } from '../rules';
 import { buildOperationCode } from '../numbering';
+import { caracasDayKey, isPastOperationDay } from '@/features/tickets/utils/operationRules';
 import { periodLockedForPayload, periodLockedResponse } from '../reconciliationDb';
 import {
   notifyCloseBlocked,
@@ -121,6 +122,36 @@ function syncCounts() {
 
 function typeOf(code: string): TicketType | undefined {
   return ticketState.types.find((t) => t.code === code);
+}
+
+const EXPIRED_MESSAGE =
+  'La operación expiró porque su fecha pasó sin iniciarse. Gerencia la reprograma con una fecha nueva o la anula.';
+
+/** Una operación que sigue «Programada» después de su día pasa sola a «Expirada». */
+export function expireOverdue(now = new Date()): string[] {
+  const type = typeOf('operation');
+  if (!type?.statuses.some((s) => s.code === 'expired')) return [];
+  const today = caracasDayKey(now);
+  const moved: string[] = [];
+  for (const ticket of ticketState.tickets) {
+    if (ticket.type_code !== 'operation' || ticket.status_code !== 'planned') continue;
+    if (!isPastOperationDay(ticket.payload.date, today)) continue;
+    applyStatus(ticket, type, 'expired');
+    recordAudit({
+      action: 'status_change',
+      entity: 'ticket',
+      entity_id: ticket.id,
+      entity_label: ticket.code,
+      summary: `${ticket.code} expiró: su fecha (${String(ticket.payload.date)}) pasó sin iniciarse. Programada → ${ticket.status_name}`,
+      changes: [{ field: 'status_code', label: 'Estado', from: 'Programada', to: ticket.status_name }],
+    });
+    moved.push(ticket.code);
+  }
+  return moved;
+}
+
+function expiredResponse(): MockResponse {
+  return { status: 409, data: { title: 'errors.conflictTitle', detail: EXPIRED_MESSAGE } };
 }
 
 function applyStatus(ticket: Ticket, type: TicketType, statusCode: string): boolean {
@@ -416,6 +447,32 @@ function updateTicket(id: string, body: Record<string, unknown>): MockResponse {
 
   const before = { ...ticket.payload };
   const previousStatus = { code: ticket.status_code, name: ticket.status_name };
+  const expired = ticket.type_code === 'operation' && ticket.status_code === 'expired';
+  const onlyComment = Object.keys(body).every((key) => key === 'comment' || key === 'comment_author');
+  if (
+    expired &&
+    !onlyComment &&
+    !effectivePermissionsFor(currentAuditActor().id).includes('operations.reschedule')
+  ) {
+    return { status: 403, data: { title: 'errors.forbiddenTitle', detail: EXPIRED_MESSAGE } };
+  }
+  if (ticket.type_code === 'operation' && body.status_code === 'expired' && !expired) {
+    return validation('La operación pasa sola a «Expirada» cuando su fecha vence sin iniciarse.');
+  }
+  if (expired && body.status_code !== undefined) {
+    const wanted = type.statuses.find((s) => s.code === String(body.status_code));
+    if (wanted && wanted.code !== 'planned' && !(wanted.is_final && !wanted.counts_as_committed)) {
+      return validation('Una operación expirada solo se reprograma con una fecha nueva o se anula.');
+    }
+  }
+  const newDate = (body.payload as Record<string, unknown> | undefined)?.date;
+  const rescheduled =
+    expired && newDate !== undefined && newDate !== before.date && body.status_code === undefined;
+  if ((rescheduled || (expired && body.status_code === 'planned')) &&
+    isPastOperationDay(newDate ?? before.date, caracasDayKey(new Date()))) {
+    return validation('La fecha de la operación no puede ser anterior a hoy.', { date: 'La fecha de la operación no puede ser anterior a hoy.' });
+  }
+  if (rescheduled) body = { ...body, status_code: 'planned' };
 
   if (body.status_code !== undefined) {
     const nextStatus = String(body.status_code);
@@ -762,6 +819,7 @@ function decide(id: string, body: Record<string, unknown>): MockResponse {
   if (!type || !step) return validation('Ese paso no existe para este tipo.');
   const locked = lockedResponse(ticket, 'registrar una decisión en');
   if (locked) return locked;
+  if (ticket.type_code === 'operation' && ticket.status_code === 'expired') return expiredResponse();
 
   // Solo se estampa al cumplir: un rechazo no lleva rúbrica.
   const value = (body.decision as Decision['decision']) ?? 'done';
@@ -953,6 +1011,7 @@ export function routeTickets(
   query: URLSearchParams,
   body: Record<string, unknown>,
 ): MockResponse | null {
+  if (path.startsWith('/tickets/')) expireOverdue();
   if (method === 'get' && path === '/ticket-types/') {
     const onlyActive = query.get('is_active') === 'true';
     const root = query.get('is_root');
@@ -976,7 +1035,15 @@ export function routeTickets(
   }
 
   if (method === 'get' && path === '/tickets/') {
-    return paginate(filterTickets(query), query);
+    const rows = filterTickets(query).map((ticket) => {
+      const parent = ticket.parent_id
+        ? ticketState.tickets.find((item) => item.id === ticket.parent_id)
+        : undefined;
+      return parent
+        ? { ...ticket, parent_status_code: parent.status_code, parent_status_name: parent.status_name }
+        : ticket;
+    });
+    return paginate(rows, query);
   }
   if (method === 'get' && path === '/tickets/totals/') {
     return { status: 200, data: computeTotals(filterTickets(query), typeOf) };
@@ -1064,6 +1131,29 @@ export function routeTickets(
     };
   }
 
+  const referencePath = /^\/tickets\/([^/]+)\/attachments\/from-operation\/$/.exec(path);
+  if (method === 'post' && referencePath) {
+    const expense = ticketState.tickets.find((ticket) => ticket.id === referencePath[1]);
+    const operation = ticketState.tickets.find((ticket) => ticket.id === expense?.parent_id);
+    const file = operation?.files.find((item) => item.id === body.file_id);
+    const type = typeOf('expense');
+    if (!expense || expense.type_code !== 'expense' || !operation || !file || !type) return notFound();
+    const locked = lockedResponse(expense, 'vincular un comprobante a') ?? lockedResponse(operation, 'vincular comprobantes a');
+    if (locked) return locked;
+    const compatible: Record<string, string[]> = {
+      pago_dosa: ['dosa'], soporte_combustible: ['fuel'], factura_viaticos: ['per_diem'],
+      factura_suministros: ['supplies', 'catering', 'ice', 'other', 'ramp', 'transfer'],
+    };
+    if (file.document_type !== 'adjunto' && !compatible[file.document_type]?.includes(String(expense.payload.concept))) return validation('El comprobante no corresponde al concepto del gasto.');
+    const linked = ticketState.tickets.find((ticket) => ticket.parent_id === operation.id && ticket.type_code === 'expense' && ticket.status_code !== 'rejected' && ticket.files.some((item) => item.storage.document_id === file.storage.document_id));
+    if (linked) return linked.id === expense.id ? { status: 200, data: expense } : validation('Este comprobante ya está asociado a otro gasto vigente.');
+    expense.files = [...expense.files, { ...file, id: uniqueId('at'), uploaded_by: currentAuditActor().name, uploaded_at: new Date().toISOString(), extraction: undefined }];
+    expense.attachments = expense.files.length;
+    expense.rule_hits = applyRules(expense, type);
+    expense.updated_at = new Date().toISOString();
+    return { status: 200, data: expense };
+  }
+
   const attachPath = /^\/tickets\/([^/]+)\/attachments\/$/.exec(path);
   if (method === 'post' && attachPath) return addAttachment(attachPath[1] ?? '', body);
 
@@ -1101,7 +1191,7 @@ export function routeTickets(
     const amount = (e: (typeof pending)[number]) =>
       ticketState.tickets.find((t) => t.id === e.ticket_id)?.money?.amount_base ?? 0;
     pending.sort((a, b) => weight(b) - weight(a) || amount(b) - amount(a));
-    return paginate(pending, query);
+    return paginate(query.get('ticket_id') ? pending.filter((item) => item.ticket_id === query.get('ticket_id')) : pending, query);
   }
 
   if (method === 'get' && path === '/rules/') return { status: 200, data: ruleState.rules };

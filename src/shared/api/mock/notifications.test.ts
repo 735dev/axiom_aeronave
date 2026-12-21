@@ -26,7 +26,7 @@ const about = (s: Sess, ticketId: string, kind?: string) =>
 const receivers = (c: Crew, ticketId: string, kind?: string) =>
   (Object.keys(c) as (keyof Crew)[]).filter((k) => about(c[k], ticketId, kind).length > 0).sort();
 
-const OP = { date: '2026-09-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323' };
+const OP = { date: '2099-09-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323' };
 const newOp = (s: Sess, extra: Record<string, unknown> = {}) => {
   const r = s.post('/tickets/', {
     type_code: 'operation',

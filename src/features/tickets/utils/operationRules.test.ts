@@ -19,6 +19,7 @@ import {
   routeOrderIssue,
   servicesForRegime,
   returnAirportEligible,
+  returnArrivalAirport,
   caracasDayKey,
   isPastOperationDay,
   isUncontrolledAirport,
@@ -192,6 +193,38 @@ describe('secuencia de la ruta', () => {
     ).toEqual(['SVBC', 'SVMG', '']);
   });
 
+  it('ubica las paradas antes y después de cada destino en el orden seleccionado', () => {
+    const stops = [
+      { airport: 'SVBC', date: '2026-12-20', time: '09:00' },
+      { airport: 'SVSA', date: '2026-12-20', time: '11:00', position: 'after_destination' as const },
+      { airport: 'SVMI', date: '2026-12-20', time: '13:00', position: 'return' as const },
+      { airport: 'SVMC', date: '2026-12-20', time: '15:00', position: 'after_return' as const },
+    ];
+    const route = {
+      ...flight, service_condition: ['round_trip', 'stopover'],
+      return_date: '2026-12-20', return_time: '12:00',
+      return_arrival_date: '2026-12-20', return_arrival_time: '14:00',
+      return_destination: 'SVCS', stops: formatStops(stops),
+    };
+    expect(parseStops(route.stops)).toEqual(stops);
+    expect(routeOrderIssue(route, { requireReturn: true })).toBeNull();
+    expect(routeOrderIssue({ ...route, stops: route.stops.replace('15:00', '13:00') })?.key).toBe('tickets.route.before');
+    expect(routeOrderIssue({ ...route, stops: route.stops.replace('11:00', '09:30') })?.key).toBe('tickets.route.before');
+    expect(orderStops([...stops].reverse())).toEqual(stops);
+  });
+
+  it('valida la llegada y la salida de una escala y sus aeropuertos adyacentes', () => {
+    const stop = { airport: 'SVBC', date: '2026-12-20', time: '08:30',
+      departureDate: '2026-12-20', departureTime: '09:00' };
+    const route = { ...flight, origin: 'SVMI', stops: formatStops([stop]) };
+    expect(parseStops(route.stops)).toEqual([stop]);
+    expect(routeOrderIssue(route)).toBeNull();
+    expect(routeOrderIssue({ ...route, stops: formatStops([{ ...stop, airport: 'SVMI' }]) })?.key).toBe('tickets.route.sameAirport');
+    expect(routeOrderIssue({ ...route, stops: formatStops([{ ...stop, airport: 'PZO' }]) })?.key).toBe('tickets.route.sameAirport');
+    expect(routeOrderIssue({ ...route, stops: formatStops([{ ...stop, departureTime: '08:15' }]) })?.key).toBe('tickets.route.before');
+    expect(routeOrderIssue({ ...route, destination_time: '08:55' })?.key).toBe('tickets.route.before');
+  });
+
   it('conserva la llegada de la vuelta si el esquema del tipo todavía no la lista', () => {
     const raw = {
       return_date: '2026-12-18',
@@ -254,7 +287,7 @@ describe('secuencia de la ruta', () => {
     );
   });
 
-  it('en RAV 91 el retorno puede ser otro aeropuerto, o el mismo', () => {
+  it('en RAV 91 el retorno debe tener aeropuertos consecutivos distintos', () => {
     const back = {
       ...flight,
       regime: 'rav_91',
@@ -264,11 +297,29 @@ describe('secuencia de la ruta', () => {
       return_arrival_time: '11:00',
       return_airport: 'PZO',
     };
-    expect(routeOrderIssue(back, { requireReturn: true })).toBeNull();
+    expect(routeOrderIssue(back, { requireReturn: true })?.key).toBe('tickets.route.sameReturn');
+    expect(routeOrderIssue({ ...back, stops: 'SVBC @return' }, { requireReturn: true })).toBeNull();
     expect(routeOrderIssue({ ...back, return_airport: 'SVMI' }, { requireReturn: true })).toBeNull();
     expect(routeOrderIssue({ ...back, return_airport: '' }, { requireReturn: true })?.key).toBe(
       'tickets.route.needReturnAirport',
     );
+  });
+
+  it('recupera el aeropuerto de vuelta guardado antes de clasificar el régimen RAV 91', () => {
+    const back = {
+      ...flight,
+      regime: 'rav_91',
+      service_condition: ['round_trip'],
+      return_destination: 'SVCS',
+      return_airport: '',
+      return_date: '2026-12-21',
+      return_time: '09:00',
+      return_arrival_date: '2026-12-21',
+      return_arrival_time: '11:00',
+    };
+    expect(returnArrivalAirport(back)).toBe('SVCS');
+    expect(routeOrderIssue(back, { requireReturn: true })).toBeNull();
+    expect(returnArrivalAirport({ ...back, return_airport: 'SVMI' })).toBe('SVMI');
   });
 
   it('la vuelta sale del destino y llega a otro aeropuerto', () => {
@@ -296,11 +347,19 @@ describe('secuencia de la ruta', () => {
         { requireReturn: true },
       )?.key,
     ).toBe('tickets.route.sameReturn');
-    expect(routeOrderIssue({ ...back, return_date: '' }, { requireReturn: true })).toBeNull();
+    // Vaciar la fecha limpia la hora en el formulario; sin horario el tramo no se valida aún.
+    expect(
+      routeOrderIssue({ ...back, return_date: '', return_time: '' }, { requireReturn: true }),
+    ).toBeNull();
     expect(routeOrderIssue({ ...back, return_arrival_time: '08:00' }, { requireReturn: true })?.key).toBe(
       'tickets.route.before',
     );
-    expect(routeOrderIssue({ ...back, return_arrival_date: '' }, { requireReturn: true })).toBeNull();
+    expect(
+      routeOrderIssue(
+        { ...back, return_arrival_date: '', return_arrival_time: '' },
+        { requireReturn: true },
+      ),
+    ).toBeNull();
   });
 
   it('la pernocta es un día en el destino, no antes de llegar', () => {

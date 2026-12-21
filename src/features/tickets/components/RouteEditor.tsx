@@ -7,12 +7,15 @@ import {
   caracasDayKey,
   formatStops,
   isPastOperationDay,
-  isUncontrolledAirport,
   orderAirportsByReach,
   laterRouteMoment,
   orderStops,
   parseStops,
+  stopPosition,
+  STOP_POSITIONS,
+  type StopPosition,
   returnAirportEligible,
+  returnArrivalAirport,
   routeEarliestClock,
   routeFallsBefore,
   routeOrderIssue,
@@ -44,7 +47,7 @@ import {
   freeDayCodes,
 } from '../utils/occupation';
 import { useAppSelector } from '@/shared/store/hooks';
-import { DateTimeField } from '@/shared/components/form/DateTimeField';
+import { DateTimePairField } from '@/shared/components/form/DateTimeField';
 import { Button } from '@/shared/components/ui/button';
 import { Select } from '@/shared/components/ui/select';
 import { useT } from '@/shared/hooks/useT';
@@ -52,7 +55,7 @@ import { cn } from '@/shared/utils/cn';
 
 function FieldSlot({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid min-w-0 content-end gap-1">
+    <div className="grid min-w-0 grid-cols-1 content-end gap-1">
       <span className="text-xs leading-tight text-muted-foreground">{label}</span>
       {children}
     </div>
@@ -84,18 +87,27 @@ export function RouteEditor({
   onPeopleChange,
   hideAlternates,
   lockOvernight,
+  lockAirports,
+  actualRoute,
 }: {
   readOnly?: boolean;
   comfortable?: boolean;
   people?: readonly Passenger[];
   onPeopleChange?: (people: Passenger[]) => void;
-  /** Planificación no pide un aeródromo de alternativa. */
+  /** Los alternos se registran en la planificación del piloto. */
   hideAlternates?: boolean;
   /** La pernocta la fijó quien abrió el vuelo. Aquí solo se lee. */
   lockOvernight?: boolean;
+  /**
+   * Vuelo de la tripulación: aeropuertos fijos como en planificación.
+   * Solo se confirman o corrigen fechas y horas.
+   */
+  lockAirports?: boolean;
+  actualRoute?: boolean;
 }) {
+  const airportsFixed = Boolean(lockAirports);
   const t = useT();
-  const earliestDay = caracasDayKey(new Date());
+  const earliestDay = actualRoute ? undefined : caracasDayKey(new Date());
   const { user } = useAuth();
   const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
   const { control, getValues, setValue } = useFormContext();
@@ -110,6 +122,7 @@ export function RouteEditor({
     })),
   );
   const [stops, setStops] = useState<StopRow[]>([]);
+  const stopsRef = useRef<StopRow[]>([]);
   const [alternates, setAlternates] = useState<StopRow[]>([]);
   const [airportControl, setAirportControl] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [runwayByCode, setRunwayByCode] = useState<ReadonlyMap<string, number>>(() => new Map());
@@ -140,36 +153,70 @@ export function RouteEditor({
   const modes = conditionList(condition);
   const showReturn = modes.includes('round_trip');
   const privateReturn = returnAirportEligible(regime, condition);
+  const returnArrivalCode = returnArrivalAirport({
+    regime,
+    return_airport: returnAirport,
+    return_destination: returnDestination,
+  });
   const alternatesReadOnly = Boolean(readOnly) || user?.role_code !== 'pilot';
   const overnightLocked = Boolean(readOnly || lockOvernight);
   const showOvernight = modes.includes('overnight');
   const wasReturn = useRef<boolean | null>(null);
   const wasOvernight = useRef<boolean | null>(null);
   const wasPrivateReturn = useRef<boolean | null>(null);
-  const stopover = Array.isArray(condition) && condition.includes('stopover');
+  const stopover = modes.includes('stopover');
   const showStops = stopover || stops.some((row) => row.airport.trim());
+  const groupRows = (position: StopPosition) => stops.filter((row) => stopPosition(row) === position);
+  const airportCode = (value: unknown) => typeof value === 'string' ? value : '';
+  const originCode = airportCode(origin);
+  const destinationCode = airportCode(destination);
+  const returnOriginCode = airportCode(returnOrigin) || groupRows('after_destination').at(-1)?.airport || destinationCode;
+  const firstAirport = (position: StopPosition) => groupRows(position)[0]?.airport || '';
+  const lastAirport = (position: StopPosition) => groupRows(position).at(-1)?.airport || '';
   const originMoment = momentOf(departureDate, departureClock);
-  const stopFloors = stops.map((_, index) =>
-    stops.slice(0, index).reduce((floor, row) => laterRouteMoment(floor, momentOf(row.date, row.time)), originMoment),
+  const stopArrivalMoment = (row: StopRow, floor: RouteMoment) => momentOf(row.date || floor.day, row.time);
+  const stopDepartureMoment = (row: StopRow, floor: RouteMoment) => momentOf(row.departureDate || row.date || floor.day, row.departureTime);
+  const lastStopMoment = (position: StopPosition, start: RouteMoment, rows = stops) =>
+    rows.filter((row) => stopPosition(row) === position).reduce((floor, row) => {
+      const arrival = laterRouteMoment(floor, stopArrivalMoment(row, floor));
+      // The final repositioning airport can also be the departure point of the return leg.
+      if (position === 'after_destination' && showReturn && row === groupRows(position).at(-1) && row.airport === returnOriginCode) return arrival;
+      return laterRouteMoment(arrival, stopDepartureMoment(row, arrival));
+    }, start);
+  const destinationFloor = lastStopMoment('outbound', originMoment);
+  const afterDestinationFloor = laterRouteMoment(destinationFloor, momentOf(destinationDate, destinationClock));
+  const extraStart = groupRows('after_destination')[0];
+  const extraFloor = laterRouteMoment(afterDestinationFloor, momentOf(extraStart?.startDate || afterDestinationFloor.day, extraStart?.startTime));
+  const returnFloor = lastStopMoment('after_destination', extraFloor);
+  const duringReturnFloor = laterRouteMoment(returnFloor, momentOf(returnDate, returnClock));
+  const returnArrivalFloor = lastStopMoment('return', duringReturnFloor);
+  const afterReturnFloor = laterRouteMoment(returnArrivalFloor, momentOf(returnArrivalDate, returnArrivalClock));
+  const tailStart = groupRows('after_return')[0];
+  const tailFloor = laterRouteMoment(afterReturnFloor, momentOf(tailStart?.startDate || afterReturnFloor.day, tailStart?.startTime));
+  const groupFloors: Record<StopPosition, RouteMoment> = {
+    outbound: originMoment,
+    after_destination: extraFloor,
+    return: duringReturnFloor,
+    after_return: tailFloor,
+  };
+  const stopFloors = stops.map((row, index) =>
+    lastStopMoment(stopPosition(row), groupFloors[stopPosition(row)], stops.slice(0, index)),
   );
-  const destinationFloor = stops.reduce(
-    (floor, row) => laterRouteMoment(floor, momentOf(row.date, row.time)),
-    originMoment,
-  );
-  const returnFloor = laterRouteMoment(destinationFloor, momentOf(destinationDate, destinationClock));
   const overnightFloor = laterRouteMoment(destinationFloor, momentOf(destinationDate, ''));
   const overnightUntilFloor = laterRouteMoment(overnightFloor, momentOf(overnightFrom, overnightFromTime));
   const boundFloor = (floor: RouteMoment): RouteMoment =>
-    !floor.day || floor.day < earliestDay ? { day: earliestDay, clock: '' } : floor;
+    earliestDay && (!floor.day || floor.day < earliestDay) ? { day: earliestDay, clock: '' } : floor;
   const destinationBound = boundFloor(destinationFloor);
   const returnBound = boundFloor(returnFloor);
-  const arrivalBound = boundFloor(laterRouteMoment(returnFloor, momentOf(returnDate, returnClock)));
+  const arrivalBound = boundFloor(returnArrivalFloor);
   const overnightBound = boundFloor(overnightFloor);
   const overnightUntilBound = boundFloor(overnightUntilFloor);
   const alternateBound = boundFloor(originMoment);
 
   function readDrafts() {
-    setStops(parseStops(getValues('stops')));
+    const rows = parseStops(getValues('stops')).map((row) => ({ ...row, draftId: crypto.randomUUID() }));
+    stopsRef.current = rows;
+    setStops(rows);
     setAlternates(parseStops(getValues('leg_alternates')));
   }
 
@@ -200,16 +247,23 @@ export function RouteEditor({
       setValue('return_origin', '');
       setValue('return_destination', '');
       setValue('return_airport', '');
+      if (stops.some((row) => stopPosition(row) === 'return' || stopPosition(row) === 'after_return')) {
+        commit(stops.map((row) => stopPosition(row) === 'return' || stopPosition(row) === 'after_return'
+          ? { ...row, position: 'after_destination' } : row));
+      }
     }
     wasReturn.current = showReturn;
-  }, [showReturn, setValue]);
+  }, [showReturn, stops, setValue]);
 
   useEffect(() => {
     if (wasPrivateReturn.current === true && !privateReturn) {
+      if (showReturn && typeof returnAirport === 'string' && returnAirport.trim()) {
+        setValue('return_destination', returnAirport, { shouldDirty: true, shouldValidate: true });
+      }
       setValue('return_airport', '', { shouldDirty: true, shouldValidate: true });
     }
     wasPrivateReturn.current = privateReturn;
-  }, [privateReturn, setValue]);
+  }, [privateReturn, showReturn, returnAirport, setValue]);
 
   useEffect(() => {
     if (wasOvernight.current === true && !showOvernight) {
@@ -223,15 +277,6 @@ export function RouteEditor({
     wasOvernight.current = showOvernight;
   }, [showOvernight, setValue]);
 
-  useEffect(() => {
-    const there =
-      (typeof returnOrigin === 'string' && returnOrigin.trim()) ||
-      (typeof destination === 'string' ? destination : '');
-    const back = typeof returnDestination === 'string' ? returnDestination : '';
-    if (there && back && there === back) {
-      setValue('return_destination', '', { shouldDirty: true, shouldValidate: true });
-    }
-  }, [destination, returnOrigin, returnDestination, setValue]);
 
   useEffect(() => {
     const stamp = String(getValues('stops') ?? '');
@@ -296,6 +341,21 @@ export function RouteEditor({
 
   function commit(nextStops: StopRow[]) {
     const ordered = orderStops(nextStops);
+    for (const position of ['after_destination', 'after_return'] as const) {
+      const firstIndex = ordered.findIndex((row) => stopPosition(row) === position);
+      if (firstIndex < 0) continue;
+      const anchorIndex = ordered.findIndex((row) => stopPosition(row) === position && Boolean(row.startDate || row.startTime));
+      if (anchorIndex >= 0 && anchorIndex !== firstIndex) {
+        const anchor = ordered[anchorIndex]!;
+        ordered[firstIndex] = { ...ordered[firstIndex]!, startDate: anchor.startDate, startTime: anchor.startTime };
+        ordered[anchorIndex] = { ...anchor, startDate: '', startTime: '' };
+      }
+    }
+    const lastExtra = ordered.filter((row) => stopPosition(row) === 'after_destination').at(-1);
+    if (showReturn && lastExtra && lastExtra.airport && (!returnOrigin || returnOrigin === lastExtra.airport) && (lastExtra.departureDate || lastExtra.departureTime)) {
+      ordered[ordered.indexOf(lastExtra)] = { ...lastExtra, departureDate: '', departureTime: '' };
+    }
+    stopsRef.current = ordered;
     setStops(ordered);
     const stopText = formatStops(ordered);
     written.current = stopText;
@@ -305,6 +365,15 @@ export function RouteEditor({
     publishPeople(
       retargetStopSlots(people, stops, nextStops, ordered, originCode, destinationCode),
     );
+  }
+
+  function updateStop(row: StopRow, patch: Partial<StopRow>) {
+    const next = stopsRef.current.slice();
+    const index = next.findIndex((item) => item.draftId === row.draftId);
+    const current = next[index];
+    if (!current) return;
+    next[index] = { ...current, ...patch };
+    commit(next);
   }
 
   const assignOnRoute = Boolean(onPeopleChange) && showsItinerary(
@@ -358,6 +427,7 @@ export function RouteEditor({
     overnight_until: overnightUntil,
     overnight_until_time: overnightUntilTime,
     exclusive_hold: exclusiveHold,
+    stops: formatStops(stops),
   };
   const noticeWindows = useMemo(
     () =>
@@ -388,6 +458,7 @@ export function RouteEditor({
       overnightUntil,
       overnightUntilTime,
       exclusiveHold,
+      stops,
     ],
   );
   const dayCodes = useMemo(
@@ -413,6 +484,7 @@ export function RouteEditor({
       overnightUntil,
       overnightUntilTime,
       exclusiveHold,
+      stops,
     ],
   );
   const hoursFor = (iso: unknown) =>
@@ -422,6 +494,7 @@ export function RouteEditor({
     {
       date: departureDate,
       departure_time: departureClock,
+      origin,
       destination,
       destination_date: destinationDate,
       destination_time: destinationClock,
@@ -445,18 +518,19 @@ export function RouteEditor({
     value: string,
     onChange: (code: string) => void,
     aria: string,
-    except?: string,
+    except?: string | string[],
     locked = false,
   ) {
     const known = airports.some((option) => option.value === value);
-    const choices = except ? airports.filter((option) => option.value !== except) : airports;
+    const excluded = new Set(Array.isArray(except) ? except : except ? [except] : []);
+    const choices = airports;
     return (
       <Select
         aria-label={aria}
-        searchable
+        searchable={!airportsFixed && !locked}
         searchPlaceholder={t('tickets.route.airportSearch')}
         searchEmpty={t('tickets.route.airportEmpty')}
-        disabled={readOnly || locked}
+        disabled={readOnly || locked || airportsFixed}
         className={controlClass}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -464,7 +538,7 @@ export function RouteEditor({
         <option value="">{t('common.selectRequired')}</option>
         {value && !known && <option value={value}>{value}</option>}
         {choices.map((option) => (
-          <option key={option.value} value={option.value}>
+          <option key={option.value} value={option.value} disabled={excluded.has(option.value)}>
             {`${option.value} · ${option.label}`}
           </option>
         ))}
@@ -475,23 +549,98 @@ export function RouteEditor({
   function towerNote(code: string) {
     const trimmed = code.trim();
     if (!trimmed) return null;
-    const control = airportControl.get(trimmed);
-    const uncontrolled = isUncontrolledAirport(control);
-    const tower = uncontrolled
-      ? t('tickets.route.uncontrolled')
-      : control === 'controlled'
-        ? t('tickets.route.controlled')
-        : t('tickets.route.controlUnknown');
+    const tower = airportControl.get(trimmed) === 'controlled'
+      ? t('tickets.route.controlled')
+      : '';
     const runway = runwayByCode.get(trimmed);
+    const details = [
+      tower,
+      typeof runway === 'number' ? t('tickets.route.runway', { meters: runway }) : '',
+    ].filter(Boolean).join(' · ');
+    if (!details) return null;
     return (
-      <p
-        className={cn('mt-1 text-sm', uncontrolled ? 'font-medium' : 'text-muted-foreground')}
-        role="status"
-        data-testid={uncontrolled ? 'uncontrolled-airport' : 'airport-tower'}
-      >
-        {tower}
-        {typeof runway === 'number' ? ` · ${t('tickets.route.runway', { meters: runway })}` : ''}
+      <p className="mt-1 text-sm text-muted-foreground" role="status" data-testid="airport-tower">
+        {details}
       </p>
+    );
+  }
+
+  /** Fecha y hora en un solo control (rueda). Tripulación: minutos de 5; planificación: exactos. */
+  function clockPair(opts: {
+    dateName: string;
+    timeName: string;
+    dateLabel: string;
+    timeLabel: string;
+    earliest?: string;
+    busyDays?: ReadonlySet<string>;
+    busyHours?: ReadonlySet<number>;
+    earliestTime?: string;
+    disabled?: boolean;
+    onDateChange?: (date: string, setTime: (time: string) => void) => void;
+    onTimeChange?: (time: string) => void;
+    dateExtra?: (value: unknown) => ReactNode;
+    timeErrorFilter?: (message: string) => boolean;
+  }) {
+    const disabled = Boolean(opts.disabled || readOnly);
+    const minuteStep = airportsFixed ? 5 : 1;
+    return (
+      <FieldSlot label={t('tickets.route.dateTime')}>
+        <Controller
+          name={opts.dateName}
+          control={control}
+          render={({ field: dateField, fieldState: dateState }) => (
+            <Controller
+              name={opts.timeName}
+              control={control}
+              render={({ field: timeField, fieldState: timeState }) => {
+                const setTime = (time: string) => timeField.onChange(time);
+                return (
+                  <div>
+                    <DateTimePairField
+                      ariaLabel={t('tickets.route.dateTime')}
+                      date={typeof dateField.value === 'string' ? dateField.value : ''}
+                      time={typeof timeField.value === 'string' ? timeField.value : ''}
+                      disabled={disabled}
+                      className={controlClass}
+                      earliest={opts.earliest}
+                      busyDays={opts.busyDays}
+                      busyHours={opts.busyHours}
+                      earliestTime={opts.earliestTime}
+                      minuteStep={minuteStep}
+                      onDateChange={(date) => {
+                        if (opts.onDateChange) {
+                          opts.onDateChange(date, setTime);
+                          dateField.onChange(date);
+                          return;
+                        }
+                        dateField.onChange(date);
+                        if (!date) setTime('');
+                      }}
+                      onTimeChange={(time) => {
+                        setTime(time);
+                        opts.onTimeChange?.(time);
+                      }}
+                    />
+                    {dateState.error && (
+                      <small className="mt-1 block text-destructive">
+                        {t(dateState.error.message ?? 'errors.invalid')}
+                      </small>
+                    )}
+                    {timeState.error &&
+                      (!opts.timeErrorFilter ||
+                        opts.timeErrorFilter(String(timeState.error.message ?? ''))) && (
+                        <small className="mt-1 block text-destructive">
+                          {t(timeState.error.message ?? 'errors.invalid')}
+                        </small>
+                      )}
+                    {opts.dateExtra?.(dateField.value)}
+                  </div>
+                );
+              }}
+            />
+          )}
+        />
+      </FieldSlot>
     );
   }
 
@@ -503,20 +652,193 @@ export function RouteEditor({
     };
   }
 
+  function renderStops(position: StopPosition) {
+    const editable = !readOnly && !airportsFixed;
+    const group = stops.flatMap((row, index) => stopPosition(row) === position ? [{ row, index }] : []);
+    if (!showStops || (!editable && group.length === 0)) return null;
+    const label = t(`tickets.route.stopPositions.${position}`);
+    const startAirport = position === 'outbound' ? originCode : position === 'after_destination' ? destinationCode : position === 'return' ? returnOriginCode : returnArrivalCode;
+    const endAirport = position === 'outbound' ? destinationCode : position === 'return' ? returnArrivalCode : '';
+    const first = group[0];
+    const anchorFloor = position === 'after_destination' ? afterDestinationFloor : afterReturnFloor;
+    const hasExtraStart = position === 'after_destination' || position === 'after_return';
+    const positionOptions = STOP_POSITIONS.filter((item) => showReturn || item === 'outbound' || item === 'after_destination');
+    return (
+      <div className="relative grid min-w-0 grid-cols-1 gap-2" data-testid={`route-stops-${position}`}>
+        {hasExtraStart && first && (
+          <div className="rounded-md border border-border p-3">
+            <FieldSlot label={t('tickets.stops.startFrom', { airport: startAirport || label })}>
+              <DateTimePairField
+                ariaLabel={t('tickets.stops.startFrom', { airport: startAirport || label })}
+                date={first.row.startDate || ''}
+                time={first.row.startTime || ''}
+                disabled={readOnly}
+                className={controlClass}
+                earliest={boundFloor(anchorFloor).day}
+                earliestTime={routeEarliestClock(first.row.startDate || '', boundFloor(anchorFloor))}
+                onDateChange={(date) => updateStop(first.row, { startDate: date, startTime: date ? clockAfter(date, first.row.startTime || '', anchorFloor) : '' })}
+                onTimeChange={(time) => updateStop(first.row, { startTime: time })}
+              />
+            </FieldSlot>
+          </div>
+        )}
+        {group.map(({ row, index }, groupIndex) => {
+          const floor = boundFloor(stopFloors[index] ?? groupFloors[position]);
+          const departureFloor = boundFloor(laterRouteMoment(floor, stopArrivalMoment(row, floor)));
+          const previousAirport = group[groupIndex - 1]?.row.airport || startAirport;
+          const nextAirport = group[groupIndex + 1]?.row.airport || endAirport;
+          const sharesReturnDeparture = position === 'after_destination' && groupIndex === group.length - 1 && showReturn && row.airport === returnOriginCode;
+          return (
+          <div key={row.draftId ?? index} className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-border border-l-2 border-l-primary/60 bg-secondary/25 p-3">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium text-foreground">
+                {t('tickets.stops.numbered', { n: index + 1 })}
+              </p>
+              {editable && (
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Select
+                    aria-label={t('tickets.route.stopPosition')}
+                    value=""
+                    className={cn('h-8 min-h-8 w-36 border-transparent bg-transparent px-2 text-xs', comfortable && 'h-10 min-h-10')}
+                    onChange={(event) => {
+                      if (!event.target.value) return;
+                      const next = stops.slice();
+                      next[index] = { ...row, position: event.target.value as StopPosition, startDate: '', startTime: '' };
+                      commit(next);
+                    }}
+                  >
+                    <option value="">{t('tickets.stops.move')}</option>
+                    {positionOptions.filter((item) => item !== position).map((item) => (
+                      <option key={item} value={item}>{t(`tickets.route.stopPositions.${item}`)}</option>
+                    ))}
+                  </Select>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t('tickets.stops.remove')}
+                    onClick={() => commit(stops.filter((_, item) => item !== index))}
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                  </Button>
+                </div>
+              )}
+            </div>
+            <div className="min-w-0">
+              <FieldSlot label={t('tickets.route.airport')}>
+                {airportSelect(row.airport, (code) => updateStop(row, { airport: code }),
+                  t('tickets.stops.airport'), [previousAirport, nextAirport])}
+              </FieldSlot>
+              {towerNote(row.airport)}
+            </div>
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start">
+              <FieldSlot label={t('tickets.stops.arrival')}>
+                <DateTimePairField
+                  ariaLabel={t('tickets.stops.arrival')}
+                  date={row.date}
+                  time={row.time}
+                  disabled={readOnly}
+                  className={controlClass}
+                  minuteStep={airportsFixed ? 5 : 1}
+                  earliest={floor.day}
+                  busyDays={takenDays}
+                  busyHours={hoursFor(row.date)}
+                  earliestTime={routeEarliestClock(row.date, floor)}
+                  onDateChange={(date) => updateStop(row, {
+                    date, time: date ? clockAfter(date, row.time, floor) : '',
+                    ...(!sharesReturnDeparture && (!row.departureDate || row.departureDate === row.date)
+                      ? { departureDate: date, departureTime: date ? row.departureTime || '' : '' } : {}),
+                  })}
+                  onTimeChange={(time) => updateStop(row, { time })}
+                />
+              </FieldSlot>
+              <FieldSlot label={t('tickets.stops.departure')}>
+                <DateTimePairField
+                  ariaLabel={t('tickets.stops.departure')}
+                  date={sharesReturnDeparture ? airportCode(returnDate) : row.departureDate || ''}
+                  time={sharesReturnDeparture ? airportCode(returnClock) : row.departureTime || ''}
+                  disabled={readOnly}
+                  className={controlClass}
+                  minuteStep={airportsFixed ? 5 : 1}
+                  earliest={departureFloor.day}
+                  busyDays={takenDays}
+                  busyHours={hoursFor(sharesReturnDeparture ? returnDate : row.departureDate)}
+                  earliestTime={routeEarliestClock(sharesReturnDeparture ? airportCode(returnDate) : row.departureDate || '', departureFloor)}
+                  onDateChange={(date) => {
+                    const clock = sharesReturnDeparture ? airportCode(returnClock) : row.departureTime || '';
+                    const time = date ? clockAfter(date, clock, departureFloor) : '';
+                    if (sharesReturnDeparture) {
+                      setValue('return_date', date, { shouldDirty: true, shouldValidate: true });
+                      setValue('return_time', time, { shouldDirty: true, shouldValidate: true });
+                    } else updateStop(row, { departureDate: date, departureTime: time });
+                  }}
+                  onTimeChange={(time) => sharesReturnDeparture
+                    ? setValue('return_time', time, { shouldDirty: true, shouldValidate: true })
+                    : updateStop(row, { departureTime: time })}
+                />
+              </FieldSlot>
+            </div>
+            {position === 'outbound' && assignOnRoute && (
+              <AirportPeople
+                pointId={`stop:${index}`}
+                people={people}
+                points={peoplePoints}
+                readOnly={readOnly}
+                onToggle={(personId, on) => togglePerson(`stop:${index}`, personId, on)}
+              />
+            )}
+            {row.airport && [previousAirport, nextAirport].includes(row.airport) && (
+              <small className="block text-destructive" role="alert">{t('tickets.route.sameAirport')}</small>
+            )}
+            {routeFallsBefore(row.date, row.time, boundFloor(stopFloors[index] ?? originMoment)) && (
+              <small className="block text-destructive">{t('tickets.route.before')}</small>
+            )}
+          </div>
+          );
+        })}
+        {editable && (
+          <div className="flex items-center gap-2 py-0.5">
+            <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden />
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className={cn('h-auto min-h-9 shrink whitespace-normal rounded-md px-2 text-center font-medium text-muted-foreground hover:text-foreground', comfortable && 'min-h-11 text-sm')}
+              aria-label={`${t('tickets.stops.add')} · ${label}`}
+              onClick={() => commit([...stops, { airport: '', date: '', time: '', position, draftId: crypto.randomUUID() }])}
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              {t('tickets.stops.add')} · {label}
+            </Button>
+            <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const timeNotice =
     typeof errors.departure_time?.message === 'string' ? errors.departure_time.message : '';
   const hoistedNotice = clashes.length === 0 && timeNotice.includes(' ');
 
   return (
-    <div className="grid gap-5 rounded-md border border-border p-3">
-      <section className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-5 rounded-md border border-border p-2 sm:p-3">
+      <section className="grid min-w-0 grid-cols-1 gap-4">
       <p className="label-strip">{t('tickets.route.outbound')}</p>
-      <p className="text-sm text-muted-foreground">{t('tickets.route.timesLater')}</p>
+      <p
+        className={cn(
+          'text-sm',
+          airportsFixed ? 'font-medium text-foreground' : 'text-muted-foreground',
+        )}
+        data-testid={airportsFixed ? 'confirm-clocks-hint' : undefined}
+      >
+        {t(airportsFixed ? 'tickets.route.confirmClocks' : 'tickets.route.timesLater')}
+      </p>
       <div>
         <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
           {t('tickets.route.origin')}
         </p>
-        <div className="grid gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2">
           <div>
             <span className="mb-1 block text-xs text-muted-foreground">
               {t('tickets.route.airport')}
@@ -528,6 +850,7 @@ export function RouteEditor({
                 stamp({ origin: code });
               },
               t('tickets.route.origin'),
+              firstAirport('outbound') || destinationCode,
             )}
             {towerNote(typeof origin === 'string' ? origin : '')}
             {assignLegs && legList('out')}
@@ -541,60 +864,20 @@ export function RouteEditor({
               />
             )}
           </div>
-          <div className="grid grid-cols-2 items-end gap-2">
-            <FieldSlot label={t('tickets.route.date')}>
-              <Controller
-                name="date"
-                control={control}
-                render={({ field, fieldState }) => (
-                  <div>
-                    <DateTimeField
-                      kind="date"
-                      earliest={earliestDay}
-                      ariaLabel={t('tickets.route.date')}
-                      value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={readOnly}
-                      className={controlClass}
-                      busyDays={takenDays}
-                      onChange={field.onChange}
-                    />
-                    {fieldState.error && (
-                      <small className="mt-1 block text-destructive">
-                        {t(fieldState.error.message ?? 'errors.invalid')}
-                      </small>
-                    )}
-                    {isPastOperationDay(field.value, caracasDayKey(new Date())) && (
-                      <small className="mt-1 block text-destructive">{t('tickets.route.pastDate')}</small>
-                    )}
-                  </div>
-                )}
-              />
-            </FieldSlot>
-            <FieldSlot label={t('tickets.route.time')}>
-              <Controller
-                name="departure_time"
-                control={control}
-                render={({ field, fieldState }) => (
-                  <div>
-                    <DateTimeField
-                      kind="time"
-                      ariaLabel={t('tickets.route.time')}
-                      value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={readOnly}
-                      className={controlClass}
-                      busyHours={hoursFor(departureDate)}
-                      onChange={field.onChange}
-                    />
-                    {fieldState.error && !String(fieldState.error.message ?? '').includes(' ') && (
-                      <small className="mt-1 block text-destructive">
-                        {t(fieldState.error.message ?? 'errors.invalid')}
-                      </small>
-                    )}
-                  </div>
-                )}
-              />
-            </FieldSlot>
-          </div>
+          {clockPair({
+            dateName: 'date',
+            timeName: 'departure_time',
+            dateLabel: t('tickets.route.date'),
+            timeLabel: t('tickets.route.time'),
+            earliest: earliestDay,
+            busyDays: takenDays,
+            busyHours: hoursFor(departureDate),
+            timeErrorFilter: (message) => !message.includes(' '),
+            dateExtra: (value) =>
+              !actualRoute && isPastOperationDay(value, caracasDayKey(new Date())) ? (
+                <small className="mt-1 block text-destructive">{t('tickets.route.pastDate')}</small>
+              ) : null,
+          })}
           {booking.loading && (
             <p className="text-sm text-muted-foreground">{t('tickets.busy.checking')}</p>
           )}
@@ -650,11 +933,13 @@ export function RouteEditor({
         )}
       </div>
 
+      {renderStops('outbound')}
+
       <div>
         <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
           {t('tickets.route.destination')}
         </p>
-        <div className="grid gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2">
           <div>
             <span className="mb-1 block text-xs text-muted-foreground">
               {t('tickets.route.airport')}
@@ -670,6 +955,7 @@ export function RouteEditor({
                     stamp({ destination: code });
                   },
                   t('tickets.route.destination'),
+                  [lastAirport('outbound') || originCode, firstAirport('after_destination')],
                 )
               }
             />
@@ -684,49 +970,28 @@ export function RouteEditor({
               />
             )}
           </div>
-          <div className="grid grid-cols-2 items-end gap-2">
-            <FieldSlot label={t('tickets.route.returnArrivalDate')}>
-              <Controller
-                name="destination_date"
-                control={control}
-                render={({ field }) => (
-                  <DateTimeField
-                    kind="date"
-                    earliest={destinationBound.day}
-                    ariaLabel={`${t('tickets.route.destination')} · ${t('tickets.route.returnArrivalDate')}`}
-                    value={typeof field.value === 'string' ? field.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    busyDays={takenDays}
-                    onChange={(date) => {
-                      field.onChange(date);
-                      const clock = typeof destinationClock === 'string' ? destinationClock : '';
-                      const next = clockAfter(date, clock, destinationBound);
-                      if (next !== clock) setValue('destination_time', next, { shouldDirty: true, shouldValidate: true });
-                    }}
-                  />
-                )}
-              />
-            </FieldSlot>
-            <FieldSlot label={t('tickets.route.returnArrivalTime')}>
-              <Controller
-                name="destination_time"
-                control={control}
-                render={({ field }) => (
-                  <DateTimeField
-                    kind="time"
-                    ariaLabel={`${t('tickets.route.destination')} · ${t('tickets.route.returnArrivalTime')}`}
-                    value={typeof field.value === 'string' ? field.value : ''}
-                    disabled={readOnly}
-                    className={controlClass}
-                    busyHours={hoursFor(destinationDate)}
-                    earliestTime={routeEarliestClock(typeof destinationDate === 'string' ? destinationDate : '', destinationBound)}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-            </FieldSlot>
-          </div>
+          {clockPair({
+            dateName: 'destination_date',
+            timeName: 'destination_time',
+            dateLabel: t('tickets.route.returnArrivalDate'),
+            timeLabel: t('tickets.route.returnArrivalTime'),
+            earliest: destinationBound.day,
+            busyDays: takenDays,
+            busyHours: hoursFor(destinationDate),
+            earliestTime: routeEarliestClock(
+              typeof destinationDate === 'string' ? destinationDate : '',
+              destinationBound,
+            ),
+            onDateChange: (date, setTime) => {
+              if (!date) {
+                setTime('');
+                return;
+              }
+              const clock = typeof destinationClock === 'string' ? destinationClock : '';
+              const next = clockAfter(date, clock, destinationBound);
+              if (next !== clock) setTime(next);
+            },
+          })}
           <p className="text-xs text-muted-foreground">{t('tickets.route.returnArrivalHint')}</p>
           {routeFallsBefore(
             typeof destinationDate === 'string' ? destinationDate : '',
@@ -740,78 +1005,32 @@ export function RouteEditor({
           </small>
         )}
         {showOvernight && (
-          <div className="mt-3 grid gap-3">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <FieldSlot label={t('tickets.route.overnightFrom')}>
-                <Controller
-                  name="overnight_from"
-                  control={control}
-                  render={({ field }) => (
-                    <DateTimeField
-                      kind="date"
-                      earliest={overnightBound.day}
-                      ariaLabel={t('tickets.route.overnightFrom')}
-                      value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={overnightLocked}
-                      className={controlClass}
-                      onChange={field.onChange}
-                    />
-                  )}
-                />
-              </FieldSlot>
-              <FieldSlot label={t('tickets.route.time')}>
-                <Controller
-                  name="overnight_from_time"
-                  control={control}
-                  render={({ field }) => (
-                    <DateTimeField
-                      kind="time"
-                      ariaLabel={t('tickets.route.overnightFromTime')}
-                      value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={overnightLocked}
-                      className={controlClass}
-                      onChange={field.onChange}
-                    />
-                  )}
-                />
-              </FieldSlot>
-              <FieldSlot label={t('tickets.route.overnightUntil')}>
-                <Controller
-                  name="overnight_until"
-                  control={control}
-                  render={({ field }) => (
-                    <DateTimeField
-                      kind="date"
-                      earliest={overnightUntilBound.day}
-                      ariaLabel={t('tickets.route.overnightUntil')}
-                      value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={overnightLocked}
-                      className={controlClass}
-                      onChange={field.onChange}
-                    />
-                  )}
-                />
-              </FieldSlot>
-              <FieldSlot label={t('tickets.route.time')}>
-                <Controller
-                  name="overnight_until_time"
-                  control={control}
-                  render={({ field }) => (
-                    <DateTimeField
-                      kind="time"
-                      ariaLabel={t('tickets.route.overnightUntilTime')}
-                      value={typeof field.value === 'string' ? field.value : ''}
-                      disabled={overnightLocked}
-                      className={controlClass}
-                      earliestTime={routeEarliestClock(
-                        typeof overnightUntil === 'string' ? overnightUntil : '',
-                        overnightUntilBound,
-                      )}
-                      onChange={field.onChange}
-                    />
-                  )}
-                />
-              </FieldSlot>
+          <div className="mt-3 grid min-w-0 grid-cols-1 gap-3">
+            <div>
+              <p className="mb-1 text-xs text-muted-foreground">{t('tickets.route.overnightFrom')}</p>
+              {clockPair({
+                dateName: 'overnight_from',
+                timeName: 'overnight_from_time',
+                dateLabel: t('tickets.route.overnightFrom'),
+                timeLabel: t('tickets.route.overnightFromTime'),
+                earliest: overnightBound.day,
+                disabled: overnightLocked,
+              })}
+            </div>
+            <div>
+              <p className="mb-1 text-xs text-muted-foreground">{t('tickets.route.overnightUntil')}</p>
+              {clockPair({
+                dateName: 'overnight_until',
+                timeName: 'overnight_until_time',
+                dateLabel: t('tickets.route.overnightUntil'),
+                timeLabel: t('tickets.route.overnightUntilTime'),
+                earliest: overnightUntilBound.day,
+                earliestTime: routeEarliestClock(
+                  typeof overnightUntil === 'string' ? overnightUntil : '',
+                  overnightUntilBound,
+                ),
+                disabled: overnightLocked,
+              })}
             </div>
             <Controller
               name="exclusive_hold"
@@ -833,109 +1052,17 @@ export function RouteEditor({
         )}
       </div>
       </section>
+      {renderStops('after_destination')}
 
-      {showStops && (
-        <div>
-          <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
-            {t('tickets.route.stops')}
-          </p>
-          <div className="grid gap-2">
-            {stops.map((row, index) => (
-              <div key={index} className="grid gap-2">
-                {airportSelect(
-                  row.airport,
-                  (code) => {
-                    const next = stops.slice();
-                    next[index] = { ...row, airport: code };
-                    commit(next);
-                  },
-                  t('tickets.stops.airport'),
-                )}
-                {towerNote(row.airport)}
-                {assignOnRoute && (
-                  <AirportPeople
-                    pointId={`stop:${index}`}
-                    people={people}
-                    points={peoplePoints}
-                    readOnly={readOnly}
-                    onToggle={(personId, on) => togglePerson(`stop:${index}`, personId, on)}
-                  />
-                )}
-                <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
-                  <FieldSlot label={t('tickets.route.stopDate')}>
-                    <DateTimeField
-                      kind="date"
-                      earliest={boundFloor(stopFloors[index] ?? originMoment).day}
-                      ariaLabel={t('tickets.route.stopDate')}
-                      value={row.date}
-                      disabled={readOnly}
-                      className={controlClass}
-                      busyDays={takenDays}
-                      onChange={(date) => {
-                        const floor = boundFloor(stopFloors[index] ?? originMoment);
-                        const next = stops.slice();
-                        next[index] = { ...row, date, time: clockAfter(date, row.time, floor) };
-                        commit(next);
-                      }}
-                    />
-                  </FieldSlot>
-                  <FieldSlot label={t('tickets.route.stopTime')}>
-                    <DateTimeField
-                      kind="time"
-                      ariaLabel={t('tickets.route.stopTime')}
-                      value={row.time}
-                      disabled={readOnly}
-                      className={controlClass}
-                      busyHours={hoursFor(row.date)}
-                      earliestTime={routeEarliestClock(row.date, boundFloor(stopFloors[index] ?? originMoment))}
-                      onChange={(time) => {
-                        const next = stops.slice();
-                        next[index] = { ...row, time };
-                        commit(next);
-                      }}
-                    />
-                  </FieldSlot>
-                  {!readOnly && (
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t('tickets.stops.remove')}
-                      onClick={() => commit(stops.filter((_, item) => item !== index))}
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  )}
-                </div>
-                {routeFallsBefore(row.date, row.time, boundFloor(stopFloors[index] ?? originMoment)) && (
-                  <small className="block text-destructive">{t('tickets.route.before')}</small>
-                )}
-              </div>
-            ))}
-            {!readOnly && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={cn('w-fit', comfortable && 'h-11 text-base')}
-                onClick={() => commit([...stops, { airport: '', date: '', time: '' }])}
-              >
-                <Plus className="h-4 w-4" />
-                {t('tickets.stops.add')}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      {!hideAlternates && (
+      {!hideAlternates && (!alternatesReadOnly || alternates.some((row) => row.airport.trim())) && (
       <div>
         <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
           {t('tickets.route.alternates')}
         </p>
         <p className="mb-2 text-xs text-muted-foreground">{t('tickets.route.alternateHint')}</p>
-        <div className="grid gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2">
           {alternates.map((row, index) => (
-            <div key={`alt-${index}`} className="grid gap-2">
+            <div key={`alt-${index}`} className="grid min-w-0 grid-cols-1 gap-2">
               {airportSelect(
                 row.airport,
                 (code) => {
@@ -948,37 +1075,35 @@ export function RouteEditor({
                 alternatesReadOnly,
               )}
               {towerNote(row.airport)}
-              <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
-                <FieldSlot label={t('tickets.route.date')}>
-                  <DateTimeField
-                    kind="date"
-                    earliest={alternateBound.day}
-                    ariaLabel={`${t('tickets.route.alternates')} · ${t('tickets.route.date')}`}
-                    value={row.date}
-                    disabled={alternatesReadOnly}
-                    className={controlClass}
-                    onChange={(date) => {
-                      const next = alternates.slice();
-                      next[index] = { ...row, date, time: clockAfter(date, row.time, alternateBound) };
-                      commitAlternates(next);
-                    }}
-                  />
-                </FieldSlot>
-                <FieldSlot label={t('tickets.route.time')}>
-                  <DateTimeField
-                    kind="time"
-                    earliestTime={routeEarliestClock(row.date, alternateBound)}
-                    ariaLabel={`${t('tickets.route.alternates')} · ${t('tickets.route.time')}`}
-                    value={row.time}
-                    disabled={alternatesReadOnly}
-                    className={controlClass}
-                    onChange={(time) => {
-                      const next = alternates.slice();
-                      next[index] = { ...row, time };
-                      commitAlternates(next);
-                    }}
-                  />
-                </FieldSlot>
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <FieldSlot label={t('tickets.route.dateTime')}>
+                    <DateTimePairField
+                      ariaLabel={`${t('tickets.route.alternates')} · ${t('tickets.route.dateTime')}`}
+                      date={row.date}
+                      time={row.time}
+                      disabled={alternatesReadOnly}
+                      className={controlClass}
+                      minuteStep={airportsFixed ? 5 : 1}
+                      earliest={alternateBound.day}
+                      earliestTime={routeEarliestClock(row.date, alternateBound)}
+                      onDateChange={(date) => {
+                        const next = alternates.slice();
+                        next[index] = {
+                          ...row,
+                          date,
+                          time: date ? clockAfter(date, row.time, alternateBound) : '',
+                        };
+                        commitAlternates(next);
+                      }}
+                      onTimeChange={(time) => {
+                        const next = alternates.slice();
+                        next[index] = { ...row, time };
+                        commitAlternates(next);
+                      }}
+                    />
+                  </FieldSlot>
+                </div>
                 {!alternatesReadOnly && (
                   <Button
                     type="button"
@@ -1009,83 +1134,61 @@ export function RouteEditor({
       </div>
       )}
       {showReturn && (
-        <section className="grid gap-3 border-t border-border pt-4">
+        <section className="grid min-w-0 grid-cols-1 gap-3 border-t border-border pt-4">
           <p className="label-strip">{t('tickets.route.returnLeg')}</p>
-          <div className="grid gap-4">
+          <div className="grid min-w-0 grid-cols-1 gap-4">
             <div>
               <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
                 {t('tickets.route.returnOrigin')}
               </p>
               {airportSelect(
-                (typeof returnOrigin === 'string' && returnOrigin) ||
-                  (typeof destination === 'string' ? destination : ''),
+                returnOriginCode,
                 (code) => setValue('return_origin', code, { shouldDirty: true, shouldValidate: true }),
                 t('tickets.route.returnOrigin'),
+                firstAirport('return') || returnArrivalCode,
               )}
-              {towerNote(
-                (typeof returnOrigin === 'string' && returnOrigin) ||
-                  (typeof destination === 'string' ? destination : ''),
-              )}
+              {towerNote(returnOriginCode)}
               <p className="mt-1 text-xs text-muted-foreground">{t('tickets.route.returnOriginLocked')}</p>
-              <div className="mt-2 grid grid-cols-2 items-end gap-2">
-                <FieldSlot label={t('tickets.route.date')}>
-                  <Controller
-                    name="return_date"
-                    control={control}
-                    render={({ field }) => (
-                      <DateTimeField
-                        kind="date"
-                        earliest={returnBound.day}
-                        ariaLabel={t('tickets.route.returnDate')}
-                        value={typeof field.value === 'string' ? field.value : ''}
-                        disabled={readOnly}
-                        className={controlClass}
-                        busyDays={takenDays}
-                        onChange={(date) => {
-                          field.onChange(date);
-                          const clock = typeof returnClock === 'string' ? returnClock : '';
-                          const next = clockAfter(date, clock, returnBound);
-                          if (next !== clock) setValue('return_time', next, { shouldDirty: true, shouldValidate: true });
-                          const arrivalDay = typeof returnArrivalDate === 'string' ? returnArrivalDate : '';
-                          const arrivalClock = typeof returnArrivalClock === 'string' ? returnArrivalClock : '';
-                          const floor = boundFloor(laterRouteMoment(returnFloor, momentOf(date, next)));
-                          const kept = clockAfter(arrivalDay, arrivalClock, floor);
-                          if (kept !== arrivalClock) {
-                            setValue('return_arrival_time', kept, { shouldDirty: true, shouldValidate: true });
-                          }
-                        }}
-                      />
-                    )}
-                  />
-                </FieldSlot>
-                <FieldSlot label={t('tickets.route.time')}>
-                  <Controller
-                    name="return_time"
-                    control={control}
-                    render={({ field }) => (
-                      <DateTimeField
-                        kind="time"
-                        ariaLabel={t('tickets.route.return')}
-                        value={typeof field.value === 'string' ? field.value : ''}
-                        disabled={readOnly}
-                        className={controlClass}
-                        busyHours={hoursFor(returnDate)}
-                        earliestTime={routeEarliestClock(typeof returnDate === 'string' ? returnDate : '', returnBound)}
-                        onChange={(clock) => {
-                          field.onChange(clock);
-                          const day = typeof returnDate === 'string' ? returnDate : '';
-                          const arrivalDay = typeof returnArrivalDate === 'string' ? returnArrivalDate : '';
-                          const arrivalClock = typeof returnArrivalClock === 'string' ? returnArrivalClock : '';
-                          const floor = boundFloor(laterRouteMoment(returnFloor, momentOf(day, clock)));
-                          const kept = clockAfter(arrivalDay, arrivalClock, floor);
-                          if (kept !== arrivalClock) {
-                            setValue('return_arrival_time', kept, { shouldDirty: true, shouldValidate: true });
-                          }
-                        }}
-                      />
-                    )}
-                  />
-                </FieldSlot>
+              <div className="mt-2">
+                {clockPair({
+                  dateName: 'return_date',
+                  timeName: 'return_time',
+                  dateLabel: t('tickets.route.date'),
+                  timeLabel: t('tickets.route.time'),
+                  earliest: returnBound.day,
+                  busyDays: takenDays,
+                  busyHours: hoursFor(returnDate),
+                  earliestTime: routeEarliestClock(
+                    typeof returnDate === 'string' ? returnDate : '',
+                    returnBound,
+                  ),
+                  onDateChange: (date, setTime) => {
+                    if (!date) {
+                      setTime('');
+                      return;
+                    }
+                    const clock = typeof returnClock === 'string' ? returnClock : '';
+                    const next = clockAfter(date, clock, returnBound);
+                    if (next !== clock) setTime(next);
+                    const arrivalDay = typeof returnArrivalDate === 'string' ? returnArrivalDate : '';
+                    const arrivalClock = typeof returnArrivalClock === 'string' ? returnArrivalClock : '';
+                    const floor = boundFloor(lastStopMoment('return', laterRouteMoment(returnFloor, momentOf(date, next))));
+                    const kept = clockAfter(arrivalDay, arrivalClock, floor);
+                    if (kept !== arrivalClock) {
+                      setValue('return_arrival_time', kept, { shouldDirty: true, shouldValidate: true });
+                    }
+                  },
+                  onTimeChange: (clock) => {
+                    const day = typeof returnDate === 'string' ? returnDate : '';
+                    const arrivalDay = typeof returnArrivalDate === 'string' ? returnArrivalDate : '';
+                    const arrivalClock = typeof returnArrivalClock === 'string' ? returnArrivalClock : '';
+                    const floor = boundFloor(lastStopMoment('return', laterRouteMoment(returnFloor, momentOf(day, clock))));
+                    const kept = clockAfter(arrivalDay, arrivalClock, floor);
+                    if (kept !== arrivalClock) {
+                      setValue('return_arrival_time', kept, { shouldDirty: true, shouldValidate: true });
+                    }
+                  },
+                })}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">{t('tickets.route.returnDepartureHint')}</p>
               {routeFallsBefore(
@@ -1095,85 +1198,51 @@ export function RouteEditor({
               ) && <small className="block text-destructive">{t('tickets.route.before')}</small>}
               {assignLegs && legList('back')}
             </div>
+            {renderStops('return')}
             <div>
               <p className={cn('mb-2 font-medium', comfortable ? 'text-base' : 'text-sm')}>
                 {privateReturn ? t('tickets.route.returnAirport') : t('tickets.route.returnDestination')}
               </p>
-              {privateReturn ? (
-                <Controller
-                  name="return_airport"
-                  control={control}
-                  render={({ field }) => (
-                    <>
-                      {airportSelect(
-                        typeof field.value === 'string' ? field.value : '',
-                        field.onChange,
-                        t('tickets.route.returnAirport'),
-                      )}
-                      {towerNote(typeof field.value === 'string' ? field.value : '')}
-                    </>
-                  )}
-                />
-              ) : (
-                <Controller
-                  name="return_destination"
-                  control={control}
-                  render={({ field }) =>
-                    airportSelect(
-                      typeof field.value === 'string' ? field.value : '',
-                      field.onChange,
-                      t('tickets.route.returnDestination'),
-                      (typeof returnOrigin === 'string' && returnOrigin) ||
-                        (typeof destination === 'string' ? destination : ''),
-                    )
+              {airportSelect(
+                returnArrivalCode,
+                (code) => {
+                  const activeKey = privateReturn ? 'return_airport' : 'return_destination';
+                  const legacyKey = privateReturn ? 'return_destination' : 'return_airport';
+                  setValue(activeKey, code, { shouldDirty: true, shouldValidate: true });
+                  if (getValues(legacyKey)) {
+                    setValue(legacyKey, '', { shouldDirty: true, shouldValidate: true });
                   }
-                />
+                },
+                privateReturn ? t('tickets.route.returnAirport') : t('tickets.route.returnDestination'),
+                [lastAirport('return') || returnOriginCode, firstAirport('after_return')],
               )}
+              {towerNote(returnArrivalCode)}
               <p className="mt-1 text-xs text-muted-foreground">
                 {privateReturn ? t('tickets.route.returnAirportHint') : t('tickets.route.returnDestinationHint')}
               </p>
-              <div className="mt-2 grid grid-cols-2 items-end gap-2">
-                <FieldSlot label={t('tickets.route.returnArrivalDate')}>
-                  <Controller
-                    name="return_arrival_date"
-                    control={control}
-                    render={({ field }) => (
-                      <DateTimeField
-                        kind="date"
-                        earliest={arrivalBound.day}
-                        ariaLabel={t('tickets.route.returnArrivalDate')}
-                        value={typeof field.value === 'string' ? field.value : ''}
-                        disabled={readOnly}
-                        className={controlClass}
-                        busyDays={takenDays}
-                        onChange={(date) => {
-                          field.onChange(date);
-                          const clock = typeof returnArrivalClock === 'string' ? returnArrivalClock : '';
-                          const next = clockAfter(date, clock, arrivalBound);
-                          if (next !== clock) setValue('return_arrival_time', next, { shouldDirty: true, shouldValidate: true });
-                        }}
-                      />
-                    )}
-                  />
-                </FieldSlot>
-                <FieldSlot label={t('tickets.route.returnArrivalTime')}>
-                  <Controller
-                    name="return_arrival_time"
-                    control={control}
-                    render={({ field }) => (
-                      <DateTimeField
-                        kind="time"
-                        ariaLabel={t('tickets.route.returnArrivalTime')}
-                        value={typeof field.value === 'string' ? field.value : ''}
-                        disabled={readOnly}
-                        className={controlClass}
-                        busyHours={hoursFor(returnArrivalDate)}
-                        earliestTime={routeEarliestClock(typeof returnArrivalDate === 'string' ? returnArrivalDate : '', arrivalBound)}
-                        onChange={field.onChange}
-                      />
-                    )}
-                  />
-                </FieldSlot>
+              <div className="mt-2">
+                {clockPair({
+                  dateName: 'return_arrival_date',
+                  timeName: 'return_arrival_time',
+                  dateLabel: t('tickets.route.returnArrivalDate'),
+                  timeLabel: t('tickets.route.returnArrivalTime'),
+                  earliest: arrivalBound.day,
+                  busyDays: takenDays,
+                  busyHours: hoursFor(returnArrivalDate),
+                  earliestTime: routeEarliestClock(
+                    typeof returnArrivalDate === 'string' ? returnArrivalDate : '',
+                    arrivalBound,
+                  ),
+                  onDateChange: (date, setTime) => {
+                    if (!date) {
+                      setTime('');
+                      return;
+                    }
+                    const clock = typeof returnArrivalClock === 'string' ? returnArrivalClock : '';
+                    const next = clockAfter(date, clock, arrivalBound);
+                    if (next !== clock) setTime(next);
+                  },
+                })}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">{t('tickets.route.returnArrivalHint')}</p>
               {routeFallsBefore(
@@ -1185,6 +1254,7 @@ export function RouteEditor({
           </div>
         </section>
       )}
+      {showReturn && renderStops('after_return')}
       {routeIssue && (
         <p className="text-xs text-destructive" role="alert">
           {t(routeIssue.key, { n: routeIssue.n ?? 1 })}

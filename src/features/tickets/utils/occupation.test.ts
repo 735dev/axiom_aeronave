@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aircraftSpansMs,
   busyDays,
   busyHours,
   describeClashes,
@@ -48,6 +49,16 @@ describe('occupation', () => {
     const next = occupationMs({ date: day, departure_time: '10:00' });
     expect(overlaps(first!, next!)).toBe(false);
     expect(overlaps(first!, occupationMs({ date: day, departure_time: '09:59' })!)).toBe(true);
+  });
+
+  it('extends the occupation through a stop after the return', () => {
+    const payload = {
+      date: day, departure_time: '08:00', destination_date: day, destination_time: '09:00',
+      return_date: day, return_time: '11:00', return_arrival_date: day, return_arrival_time: '12:00',
+      stops: `SVBC ${day} 13:00 @after_return`,
+    };
+    expect(occupationMs(payload)?.[1]).toBe(Date.UTC(2026, 11, 20, 13));
+    expect(aircraftSpansMs(payload)[0]?.[1]).toBe(Date.UTC(2026, 11, 20, 13));
   });
 
   it('marks every day the flight touches and only the hours it covers', () => {

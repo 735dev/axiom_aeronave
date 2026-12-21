@@ -1,18 +1,21 @@
 import { useState, type ReactNode } from 'react';
-import { Check, CircleSlash, X } from 'lucide-react';
-import { Decision, DecisionValue, FieldDef, StepDef } from '../types/ticket.types';
+import { Check, ChevronDown, CircleSlash, X } from 'lucide-react';
+import { Attachment, Decision, DecisionValue, FieldDef, StepDef } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { decideStep } from '../api/ticketsApi';
 import {
   blockedByEarlierRoleStep,
   blockedByEarlierStep,
   fieldsForPlanning,
+  fieldsForRequirements,
   groupStepFields,
   sharesOperationalStep,
 } from '../utils/stepFields';
 import { inacAttachmentIssue, isTruthyGate, reportArrivalIssue, withoutFboOnlyFields } from '../utils/operationRules';
 import { DynamicForm } from './DynamicForm';
 import { StepFields } from './StepFields';
+import { AttachmentsPanel } from './AttachmentsPanel';
+import { useCan } from '@/shared/hooks/useCan';
 import { Button } from '@/shared/components/ui/button';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { Select } from '@/shared/components/ui/select';
@@ -54,9 +57,10 @@ interface Props {
   /** Pasos que se ven, pero no se registran. El valor son las claves visibles. */
   quiet?: ReadonlyMap<string, readonly string[]>;
   /** Adjuntos del ticket. El permiso INAC no se registra sin uno. */
-  files?: readonly unknown[];
-  /** Manifiesto de quién viajó, debajo de la ruta de Planificación. */
-  planningExtra?: ReactNode;
+  files?: Attachment[];
+  parentArrival?: unknown;
+  /** Manifiesto de quién viajó, en el paso de confirmación de vuelo. */
+  manifestExtra?: ReactNode;
 }
 
 export function StepsTimeline({
@@ -75,16 +79,20 @@ export function StepsTimeline({
   sequential = false,
   startIndex = 0,
   quiet,
-  files,
-  planningExtra,
+  files = [],
+  parentArrival,
+  manifestExtra,
 }: Props) {
   const t = useT();
   const { user } = useAuth();
+  const { can } = useCan();
   const [active, setActive] = useState<StepDef | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const [decision, setDecision] = useState<DecisionValue>('done');
   const [observation, setObservation] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
+  /** Detalle del paso (ruta, formulario). Cerrado por defecto; el paso en curso se abre. */
+  const [detailOpen, setDetailOpen] = useState<Record<string, boolean>>({});
 
   const sorted = [...steps].sort((a, b) => a.sort_order - b.sort_order);
   const fieldsByStep = groupStepFields(fields, steps, typeCode);
@@ -100,7 +108,7 @@ export function StepsTimeline({
       step.role_code,
       Boolean(step.requires_signature),
     );
-    return isMine || crewShare || canDecideAny;
+    return isMine || crewShare || (canDecideAny && can('tickets.edit'));
   };
   const decided = new Set(decisions.map((item) => item.step_code));
   const waitsEarlier = (step: (typeof sorted)[number]) =>
@@ -118,12 +126,21 @@ export function StepsTimeline({
       ? firstPending.code
       : null);
 
+  const receiptTypes: Record<string, string> = {
+    dosa_payment_file: 'pago_dosa',
+    fuel_slip_file: 'soporte_combustible',
+    per_diem_invoice: 'factura_viaticos',
+    cost_invoice: 'factura_suministros',
+  };
+  const selectedFbo = isTruthyGate(payload.fbo_processed) && Boolean(payload.fbo_name);
   const blockedReason = (step: StepDef, values?: DynamicValues): string | null => {
     if (typeCode === 'inac_permit' && inacAttachmentIssue(files?.length ?? 0)) {
       return 'tickets.inac.needAttachment';
     }
-    if (typeCode === 'technical_report' && step.code === 'report') {
-      const arrival = values?.actual_arrival ?? payload.actual_arrival;
+    if ((typeCode === 'technical_report' && step.code === 'report') ||
+        (typeCode === 'operation' && step.code === 'requirements')) {
+      const recorded = values && 'actual_arrival' in values ? values.actual_arrival : payload.actual_arrival;
+      const arrival = recorded || parentArrival;
       const issue = reportArrivalIssue(true, arrival);
       if (issue) return issue;
     }
@@ -186,13 +203,43 @@ export function StepsTimeline({
           const Icon = taken ? ICONS[taken.decision] : null;
           const quietKeys = quiet?.get(step.code);
           const allowed = canAct(step) && !quietKeys;
-          const ownFields = withoutFboOnlyFields(fieldsByStep.get(step.code) ?? [], payload.fbo_processed).filter(
-            (field) => !quietKeys || quietKeys.includes(field.key),
+          const ownFields = withoutFboOnlyFields(fieldsByStep.get(step.code) ?? [], selectedFbo).filter(
+            (field) => !quietKeys || quietKeys.length === 0 || quietKeys.includes(field.key),
           );
           const planning = step.code === 'planning';
-          const stepFields = planning ? fieldsForPlanning(fields, ownFields) : ownFields;
+          const requirements = step.code === 'requirements';
+          const stepFields = planning
+            ? fieldsForPlanning(fields, ownFields)
+            : requirements
+              ? fieldsForRequirements(fields, ownFields)
+              : ownFields;
+          const receiptFields = typeCode === 'operation'
+            ? ownFields.filter((field) => field.type === 'file' && receiptTypes[field.key])
+            : [];
           const isLater = !taken && waitsEarlier(step);
           const showingForm = openCode === step.code && stepFields.length > 0 && allowed && !isLater;
+          const hasDetail =
+            Boolean(planning && !quietKeys) ||
+            (step.code === 'ground' && !selectedFbo) ||
+            (planning && !showingForm && stepFields.length > 0) ||
+            Boolean(quietKeys && !planning && stepFields.length > 0) ||
+            showingForm ||
+            Boolean(requirements && manifestExtra) ||
+            Boolean(receiptFields.length) ||
+            Boolean(stepFields.some((field) => payload[field.key] !== undefined)) ||
+            Boolean(taken?.observation) ||
+            Boolean(taken?.signature_url) ||
+            Boolean(taken?.signed && !taken.signature_url);
+          // Completo o no: el usuario abre/cierra. El paso en curso nace abierto.
+          const defaultOpen = showingForm;
+          const detailShown = detailOpen[step.code] ?? defaultOpen;
+          const toggleDetail = () => {
+            if (!hasDetail) return;
+            setDetailOpen((prev) => ({
+              ...prev,
+              [step.code]: !(prev[step.code] ?? defaultOpen),
+            }));
+          };
 
           return (
             <li key={step.id} className="py-3">
@@ -211,46 +258,48 @@ export function StepsTimeline({
               </span>
 
               <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2 text-sm">
-                  {step.name}
-                  {!step.required && (
-                    <span className="text-xs text-muted-foreground">({t('common.optional')})</span>
+                <button
+                  type="button"
+                  className={cn(
+                    'flex w-full min-w-0 items-start gap-2 text-left',
+                    hasDetail ? 'cursor-pointer' : 'cursor-default',
                   )}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {taken
-                    ? `${t(`tickets.decision.${taken.decision}`)} · ${taken.decided_by} · ${formatDateTime(taken.decided_at)}`
-                    : (step.responsible_area ?? step.role_name ?? t('tickets.anyRole'))}
-                </p>
-
-                {taken?.signed && !taken.signature_url && (
-                  <p
-                    data-testid="step-signed"
-                    className="mt-1.5 text-[10px] font-medium uppercase tracking-strip text-success"
-                  >
-                    {t('closing.stepSigned')}
-                  </p>
-                )}
-                {taken?.signature_url && (
-                  <figure className="mt-1.5 inline-flex flex-col items-start gap-1 rounded-lg border border-border bg-white p-2">
-                    <img
-                      src={taken.signature_url}
-                      alt={`${t('users.signatureOf')} ${taken.decided_by}`}
-                      className="h-10 w-auto max-w-[180px] object-contain"
+                  aria-expanded={hasDetail ? detailShown : undefined}
+                  aria-label={
+                    hasDetail
+                      ? detailShown
+                        ? t('tickets.stepCollapse')
+                        : t('tickets.stepExpand')
+                      : undefined
+                  }
+                  disabled={!hasDetail}
+                  onClick={toggleDetail}
+                >
+                  <span className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 text-sm">
+                      {step.name}
+                      {!step.required && (
+                        <span className="text-xs text-muted-foreground">({t('common.optional')})</span>
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {taken
+                        ? `${t(`tickets.decision.${taken.decision}`)} · ${taken.decided_by} · ${formatDateTime(taken.decided_at)}`
+                        : (step.responsible_area ?? step.role_name ?? t('tickets.anyRole'))}
+                    </p>
+                  </span>
+                  {hasDetail && (
+                    <ChevronDown
+                      className={cn(
+                        'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                        detailShown && 'rotate-180',
+                      )}
                     />
-                    <figcaption className="text-[10px] uppercase tracking-strip text-neutral-500">
-                      {taken.decided_by}
-                    </figcaption>
-                  </figure>
-                )}
-                {taken?.observation && (
-                  <p className="mt-1 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs">
-                    {taken.observation}
-                  </p>
-                )}
+                  )}
+                </button>
               </div>
 
-              {isLater && !showingForm && (
+              {isLater && !(showingForm && detailShown) && (
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {t(sequential ? 'tickets.stepWaitsPrevious' : 'tickets.stepWaits')}
                 </span>
@@ -258,7 +307,7 @@ export function StepsTimeline({
               {step.requires_signature && !allowed && canDecide && canDecideAny && (
                 <span className="shrink-0 text-xs text-muted-foreground">{t('tickets.signatureOwnRole')}</span>
               )}
-              {allowed && !showingForm && !isLater && (
+              {allowed && !isLater && !(showingForm && detailShown) && (
                 <Button
                   size="sm"
                   variant={taken ? 'ghost' : 'outline'}
@@ -266,6 +315,7 @@ export function StepsTimeline({
                   onClick={() => {
                     if (stepFields.length > 0) {
                       setOpened(step.code);
+                      setDetailOpen((prev) => ({ ...prev, [step.code]: true }));
                       return;
                     }
                     setActive(step);
@@ -281,64 +331,117 @@ export function StepsTimeline({
                 </Button>
               )}
               </div>
-              {step.code === 'planning' && !quietKeys && (
-                <p className="mt-2 pl-10 text-xs text-muted-foreground">{t('tickets.pilotFiles.hint')}</p>
-              )}
-              {step.code === 'ground' && !isTruthyGate(payload.fbo_processed) && (
-                <div className="mt-2 space-y-1 pl-10 text-xs text-muted-foreground">
-                  <p>{t('tickets.ground.costOnly')}</p>
-                  <p>{t('tickets.ground.towsNoInvoice')}</p>
+              {detailShown && (
+                <div className="mt-2">
+                  {taken?.signed && !taken.signature_url && (
+                    <p
+                      data-testid="step-signed"
+                      className="mt-1.5 pl-10 text-[10px] font-medium uppercase tracking-strip text-success"
+                    >
+                      {t('closing.stepSigned')}
+                    </p>
+                  )}
+                  {taken?.signature_url && (
+                    <figure className="mt-1.5 inline-flex flex-col items-start gap-1 rounded-lg border border-border bg-white p-2 pl-10">
+                      <img
+                        src={taken.signature_url}
+                        alt={`${t('users.signatureOf')} ${taken.decided_by}`}
+                        className="h-10 w-auto max-w-[180px] object-contain"
+                      />
+                      <figcaption className="text-[10px] uppercase tracking-strip text-neutral-500">
+                        {taken.decided_by}
+                      </figcaption>
+                    </figure>
+                  )}
+                  {taken?.observation && (
+                    <p className="mt-1 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs pl-10">
+                      {taken.observation}
+                    </p>
+                  )}
+                  {step.code === 'planning' && !quietKeys && (
+                    <p className="mt-2 pl-10 text-xs text-muted-foreground">{t('tickets.pilotFiles.hint')}</p>
+                  )}
+                  {step.code === 'ground' && !selectedFbo && (
+                    <div className="mt-2 space-y-1 pl-10 text-xs text-muted-foreground">
+                      <p>{t('tickets.ground.costOnly')}</p>
+                      <p>{t('tickets.ground.towsNoInvoice')}</p>
+                    </div>
+                  )}
+                  {planning && !showingForm && stepFields.length > 0 && (
+                    <div className="min-w-0 sm:pl-10" data-testid="planning-route">
+                      <DynamicForm
+                        fields={stepFields}
+                        defaultValues={payload}
+                        readOnly
+                        hideSubmit
+                        comfortable={comfortable}
+                        excludeTicketId={ticketId}
+                        fixedConditions
+                        onSubmit={() => undefined}
+                      />
+                    </div>
+                  )}
+                  {quietKeys && !planning && stepFields.length > 0 && (
+                    <div className="pl-10">
+                      <DynamicForm
+                        fields={stepFields}
+                        defaultValues={payload}
+                        readOnly
+                        hideSubmit
+                        comfortable={comfortable}
+                        onSubmit={() => undefined}
+                      />
+                    </div>
+                  )}
+                  {showingForm && (
+                    <div className="min-w-0 sm:pl-10" data-testid={planning ? 'planning-route' : undefined}>
+                      <StepFields
+                        fields={stepFields}
+                        payload={payload}
+                        readOnly={false}
+                        showPhotoHint={typeCode === 'technical_report' && stepFields.some((field) => field.key === 'photo')}
+                        isSubmitting={isSubmitting}
+                        serverErrors={serverErrors}
+                        comfortable={comfortable}
+                        bypassFieldEdit={canDecideAny}
+                        excludeTicketId={ticketId}
+                        fixedConditions={planning}
+                        actualRoute={requirements}
+                        submitLabel={
+                          canDecideAny && step.role_id && step.role_id !== user?.role_id
+                            ? 'tickets.decideAsAdmin'
+                            : 'tickets.decide'
+                        }
+                        onSubmit={(values) => void submitFields(step, values)}
+                      />
+                    </div>
+                  )}
+                  {!planning && !showingForm && !quietKeys && stepFields.length > 0 && (
+                    <div className="pl-10">
+                      <StepFields fields={stepFields} payload={payload} readOnly onSubmit={() => undefined} />
+                    </div>
+                  )}
+                  {receiptFields.map((field) => {
+                    const matching = files.filter((file) => file.document_type === receiptTypes[field.key]);
+                    if (!allowed && matching.length === 0) return null;
+                    return (
+                      <div key={field.key} className="mt-3 space-y-2 border-t border-border pt-3 pl-10">
+                        <p className="text-sm font-medium">{field.label}</p>
+                        <AttachmentsPanel
+                          ticketId={ticketId}
+                          files={matching}
+                          totalFiles={files.length}
+                          fieldKey={field.key}
+                          scan
+                          readOnly={!allowed}
+                          onUploaded={onDecided}
+                        />
+                      </div>
+                    );
+                  })}
+                  {requirements && manifestExtra ? <div className="mt-3 pl-10">{manifestExtra}</div> : null}
                 </div>
               )}
-              {planning && !showingForm && stepFields.length > 0 && (
-                <div className="pl-10" data-testid="planning-route">
-                  <DynamicForm
-                    fields={stepFields}
-                    defaultValues={payload}
-                    readOnly
-                    hideSubmit
-                    comfortable={comfortable}
-                    excludeTicketId={ticketId}
-                    fixedConditions
-                    onSubmit={() => undefined}
-                  />
-                </div>
-              )}
-              {quietKeys && !planning && stepFields.length > 0 && (
-                <div className="pl-10">
-                  <DynamicForm
-                    fields={stepFields}
-                    defaultValues={payload}
-                    readOnly
-                    hideSubmit
-                    comfortable={comfortable}
-                    onSubmit={() => undefined}
-                  />
-                </div>
-              )}
-              {showingForm && (
-                <div className="pl-10" data-testid={planning ? 'planning-route' : undefined}>
-                  <StepFields
-                    fields={stepFields}
-                    payload={payload}
-                    readOnly={false}
-                    showPhotoHint={stepFields.some((field) => field.type === 'file')}
-                    isSubmitting={isSubmitting}
-                    serverErrors={serverErrors}
-                    comfortable={comfortable}
-                    bypassFieldEdit={canDecideAny}
-                    excludeTicketId={ticketId}
-                    fixedConditions={planning}
-                    submitLabel={
-                      canDecideAny && step.role_id && step.role_id !== user?.role_id
-                        ? 'tickets.decideAsAdmin'
-                        : 'tickets.decide'
-                    }
-                    onSubmit={(values) => void submitFields(step, values)}
-                  />
-                </div>
-              )}
-              {planning && planningExtra ? <div className="mt-3 pl-10">{planningExtra}</div> : null}
             </li>
           );
         })}

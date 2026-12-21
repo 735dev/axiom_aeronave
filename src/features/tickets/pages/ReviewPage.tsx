@@ -1,6 +1,6 @@
 import { AttachmentImage } from '../components/AttachmentImage';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Check, FileWarning } from 'lucide-react';
 import { getPendingReviews, PendingReview, validateAttachment } from '../api/ticketsApi';
 import { ExtractedField } from '../types/ticket.types';
@@ -25,6 +25,10 @@ import { cn } from '@/shared/utils/cn';
  */
 export function ReviewPage() {
   const t = useT();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const ticketId = params.get('ticket_id') ?? undefined;
+  const fileId = params.get('file_id');
   const [items, setItems] = useState<PendingReview[]>([]);
   const [isLoading, setLoading] = useState(true);
   const [current, setCurrent] = useState(0);
@@ -59,11 +63,13 @@ export function ReviewPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await getPendingReviews({ limit: 50 });
-    if (res.ok) setItems(res.data.data);
-    else notify.fromApiError(res);
+    const res = await getPendingReviews({ limit: 50, ticket_id: ticketId });
+    if (res.ok) {
+      setItems(res.data.data);
+      setCurrent(Math.max(0, res.data.data.findIndex((item) => item.file.id === fileId)));
+    } else notify.fromApiError(res);
     setLoading(false);
-  }, []);
+  }, [ticketId, fileId]);
 
   useEffect(() => {
     void load();
@@ -101,6 +107,10 @@ export function ReviewPage() {
       return;
     }
     notify.toast.success(t('review.approved'));
+    if (ticketId) {
+      navigate(`/tickets/${ticketId}`);
+      return;
+    }
     setCurrent(0);
     void load();
   };
@@ -116,6 +126,7 @@ export function ReviewPage() {
           <h1 className="text-2xl font-extrabold">{t('review.title')}</h1>
           <p className="text-sm text-muted-foreground">{t('review.subtitle')}</p>
         </div>
+        {ticketId && <Button variant="outline" asChild><Link to={`/tickets/${ticketId}`}>{t('review.openTicket')}</Link></Button>}
         <span className="text-sm text-muted-foreground">
           <span className="data font-semibold text-foreground">{queue.length}</span>{' '}
           {t('review.pending')}

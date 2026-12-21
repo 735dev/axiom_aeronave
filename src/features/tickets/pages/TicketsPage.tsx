@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useTickets, useTicketTypes } from '../hooks/useTickets';
 import { TicketsList } from '../components/TicketsList';
@@ -19,56 +18,18 @@ import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
 import { useTypeAccess } from '@/shared/auth/typeAccess';
 
-type View = 'operations' | 'work' | 'mine';
-
-interface Props {
-  /** La misma pantalla sirve de bandeja general o de listado de operaciones. */
-  initialView?: View;
-}
-
-const VIEWS: View[] = ['operations', 'work', 'mine'];
-
-export function TicketsPage({ initialView = 'work' }: Props) {
+export function TicketsPage() {
   const t = useT();
-  const [params, setParams] = useSearchParams();
   const [creating, setCreating] = useState(false);
 
-  // La pestaña viaja en la URL junto con los filtros: al volver desde un
-  // expediente el usuario debe encontrar la pantalla como la dejó.
-  const fromUrl = params.get('vista') as View | null;
-  const view: View = fromUrl && VIEWS.includes(fromUrl) ? fromUrl : initialView;
-
-  const setView = (next: View) => {
-    setParams(
-      (prev) => {
-        const draft = new URLSearchParams(prev);
-        draft.set('vista', next);
-        // Cambiar de pestaña cambia el universo de tipos: los filtros del
-        // anterior no aplican y quedarían filtrando por algo invisible.
-        ['tipo', 'estado', 'abierto'].forEach((key) => draft.delete(key));
-        return draft;
-      },
-      { replace: true },
-    );
-  };
-
-  const fixed =
-    view === 'operations'
-      ? { is_root: true }
-      : view === 'mine'
-        ? // Incluye la operación raíz: la misión de un piloto ES su vuelo.
-          { mine: true, open: true }
-        : { is_root: false };
-
-  const tickets = useTickets(fixed);
+  // La lista es el trabajo (TK-). La operación se ve como contexto de cada ticket.
+  const tickets = useTickets({ is_root: false });
   const { types: allTypes } = useTicketTypes({ is_active: true });
   const aircraftOptions = useCatalogOptions('aircrafts');
   const { canForType } = useTypeAccess();
   const { canScoped } = useCan();
   const types = allTypes.filter((type) => canForType('view', type.code));
-  const creatableTypes = (view === 'operations' ? types.filter((x) => x.is_root) : types).filter(
-    (x) => canForType('create', x.code),
-  );
+  const creatableTypes = types.filter((x) => canForType('create', x.code));
 
   const exportColumns: CsvColumn<Ticket>[] = [
     { header: t('list.col.code'), value: (x) => x.code },
@@ -95,15 +56,13 @@ export function TicketsPage({ initialView = 'work' }: Props) {
         {canScoped(PERMISSIONS.ticketsCreate) && creatableTypes.length > 0 && (
           <Button onClick={() => setCreating(true)}>
             <Plus className="h-4 w-4" />
-            {view === 'operations' ? t('tickets.newOperation') : t('tickets.new')}
+            {t('tickets.new')}
           </Button>
         )}
       </header>
 
       <TicketFilters
-        view={view}
-        onViewChange={setView}
-        types={view === 'operations' ? types.filter((x) => x.is_root) : types.filter((x) => !x.is_root)}
+        types={types.filter((x) => !x.is_root)}
         search={tickets.search}
         filters={tickets.filters}
         onSearch={tickets.setSearch}
@@ -112,7 +71,7 @@ export function TicketsPage({ initialView = 'work' }: Props) {
         aircraftOptions={aircraftOptions}
         actions={
           <ExportButton
-            filename={view === 'operations' ? 'operaciones' : 'tickets'}
+            filename="tickets"
             columns={exportColumns}
             disabled={tickets.total === 0}
             load={() => fetchAllPages(getTickets, tickets.query)}

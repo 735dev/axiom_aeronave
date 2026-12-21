@@ -257,12 +257,16 @@ export interface Ticket {
   status_is_final: boolean;
   parent_id?: string;
   parent_code?: string;
+  /** Estado de la operación a la que pertenece; `expired` se marca en la lista. */
+  parent_status_code?: string;
+  parent_status_name?: string;
   assigned_role_id?: string;
   assigned_role_name?: string;
   /** Responsable puntual. Opcional: sin él, el ticket es de quien tenga el rol. */
   assigned_user_id?: string;
   assigned_user_name?: string;
   created_by: string;
+  created_by_id?: string | null;
   created_at: string;
   updated_at: string;
   due_at?: string;
@@ -360,12 +364,12 @@ export interface Passenger {
   needs_wheelchair?: boolean;
   has_minor_permit?: boolean;
   birth_record?: string;
-  documents?: { kind: string; number: string; label?: string | null; file_name?: string | null }[];
+  documents?: { kind: string; number: string; label?: string | null; file_name?: string | null; attachment_id?: string | null }[];
   travels_with_parents?: boolean | null;
   notarized_permit?: string;
   disability_note?: string;
   /** Manifiesto: lo marcan piloto y copiloto. */
-  traveled?: boolean;
+  traveled?: boolean | null;
   /** Aeropuerto donde se baja. Vacío: sigue hasta el destino final. */
   alights_at?: string;
   /** Aeropuerto donde se recoge. Vacío: el origen. */
@@ -484,6 +488,7 @@ export interface ClosingExpenseRow {
   /** Si el estado cuenta en los totales (un rechazado no). */
   counts: boolean;
   has_support: boolean;
+  support_required?: boolean;
 }
 
 export interface ClosingSupport {
@@ -503,6 +508,8 @@ export type ClosingBlockerKind =
   | 'pending_step'
   | 'unresolved_child'
   | 'expense_without_support'
+  | 'unassigned_receipt'
+  | 'missing_expense'
   | 'receipt_awaiting_validation'
   | 'signature';
 

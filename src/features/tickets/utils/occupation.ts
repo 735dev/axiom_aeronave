@@ -1,4 +1,5 @@
 /** Wall-clock occupation. The same rules as the API: a shared endpoint does not overlap. */
+import { parseStops, stopPosition, type StopPosition } from './operationRules';
 
 export interface BusyWindow {
   kind: string;
@@ -72,6 +73,23 @@ function stayEndMs(payload: Record<string, unknown>): number | null {
   return null;
 }
 
+function latestStopMs(payload: Record<string, unknown>, position?: StopPosition): number | null {
+  const fallback: Record<StopPosition, unknown> = {
+    outbound: payload.date,
+    after_destination: payload.destination_date || payload.date,
+    return: payload.return_date || payload.date,
+    after_return: payload.return_arrival_date || payload.return_date || payload.date,
+  };
+  const times = parseStops(payload.stops)
+    .filter((row) => !position || stopPosition(row) === position)
+    .flatMap((row) => [
+      stampMs(row.date || fallback[stopPosition(row)], row.time),
+      stampMs(row.departureDate || row.date || fallback[stopPosition(row)], row.departureTime),
+    ])
+    .filter((value): value is number => value != null);
+  return times.length ? Math.max(...times) : null;
+}
+
 /** Departure through return, otherwise through arrival. A stay holds the person until it ends. */
 export function occupationMs(payload: Record<string, unknown>): [number, number] | null {
   const start = stampMs(payload.date, payload.departure_time);
@@ -79,7 +97,9 @@ export function occupationMs(payload: Record<string, unknown>): [number, number]
   let end = returnEndMs(payload);
   if (end == null) end = stampMs(payload.destination_date, payload.destination_time);
   const stay = stayEndMs(payload);
+  const lastStop = latestStopMs(payload);
   if (stay != null && (end == null || stay > end)) end = stay;
+  if (lastStop != null && (end == null || lastStop > end)) end = lastStop;
   if (end == null || end <= start) end = start + 60_000;
   return [start, end];
 }
@@ -106,6 +126,8 @@ export function aircraftSpansMs(payload: Record<string, unknown>): [number, numb
   if (start == null) return [];
   let arrival = stampMs(payload.destination_date, payload.destination_time);
   if (arrival == null || arrival <= start) arrival = start + 60_000;
+  const outboundStop = latestStopMs(payload, 'outbound');
+  if (outboundStop != null && outboundStop > arrival) arrival = outboundStop;
   const departing = stampMs(payload.return_date, payload.return_time);
   const landing = stampMs(payload.return_arrival_date, payload.return_arrival_time);
   const returning = landing != null && (departing == null || landing > departing) ? landing : departing;
@@ -114,10 +136,14 @@ export function aircraftSpansMs(payload: Record<string, unknown>): [number, numb
   if (!hasRange || exclusive) {
     let end = stayEndMs(payload) ?? returning ?? arrival;
     if (returning != null && returning > end) end = returning;
+    const lastStop = latestStopMs(payload);
+    if (lastStop != null && lastStop > end) end = lastStop;
     if (end <= start) end = start + 60_000;
     return [[start, end]];
   }
   const spans: [number, number][] = [[start, arrival]];
+  const afterDestination = latestStopMs(payload, 'after_destination');
+  if (afterDestination != null && afterDestination > arrival) spans.push([arrival, afterDestination]);
   const opened = stampMs(payload.overnight_from, clockOf(payload.overnight_from_time, '00:00'));
   const closed = stayEndMs(payload);
   if (opened != null && closed != null && closed > opened) spans.push([opened, closed]);
@@ -126,6 +152,11 @@ export function aircraftSpansMs(payload: Record<string, unknown>): [number, numb
   } else if (returning != null && returning > start) {
     spans.push([returning, returning + 60_000]);
   }
+  const returnStop = latestStopMs(payload, 'return');
+  if (departing != null && returnStop != null && returnStop > departing) spans.push([departing, returnStop]);
+  const afterReturn = latestStopMs(payload, 'after_return');
+  const returnEnd = landing ?? returning ?? arrival;
+  if (afterReturn != null && afterReturn > returnEnd) spans.push([returnEnd, afterReturn]);
   return mergeSpans(spans);
 }
 

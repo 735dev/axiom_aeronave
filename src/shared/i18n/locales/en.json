@@ -108,9 +108,12 @@
     "pickYear": "Choose a year",
     "yearEmpty": "No year matches",
     "pickTime": "Choose a time",
+    "pickDateTime": "Choose date and time",
     "pickMonth": "Choose a month",
     "today": "Today",
+    "now": "Now",
     "clearValue": "Clear",
+    "ready": "Done",
     "prev": "Previous",
     "next": "Next",
     "hour": "Hour",
@@ -427,6 +430,11 @@
   "tickets": {
     "savedValueSuffix": "(previous value)",
     "stops": {
+      "arrival": "Stop arrival",
+      "departure": "Stop departure",
+      "startFrom": "Departure from {airport}",
+      "numbered": "Stop {n}",
+      "move": "Move",
       "add": "Add stop",
       "airport": "Stop airport",
       "remove": "Remove stop",
@@ -453,6 +461,8 @@
       "rest": "{count} continue to {airport}."
     },
     "route": {
+      "actualDeparture": "Actual departure",
+      "actualArrival": "Confirmed actual arrival",
       "origin": "Origin",
       "destination": "Destination",
       "airport": "Airport",
@@ -460,6 +470,9 @@
       "airportEmpty": "No airport matches",
       "date": "Date",
       "time": "Time",
+      "dateTime": "Date and time",
+      "pickDayStep": "1 · Day",
+      "pickTimeStep": "2 · Time",
       "originDate": "Departure date",
       "originTime": "Departure time",
       "destinationDate": "Arrival date",
@@ -488,13 +501,24 @@
       "overnightHint": "Between arrival and this start the aircraft is free for another flight. Exclusivity keeps it reserved until the end. The charge follows the rate card.",
       "overnightOrder": "The overnight stay ends before it starts.",
       "stops": "Stops",
+      "stopPosition": "Stop position",
+      "stopPositions": {
+        "outbound": "Before destination",
+        "after_destination": "After destination",
+        "return": "During the return",
+        "after_return": "After the return"
+      },
       "timesLater": "Origin and destination are enough. Dates and times are optional here and are confirmed later. If missing, the ticket date is used.",
+      "confirmAsFlown": "Review and adjust the route actually flown. Confirm the actual arrival time. Changes are recorded in the audit log.",
+      "confirmClocks": "Update the actual departure and arrival dates and times. Airports stay as planned.",
       "help": "Origin and destination need an airport. Dates and times are optional when planning and are confirmed later. If missing, the ticket date is used. Departure comes first. Each stop follows in flight order.",
       "needsCondition": "Choose a condition to enter the origin and the destination.",
       "needDestination": "The destination needs a date and a time, after the origin.",
       "needStop": "Stop {n} needs a date and a time, after the previous leg.",
       "needReturn": "The return departure needs a date and a time, after arriving at the destination.",
       "needReturnArrival": "Enter the approximate date and time they arrive.",
+      "returnOriginAfterStops": "The last stop before the return must match the airport the return departs from.",
+      "sameAirport": "Consecutive airports must be different.",
       "sameReturn": "The return destination has to be a different airport.",
       "needReturnAirport": "A private round trip needs the return airport.",
       "returnAirport": "Return airport",
@@ -535,19 +559,22 @@
     "subtitle": "All the work in the system, filtered by what is yours",
     "search": "Search by code, title or operation",
     "new": "New ticket",
-    "newOperation": "New operation",
     "create": "Create",
     "createdOk": "Ticket created",
     "clearanceMissing": "The all-clear mark is missing. You can save the draft.",
     "aircraftCondition": "The aircraft condition is: {label}. You can save anyway.",
     "savedOk": "Changes saved",
+    "expired": {
+      "status": "Expired",
+      "parent": "Operation expired",
+      "parentHint": "Its operation expired before it started: management reschedules or cancels it.",
+      "notice": "This operation expired: its date passed before it started. Management reschedules or cancels it.",
+      "reschedule": "This operation expired: its date passed before it started. Press Edit and set a new date to reschedule it, or cancel it from the status."
+    },
     "lockedNotice": "This record is closed. It is read-only.",
     "correctHint": "Your permission can change the status or any field. A closed record stays closed.",
     "statusManual": "You can change the status by hand. The flowchart also moves it when a step matches a rule.",
     "empty": "No tickets with these filters",
-    "view": "View",
-    "viewOperations": "Operations",
-    "viewWork": "Work",
     "viewMine": "Mine",
     "allTypes": "All types",
     "overdue": "Overdue",
@@ -561,10 +588,15 @@
     "routeReturn": "Estimated return",
     "people": "People",
     "actt": {
+      "incompleteStops": "Complete route arrivals and departures to calculate flight time and ACTT.",
+      "estimatedTitle": "Estimated flight time",
+      "estimatedMinutes": "Estimated minutes",
+      "estimatedValue": "Estimated ACTT (tenths of an hour)",
+      "estimatedHelp": "Estimate based on the planned route. Confirm the actual arrival when the flight is complete.",
       "title": "Time operated",
-      "minutes": "Minutes",
-      "value": "ACTT",
-      "help": "Each 0.1 ACTT is 6 minutes. 120 minutes are 2.0. Maintenance tracks the ACTT and billing also sees the minutes.",
+      "minutes": "Operated minutes",
+      "value": "ACTT (tenths of an hour)",
+      "help": "Operated minutes and ACTT are the same duration: whole minutes and tenths of an hour (each 0.1 = 6 min; 120 min = 2.0). They come from the route departure and arrival. Maintenance tracks ACTT; billing also sees the minutes.",
       "line": "{minutes} minutes · ACTT {actt}"
     },
     "operationInfo": "Operation information",
@@ -572,7 +604,19 @@
     "seeLess": "See less",
     "steps": "Steps and decisions",
     "flowchart": "Flow",
+    "stepExpand": "Show detail",
+    "stepCollapse": "Hide detail",
     "children": "Related work",
+    "expenseReceipt": {
+      "title": "Operation receipts",
+      "linked": "Receipt linked to expense",
+      "linkedTo": "Linked to",
+      "link": "Link to expense",
+      "pending": "Pending association",
+      "openExpense": "View expense",
+      "registerExpense": "Register expense",
+      "optional": "Not required"
+    },
     "pendingExpenses": {
       "title": "Expenses still to book",
       "intro": "A planning mark does not store the money. The expense has to be uploaded with its receipt.",
@@ -620,7 +664,7 @@
       "towsNoInvoice": "Los remolques no llevan factura."
     },
     "pilotFiles": {
-      "hint": "Check the route, the times, the planned litres and who is flying. Administration enters each amount."
+      "hint": "Check the route, planned fuel and the 360° inspection. After the flight, attach the applicable DOSA, fuel and per diem receipts."
     },
     "manifest": {
       "notEnrollment": "The manifest (flew or did not fly) is not the person's registration."
@@ -1055,7 +1099,7 @@
     "pendingReview": "To validate",
     "validated": "Validated",
     "unreadable": "Unreadable",
-    "empty": "No receipts",
+    "empty": "No documents",
     "view": "View"
   },
   "passengerSearch": {
@@ -1150,6 +1194,7 @@
     "unfit": "Unfit to fly",
     "manifestMark": "Manifest",
     "traveled": "Traveled",
+    "travelPending": "Pending confirmation",
     "didNotTravel": "Did not travel",
     "manifestCrew": "Marked by the pilot and the copilot.",
     "documents": "Documents",
@@ -1259,6 +1304,8 @@
     }
   },
   "closing": {
+    "retry": "Retry",
+    "overview": "Operation overview",
     "title": "Signed closing",
     "print": "Print",
     "progress": "Progress by owner",
@@ -1279,6 +1326,11 @@
     "supports": "Supporting documents",
     "noSupports": "No supporting documents uploaded.",
     "docTypes": {
+      "pago_dosa": "DOSA payment",
+      "soporte_combustible": "Fuel receipt",
+      "factura_viaticos": "Per diem invoices",
+      "factura_suministros": "Supplies invoice",
+      "documento_pasajero": "Passenger documents",
       "comprobante": "Receipts",
       "manifiesto": "Manifests",
       "pasaporte": "Passports",
@@ -1289,6 +1341,8 @@
     "blockers": "Pending before closing",
     "noBlockers": "Nothing pending: the operation can be closed.",
     "blocker": {
+      "unassigned_receipt": "Link receipt {name} to an expense.",
+      "missing_expense": "Register the {name} expense.",
       "pending_step": "Step \"{name}\" is not registered yet.",
       "unresolved_child": "Unresolved:",
       "expense_without_support": "Expense without support:",

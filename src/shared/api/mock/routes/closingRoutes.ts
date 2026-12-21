@@ -64,8 +64,9 @@ function progressByRole(members: Ticket[], typeOf: TypeOf): ClosingRoleProgress[
 }
 
 function supportsOf(members: Ticket[]): ClosingSupport[] {
-  return members.flatMap((ticket) =>
-    ticket.files.map((f) => ({
+  const found = new Map<string, ClosingSupport>();
+  members.forEach((ticket) =>
+    ticket.files.forEach((f) => found.set(f.storage.document_id, {
       ticket_id: ticket.id,
       ticket_code: ticket.code,
       file_id: f.id,
@@ -78,6 +79,7 @@ function supportsOf(members: Ticket[]): ClosingSupport[] {
       uploaded_by: f.uploaded_by,
     })),
   );
+  return [...found.values()];
 }
 
 function countsAsCommitted(ticket: Ticket, typeOf: TypeOf): boolean {
@@ -130,12 +132,14 @@ export function closingBlockers(root: Ticket, all: Ticket[], typeOf: TypeOf): Cl
     .filter((c) => {
       const type = typeOf(c.type_code);
       const needsFile = type?.fields.some((f) => f.type === 'file') ?? false;
-      return needsFile && Boolean(c.money) && countsAsCommitted(c, typeOf) && c.files.length === 0;
+      return needsFile && Boolean(c.money) && countsAsCommitted(c, typeOf) && c.files.length === 0 && c.payload.concept !== 'towing' && c.payload.source !== 'fixed';
     })
     .forEach((c) =>
       blockers.push({ kind: 'expense_without_support', ticket_id: c.id, ticket_code: c.code }),
     );
 
+  const documents = new Set(children.filter((child) => child.type_code === 'expense' && countsAsCommitted(child, typeOf)).flatMap((child) => child.files.map((file) => file.storage.document_id)));
+  root.files.filter((file) => ['pago_dosa', 'soporte_combustible', 'factura_viaticos', 'factura_suministros'].includes(file.document_type) && !documents.has(file.storage.document_id)).forEach((file) => blockers.push({kind: 'unassigned_receipt', ticket_id: root.id, ticket_code: root.code, detail: file.name}));
   inExpediente(root, all).forEach((t) =>
     t.files
       .filter((f) => f.extraction?.status === 'extracted')
@@ -163,6 +167,8 @@ export function closingBlockMessage(
   if (noSupport.length > 0) {
     return `No se puede cerrar: ${noSupport.map((b) => b.ticket_code).join(', ')} no tiene(n) soporte cargado.`;
   }
+  const unassigned = hard.filter((b) => b.kind === 'unassigned_receipt');
+  if (unassigned.length) return `Asocia los comprobantes de la operación a sus gastos: ${unassigned.map((b) => b.detail).join(', ')}.`;
   const awaiting = hard.filter((b) => b.kind === 'receipt_awaiting_validation');
   if (awaiting.length > 0) {
     return `No se puede cerrar: hay comprobantes sin validar (${[...new Set(awaiting.map((b) => b.ticket_code))].join(', ')}).`;
@@ -223,7 +229,7 @@ export function buildClosingStamp(
       all.filter((t) => t.parent_id === root.id),
       typeOf,
     ),
-    files_count: members.reduce((n, t) => n + t.files.length, 0),
+    files_count: supportsOf(members).length,
     folder: folderIdFor(root.code, root.created_at),
   };
 }
@@ -248,6 +254,7 @@ function summarize(root: Ticket, all: Ticket[], typeOf: TypeOf): ClosingSummary 
         status: c.status_name,
         counts: countsAsCommitted(c, typeOf),
         has_support: c.files.length > 0,
+        support_required: c.payload.concept !== 'towing' && c.payload.source !== 'fixed',
       };
     });
 
@@ -274,12 +281,24 @@ function summarize(root: Ticket, all: Ticket[], typeOf: TypeOf): ClosingSummary 
     };
   });
 
+  // Cada rol ve solo sus deberes; `closing.view_all` ve los de todos. `ready` mira la lista entera.
+  const ready = blockers.length === 0;
+  const seesAll = me !== undefined && effectivePermissionsFor(me.id).includes('closing.view_all');
+  const ownerOf = (b: ClosingBlocker): string | null | undefined => {
+    const owner = members.find((m) => m.id === b.ticket_id);
+    if (!owner) return undefined;
+    if (b.step_code) return typeOf(owner.type_code)?.steps.find((s) => s.code === b.step_code)?.role_id;
+    return owner.assigned_role_id;
+  };
+  const progress = progressByRole(members, typeOf).filter((r) => seesAll || r.role_id === me?.role_id);
+  const shownBlockers = seesAll ? blockers : blockers.filter((b) => me && ownerOf(b) === me.role_id);
+
   return {
     ticket_id: root.id,
     ticket_code: root.code,
     closed: root.status_is_final,
     stamp: root.closing ?? null,
-    progress: progressByRole(members, typeOf),
+    progress,
     expenses,
     totals: computeTotals(children, typeOf),
     confirmed: money(
@@ -295,8 +314,8 @@ function summarize(root: Ticket, all: Ticket[], typeOf: TypeOf): ClosingSummary 
       document_type,
       count,
     })),
-    blockers,
-    ready: blockers.length === 0,
+    blockers: shownBlockers,
+    ready,
     signers,
   };
 }

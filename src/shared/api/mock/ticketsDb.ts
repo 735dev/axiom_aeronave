@@ -133,12 +133,17 @@ export const ticketTypes: TicketType[] = [
       }),
       field('leg_alternates', 'Alternos por tramo', 'textarea', 16.6, {
         help: 'Aeropuerto de contingencia, fecha y hora de cada tramo. Los escribe el piloto.',
+        step_code: 'planning',
       }),
       field('passengers', 'Cantidad de personas', 'integer', 17, { width: 'half', help: 'Asientos de personas, sin la tripulación. La RAV 135 llega hasta 19 (sección 119.10).' }),
       field('exchange_rate', 'Tasa del día (Bs/USD)', 'number', 18, { width: 'half', role: 'exchange_rate', help: 'La propone el sistema (tasa oficial). Puedes escribirla a mano.' }),
       field('fbo_processed', '¿Tramitado por FBO?', 'checkbox', 19, { width: 'half' }),
       field('fbo_name', 'Nombre del FBO', 'select', 20, { catalog: 'fbos', width: 'half' }),
-      field('dispatcher', 'Nombre del despachador', 'text', 21, { width: 'half' }),
+      field('dispatcher', 'Nombre del despachador', 'text', 21, {
+        width: 'half',
+        step_code: 'ground',
+        help: 'Quien autorizó el despacho. Lo registra apoyo en tierra, no el piloto.',
+      }),
       field('fbo_services', 'Servicios prestados por el FBO', 'checkbox_group', 22, { options: [
         { value: 'flight_plan', label: 'Plan de vuelo' }, { value: 'reception', label: 'Recepción de personas y cosas' },
         { value: 'supplies', label: 'Suministros' }, { value: 'ground_support', label: 'Apoyo en tierra' },
@@ -186,38 +191,27 @@ export const ticketTypes: TicketType[] = [
           { value: 'rav_91', label: 'RAV 91' },
         ],
       }),
-      field('alternate', 'Aeródromo de alternativa', 'select', 38, { catalog: 'airports', width: 'half', help: 'RAV 135, capítulo D, cuando el vuelo es IFR.' }),
+      field('alternate', 'Aeródromo de alternativa', 'select', 38, { catalog: 'airports', width: 'half', step_code: 'planning', help: 'RAV 135, capítulo D, cuando el vuelo es IFR.' }),
       field('copilot', 'Copiloto', 'select', 39, { catalog: 'users:copilot', width: 'half', help: 'Sale de la tripulación fija de la matrícula. Rol Copiloto.' }),
       field('dangerous_goods', '¿Transporta mercancías peligrosas?', 'checkbox', 40, { width: 'half', help: 'RAV 135, capítulo L. Exige aprobación específica.' }),
-      field('actual_route_date', 'Fecha real', 'date', 40.1, {
-        width: 'half',
-        step_code: 'planning',
-        help: 'Opcional al planear.',
-      }),
-      field('actual_route_time', 'Hora real', 'time', 40.2, {
-        width: 'half',
-        step_code: 'planning',
-        help: 'Opcional al planear.',
-      }),
-      field('runway_length_m', 'Capacidad de pista (m)', 'number', 40.3, {
-        width: 'half',
-        step_code: 'planning',
-        help: 'Opcional. La ven el piloto y el copiloto en Planificación.',
-      }),
+      field('actual_departure', 'Hora real de salida', 'time', 40.1, { step_code: 'requirements' }),
+      field('actual_arrival', 'Hora real de llegada', 'time', 40.2, { step_code: 'requirements' }),
+      field('arrival_next_day', 'Llegó al día siguiente', 'checkbox', 40.3, { step_code: 'requirements' }),
       field('planned_fuel', 'Combustible previsto', 'number', 40.4, {
         width: 'half',
         step_code: 'planning',
         help: 'Lo llena el piloto. Apoyo en tierra lo ve en solo lectura.',
       }),
-      field('inspection_360', 'Inspección 360', 'checkbox', 40.5, {
+      field('crew_inspection', 'Inspección de 360° de la tripulación', 'checkbox', 40.5, {
         width: 'half',
         step_code: 'planning',
         help: 'La marca el piloto. Apoyo en tierra la ve en solo lectura.',
       }),
-      field('dosa_payment', 'Pago DOSA', 'file', 40.6, { step_code: 'planning' }),
-      field('fuel_support', 'Soporte de combustible', 'file', 40.7, { step_code: 'planning' }),
-      field('per_diem_invoices', 'Facturas de viáticos', 'file', 40.8, {
-        step_code: 'planning',
+      field('passenger_document', 'Documento de pasajero', 'file', 40.55),
+      field('dosa_payment_file', 'Comprobante de pago DOSA', 'file', 40.6, { step_code: 'requirements' }),
+      field('fuel_slip_file', 'Soporte de combustible', 'file', 40.7, { step_code: 'requirements' }),
+      field('per_diem_invoice', 'Facturas de viáticos', 'file', 40.8, {
+        step_code: 'requirements',
         help: 'Si los hubo. Pueden ser cero.',
       }),
       field('ground_supplies', 'Suministros', 'textarea', 41, {
@@ -235,6 +229,7 @@ export const ticketTypes: TicketType[] = [
       status('to_sign', 'Por firmar', 'warning', 3),
       status('closed', 'Cerrada', 'success', 4, { is_final: true }),
       status('cancelled', 'Anulada', 'default', 5, { is_final: true, counts_as_committed: false }),
+      status('expired', 'Expirada', 'danger', 6, { counts_as_committed: false }),
     ],
     steps: [
       step('planning', 'Planificación', 1, 'r-3', 'Piloto'),
@@ -256,7 +251,7 @@ export const ticketTypes: TicketType[] = [
     child_type_codes: [],
     default_role_id: 'r-3',
     default_role_name: 'Piloto',
-    blocks_parent_close: false,
+    blocks_parent_close: true,
     relation_kinds: ['aircraft', 'service'],
     is_system: true,
     is_active: true,

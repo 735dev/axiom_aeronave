@@ -10,7 +10,7 @@ import {
   type StopRow,
 } from '../utils/operationRules';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
-import { DateTimeField } from '@/shared/components/form/DateTimeField';
+import { DateTimePairField } from '@/shared/components/form/DateTimeField';
 import { LabeledField } from '@/shared/components/form/LabeledField';
 import { Button } from '@/shared/components/ui/button';
 import { Label } from '@/shared/components/ui/label';
@@ -70,7 +70,7 @@ export function StopsField({
         {rows.map((row, index) => {
           const known = airports.some((option) => option.value === row.airport);
           return (
-            <div key={index} className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_10.5rem_9.5rem_auto]">
+            <div key={index} className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto]">
               <LabeledField label={t('tickets.stops.airport')}>
                 <Select
                   aria-label={t('tickets.stops.airport')}
@@ -92,29 +92,21 @@ export function StopsField({
                   ))}
                 </Select>
               </LabeledField>
-              <LabeledField label={t('tickets.route.stopDate')}>
-                <DateTimeField
-                  kind="date"
-                  earliest={caracasDayKey(new Date())}
-                  ariaLabel={t('tickets.route.stopDate')}
-                  value={row.date}
+              <LabeledField label={t('tickets.route.dateTime')}>
+                <DateTimePairField
+                  ariaLabel={t('tickets.route.dateTime')}
+                  date={row.date}
+                  time={row.time}
                   disabled={readOnly}
                   className={controlClass}
-                  onChange={(date) => {
+                  minuteStep={1}
+                  earliest={caracasDayKey(new Date())}
+                  onDateChange={(date) => {
                     const next = rows.slice();
-                    next[index] = { ...row, date };
+                    next[index] = { ...row, date, time: date ? row.time : '' };
                     commit(next);
                   }}
-                />
-              </LabeledField>
-              <LabeledField label={t('tickets.route.stopTime')}>
-                <DateTimeField
-                  kind="time"
-                  ariaLabel={t('tickets.route.stopTime')}
-                  value={row.time}
-                  disabled={readOnly}
-                  className={controlClass}
-                  onChange={(time) => {
+                  onTimeChange={(time) => {
                     const next = rows.slice();
                     next[index] = { ...row, time };
                     commit(next);

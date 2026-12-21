@@ -4,6 +4,7 @@ import { Column, DataTable } from '@/shared/components/list/DataTable';
 import { TableActions } from '@/shared/components/list/TableActions';
 import { useT } from '@/shared/hooks/useT';
 import { formatDateTime } from '@/shared/utils/formatters';
+import { shownStatus } from '../utils/shownStatus';
 import { Ticket } from '../types/ticket.types';
 
 interface Props {
@@ -47,7 +48,14 @@ export function TicketsList({ items, isLoading, compact }: Props) {
     {
       key: 'status',
       header: 'list.col.status',
-      cell: (ticket) => <Badge variant={ticket.status_color}>{ticket.status_name}</Badge>,
+      cell: (ticket) => {
+        const status = shownStatus(ticket, t);
+        return (
+          <Badge variant={status.color} title={status.hint}>
+            {status.name}
+          </Badge>
+        );
+      },
     },
     {
       key: 'assigned',

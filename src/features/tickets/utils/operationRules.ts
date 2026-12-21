@@ -155,10 +155,23 @@ export function airportOptionLabel(name: string, extra: string | undefined): str
   return name;
 }
 
+export const STOP_POSITIONS = ['outbound', 'after_destination', 'return', 'after_return'] as const;
+export type StopPosition = (typeof STOP_POSITIONS)[number];
+
 export interface StopRow {
   airport: string;
   date: string;
   time: string;
+  position?: StopPosition;
+  draftId?: string;
+  departureDate?: string;
+  departureTime?: string;
+  startDate?: string;
+  startTime?: string;
+}
+
+export function stopPosition(row: StopRow): StopPosition {
+  return row.position ?? 'outbound';
 }
 
 const STOP_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -173,21 +186,36 @@ export function parseStops(value: unknown): StopRow[] {
     const [airport, ...rest] = trimmed.split(/\s+/);
     let date = '';
     let time = '';
+    let position: StopPosition | undefined;
+    const clocks: Pick<StopRow, 'departureDate' | 'departureTime' | 'startDate' | 'startTime'> = {};
     const extra: string[] = [];
     for (const token of rest) {
-      if (!date && STOP_DATE.test(token)) date = token;
+      const marked = STOP_POSITIONS.find((item) => token === `@${item}`);
+      if (marked) position = marked;
+      else if (token.startsWith('@departureDate=')) clocks.departureDate = token.slice(15);
+      else if (token.startsWith('@departureTime=')) clocks.departureTime = token.slice(15);
+      else if (token.startsWith('@startDate=')) clocks.startDate = token.slice(11);
+      else if (token.startsWith('@startTime=')) clocks.startTime = token.slice(11);
+      else if (!date && STOP_DATE.test(token)) date = token;
       else if (!time && STOP_TIME.test(token)) time = token;
       else extra.push(token);
     }
     if (!time && extra.length > 0) time = extra.join(' ');
-    return [{ airport: airport ?? '', date, time }];
+    return [{ airport: airport ?? '', date, time, ...(position && position !== 'outbound' ? { position } : {}), ...clocks }];
   });
 }
 
 export function formatStops(rows: StopRow[]): string {
   return rows
     .filter((row) => row.airport.trim())
-    .map((row) => [row.airport.trim(), row.date.trim(), row.time.trim()].filter(Boolean).join(' '))
+    .map((row) => [
+      row.airport.trim(), row.date.trim(), row.time.trim(),
+      stopPosition(row) !== 'outbound' ? `@${row.position}` : '',
+      row.departureDate ? `@departureDate=${row.departureDate}` : '',
+      row.departureTime ? `@departureTime=${row.departureTime}` : '',
+      row.startDate ? `@startDate=${row.startDate}` : '',
+      row.startTime ? `@startTime=${row.startTime}` : '',
+    ].filter(Boolean).join(' '))
     .join('\n');
 }
 
@@ -260,7 +288,8 @@ export function orderStops(rows: StopRow[]): StopRow[] {
   const dated = ranked.filter((item) => item.row.date && item.at !== null);
   const rest = ranked.filter((item) => !(item.row.date && item.at !== null));
   dated.sort((a, b) => a.at! - b.at! || a.index - b.index);
-  return [...dated.map((item) => item.row), ...rest.map((item) => item.row)];
+  return [...dated.map((item) => item.row), ...rest.map((item) => item.row)]
+    .sort((a, b) => STOP_POSITIONS.indexOf(stopPosition(a)) - STOP_POSITIONS.indexOf(stopPosition(b)));
 }
 
 export interface RouteIssue {
@@ -272,6 +301,8 @@ export interface RouteIssue {
     | 'tickets.route.needReturn'
     | 'tickets.route.needReturnArrival'
     | 'tickets.route.sameReturn'
+    | 'tickets.route.sameAirport'
+    | 'tickets.route.returnOriginAfterStops'
     | 'tickets.route.needReturnAirport'
     | 'tickets.route.needOvernight'
     | 'tickets.route.overnightOrder';
@@ -318,43 +349,65 @@ export function routeOrderIssue(
     points.push({ key: 'origin', day: ticketDay, minutes: originMinutes });
   }
   const stops = parseStops(payload.stops);
-  stops.forEach((stop, index) => {
-    if (!stop.airport.trim()) return;
-    // Airport-only stops are fine until times are confirmed later.
-    if (!stop.date && !stop.time) return;
-    pushPoint(points, `stop-${index}`, stop.date, stop.time, ticketDay);
-  });
-  const destination = typeof payload.destination === 'string' ? payload.destination.trim() : '';
-  const departsFrom = (
-    typeof payload.return_origin === 'string' && payload.return_origin.trim()
-      ? payload.return_origin
-      : destination
-  ).trim();
+  const airport = (value: unknown) => typeof value === 'string' ? value.trim().toUpperCase() : '';
+  const group = (position: StopPosition) => stops.filter((stop) => stopPosition(stop) === position && stop.airport.trim());
+  const outboundStops = group('outbound');
+  const extraStops = group('after_destination');
+  const inboundStops = group('return');
+  const tailStops = group('after_return');
+  const destination = airport(payload.destination);
+  const departsFrom = airport(payload.return_origin) || airport(extraStops.at(-1)?.airport) || destination;
+  const returnPlace = airport(returnArrivalAirport(payload));
+  if ((options?.requireReturn || returnPlace || payload.return_time) && extraStops.length &&
+      airport(payload.return_origin) && airport(extraStops.at(-1)?.airport) !== departsFrom) {
+    return { key: 'tickets.route.returnOriginAfterStops' };
+  }
+  const repeated = (from: string, rows: StopRow[], to = '') => {
+    const codes = [from, ...rows.map((row) => airport(row.airport)), to];
+    return codes.some((code, index) => code && index > 0 && code === codes[index - 1]);
+  };
+  if (repeated(airport(payload.origin), outboundStops, destination) ||
+      repeated(destination, extraStops) || repeated(returnPlace, tailStops)) {
+    return { key: 'tickets.route.sameAirport' };
+  }
+  if (repeated(departsFrom, inboundStops, returnPlace)) {
+    return { key: inboundStops.length ? 'tickets.route.sameAirport' : 'tickets.route.sameReturn' };
+  }
+  const pushStops = (position: StopPosition, fallbackDay: string) => {
+    let day = fallbackDay;
+    group(position).forEach((stop, index) => {
+      if (index === 0 && (position === 'after_destination' || position === 'after_return')) {
+        pushPoint(points, `start-${position}`, stop.startDate || '', stop.startTime || '', day);
+        day = stop.startDate || day;
+      }
+      pushPoint(points, `stop-${position}-${index}`, stop.date, stop.time, day);
+      day = stop.date || day;
+      // The return departure is the last repositioning stop's departure at the same airport.
+      if (!(position === 'after_destination' && index === extraStops.length - 1 &&
+        airport(stop.airport) === departsFrom && (payload.return_date || payload.return_time))) {
+        pushPoint(points, `stop-departure-${position}-${index}`, stop.departureDate || '', stop.departureTime || '', day);
+        day = stop.departureDate || day;
+      }
+    });
+  };
+  pushStops('outbound', ticketDay);
   const destinationDay = typeof payload.destination_date === 'string' ? payload.destination_date : '';
   const destinationClock = typeof payload.destination_time === 'string' ? payload.destination_time : '';
   pushPoint(points, 'destination', destinationDay, destinationClock, ticketDay);
+  pushStops('after_destination', destinationDay || ticketDay);
   const returnDay = typeof payload.return_date === 'string' ? payload.return_date : '';
   const returnClock = typeof payload.return_time === 'string' ? payload.return_time : '';
   const privateRound = payload.regime === 'rav_91';
-  const returnPlace = (
-    privateRound && typeof payload.return_airport === 'string'
-      ? payload.return_airport
-      : typeof payload.return_destination === 'string'
-        ? payload.return_destination
-        : ''
-  ).trim();
-  // RAV 91 puede volver a otro aeropuerto, o al mismo. El resto no sale y llega al mismo sitio.
-  if (!privateRound && returnPlace && departsFrom && returnPlace === departsFrom) {
-    return { key: 'tickets.route.sameReturn' };
-  }
   if (options?.requireReturn && !returnPlace) {
     return { key: privateRound ? 'tickets.route.needReturnAirport' : 'tickets.route.sameReturn' };
   }
   pushPoint(points, 'return', returnDay, returnClock, ticketDay);
+  pushStops('return', returnDay || ticketDay);
   const arrivalDay = typeof payload.return_arrival_date === 'string' ? payload.return_arrival_date : '';
   const arrivalClock = typeof payload.return_arrival_time === 'string' ? payload.return_arrival_time : '';
   const returnStamp = ROUTE_DATE.test(returnDay) ? returnDay : returnClock && ticketDay ? ticketDay : '';
   pushPoint(points, 'returnArrival', arrivalDay, arrivalClock, returnStamp || ticketDay);
+  pushStops('after_return', arrivalDay || returnStamp || ticketDay);
   const legacy = typeof payload.overnight_date === 'string' ? payload.overnight_date : '';
   const stayFrom = typeof payload.overnight_from === 'string' && payload.overnight_from ? payload.overnight_from : legacy;
   const stayUntil =
@@ -464,6 +517,17 @@ export function returnAirportEligible(regime: unknown, condition: unknown): bool
   return regime === 'rav_91' && hasRoundTrip(condition);
 }
 
+/** Ambos campos existen en tickets históricos. RAV 91 prioriza su campo específico. */
+export function returnArrivalAirport(payload: {
+  regime?: unknown;
+  return_airport?: unknown;
+  return_destination?: unknown;
+}): string {
+  const airport = typeof payload.return_airport === 'string' ? payload.return_airport.trim() : '';
+  const destination = typeof payload.return_destination === 'string' ? payload.return_destination.trim() : '';
+  return payload.regime === 'rav_91' ? airport || destination : destination || airport;
+}
+
 /** Día civil en America/Caracas, `AAAA-MM-DD`. */
 export function caracasDayKey(now: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -484,7 +548,7 @@ export function isUncontrolledAirport(control: unknown): boolean {
 }
 
 /** Sin FBO, apoyo en tierra ve suministros y la factura de costos. Con FBO, no. */
-const GROUND_FBO_HIDDEN = new Set(['ground_supplies', 'cost_invoice']);
+const GROUND_FBO_HIDDEN = new Set(['ground_supplies', 'cost_invoice', 'ice_catering_checked', 'hydration_snacks']);
 
 export function withoutFboOnlyFields<T extends { key: string }>(fields: T[], fboProcessed: unknown): T[] {
   if (!isTruthyGate(fboProcessed)) return fields;
@@ -511,7 +575,7 @@ export function reportArrivalIssue(
   arrival: unknown,
 ): 'tickets.route.needActualArrival' | null {
   if (!closing) return null;
-  return typeof arrival === 'string' && ROUTE_TIME.test(arrival) ? null : 'tickets.route.needActualArrival';
+  return typeof arrival === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(arrival) ? null : 'tickets.route.needActualArrival';
 }
 
 /** Los viáticos pueden ser cero: entonces no hace falta factura. */

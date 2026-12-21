@@ -1,12 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent, type WheelEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { useAppSelector } from '@/shared/store/hooks';
 import { useT } from '@/shared/hooks/useT';
+import { Button } from '@/shared/components/ui/button';
 import { Label } from '@/shared/components/ui/label';
 import { cn } from '@/shared/utils/cn';
 import {
   DateTimeKind,
+  caracasNowParts,
   formatIsoDate,
   formatMonth,
   formatTime,
@@ -18,6 +20,7 @@ import {
   parseTime,
   parseYear,
   sameDay,
+  snapMinuteDown,
   weekdayLabels,
   yearPage,
   DATE_TIME_POPOVER_ATTR,
@@ -44,6 +47,12 @@ interface Props {
   /** `HH:MM`. Times at or before this stay disabled. */
   earliestTime?: string;
 }
+
+// The panel is portaled outside the open dialog, whose scroll lock would cancel the wheel.
+const keepScrollInside = {
+  onWheel: (event: WheelEvent) => event.stopPropagation(),
+  onTouchMove: (event: TouchEvent) => event.stopPropagation(),
+};
 
 function displayValue(kind: DateTimeKind, value: string, locale: string): string | null {
   if (kind === 'date') {
@@ -195,6 +204,7 @@ export function DateTimeField({
             ref={panelRef}
             role="dialog"
             {...{ [DATE_TIME_POPOVER_ATTR]: '' }}
+            {...keepScrollInside}
             style={{ top: box.top, left: box.left, zIndex: 1000, pointerEvents: 'auto' }}
             className="fixed z-[80] w-[292px] rounded-lg border border-border bg-card p-3 shadow-2xl shadow-black/40"
           >
@@ -225,6 +235,7 @@ export function DateTimeField({
                 value={value}
                 busyHours={busyHours}
                 earliestTime={earliestTime}
+                minuteStep={1}
                 onPick={(hour, minute) => commit(formatTime(hour, minute))}
               />
             )}
@@ -630,71 +641,554 @@ function clockMinutes(value: string | undefined): number | null {
   return parsed.hour * 60 + parsed.minute;
 }
 
+function minuteChoices(step: number, current: number): number[] {
+  const size = Math.max(1, Math.min(30, Math.floor(step)));
+  const base = Array.from({ length: Math.floor(60 / size) }, (_, index) => index * size);
+  if (current >= 0 && current <= 59 && !base.includes(current)) {
+    return [...base, current].sort((a, b) => a - b);
+  }
+  return base;
+}
+
+const WHEEL_ITEM = 44;
+const WHEEL_PAD = 2;
+/** Touchpad pixels per row. */
+const WHEEL_STEP = 24;
+/** A delta this large is one mouse-wheel notch: one row. */
+const WHEEL_NOTCH = 50;
+
+function WheelColumn({
+  values,
+  value,
+  onChange,
+  ariaLabel,
+  disabledValues,
+}: {
+  values: readonly number[];
+  value: number;
+  onChange: (next: number) => void;
+  ariaLabel: string;
+  disabledValues?: ReadonlySet<number>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const moved = useRef(false);
+  const skipSync = useRef(false);
+  const timer = useRef<number | null>(null);
+  const lastEmitted = useRef(value);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || dragging.current || skipSync.current) return;
+    const idx = values.indexOf(value);
+    if (idx < 0) return;
+    const target = idx * WHEEL_ITEM;
+    if (Math.abs(el.scrollTop - target) > 1) el.scrollTop = target;
+    lastEmitted.current = value;
+  }, [value, values]);
+
+  const emit = (next: number) => {
+    if (next === lastEmitted.current) return;
+    lastEmitted.current = next;
+    onChange(next);
+  };
+
+  const settle = () => {
+    const el = ref.current;
+    if (!el || dragging.current) return;
+    let idx = Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / WHEEL_ITEM)));
+    let next = values[idx];
+    if (next === undefined) return;
+    if (disabledValues?.has(next)) {
+      const fallback =
+        values.slice(0, idx).reverse().find((item) => !disabledValues.has(item)) ??
+        values.slice(idx + 1).find((item) => !disabledValues.has(item));
+      if (fallback === undefined) return;
+      next = fallback;
+      idx = values.indexOf(fallback);
+    }
+    const target = idx * WHEEL_ITEM;
+    skipSync.current = true;
+    if (Math.abs(el.scrollTop - target) > 1) {
+      el.scrollTo({ top: target, behavior: 'smooth' });
+    }
+    emit(next);
+    window.setTimeout(() => {
+      skipSync.current = false;
+    }, 180);
+  };
+
+  // Wheel and touchpad move one row at a time: a slow touchpad swipe would
+  // otherwise fall short of half a row and snap back to the same value.
+  const wheel = useRef({ acc: 0, idle: 0 });
+  const latest = useRef({ values, disabledValues, emit });
+  latest.current = { values, disabledValues, emit };
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (event: globalThis.WheelEvent) => {
+      if (Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      const { values: list, disabledValues: blocked, emit: send } = latest.current;
+      const px = event.deltaMode === 1 ? event.deltaY * WHEEL_ITEM : event.deltaMode === 2 ? event.deltaY * 220 : event.deltaY;
+      const state = wheel.current;
+      window.clearTimeout(state.idle);
+      state.idle = window.setTimeout(() => {
+        state.acc = 0;
+      }, 200);
+      let steps: number;
+      if (Math.abs(px) >= WHEEL_NOTCH) {
+        steps = Math.sign(px);
+        state.acc = 0;
+      } else {
+        state.acc += px;
+        steps = Math.trunc(state.acc / WHEEL_STEP);
+        state.acc -= steps * WHEEL_STEP;
+      }
+      if (!steps) return;
+      let idx = list.indexOf(lastEmitted.current);
+      if (idx < 0) idx = Math.round(el.scrollTop / WHEEL_ITEM);
+      const dir = Math.sign(steps);
+      let remaining = Math.abs(steps);
+      let next = idx;
+      for (let i = idx + dir; i >= 0 && i < list.length && remaining > 0; i += dir) {
+        const item = list[i];
+        if (item === undefined || blocked?.has(item)) continue;
+        next = i;
+        remaining -= 1;
+      }
+      const target = list[next];
+      if (next === idx || target === undefined) return;
+      moved.current = true;
+      skipSync.current = true;
+      el.scrollTo({ top: next * WHEEL_ITEM, behavior: 'smooth' });
+      send(target);
+      window.setTimeout(() => {
+        skipSync.current = false;
+      }, 180);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const endDrag = () => {
+    dragging.current = false;
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(settle, 40);
+  };
+
+  return (
+    <div className="relative min-w-0 flex-1">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-1 top-1/2 z-10 h-11 -translate-y-1/2 rounded-lg bg-primary/10 ring-1 ring-primary/20"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-14 bg-gradient-to-b from-card to-transparent"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-14 bg-gradient-to-t from-card to-transparent"
+      />
+      <div
+        ref={ref}
+        role="listbox"
+        aria-label={ariaLabel}
+        tabIndex={0}
+        onPointerDown={() => {
+          dragging.current = true;
+          moved.current = false;
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onTouchStart={() => {
+          dragging.current = true;
+          moved.current = false;
+        }}
+        onTouchEnd={endDrag}
+        onTouchCancel={endDrag}
+        onScroll={() => {
+          moved.current = true;
+          if (dragging.current) return;
+          if (timer.current) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(settle, 80);
+        }}
+        onTouchMove={(event) => {
+          moved.current = true;
+          // Keep the finger on this wheel; the dialog must not steal the scroll.
+          event.stopPropagation();
+        }}
+        className="h-[220px] touch-pan-y snap-y snap-mandatory overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <div style={{ height: WHEEL_PAD * WHEEL_ITEM }} aria-hidden />
+        {values.map((item) => {
+          const selected = item === value;
+          const blocked = disabledValues?.has(item) ?? false;
+          return (
+            <div
+              key={item}
+              role="option"
+              aria-selected={selected}
+              aria-disabled={blocked || undefined}
+              onClick={() => {
+                if (blocked || moved.current) return;
+                const idx = values.indexOf(item);
+                const el = ref.current;
+                if (el && idx >= 0) {
+                  skipSync.current = true;
+                  el.scrollTo({ top: idx * WHEEL_ITEM, behavior: 'smooth' });
+                  emit(item);
+                  window.setTimeout(() => {
+                    skipSync.current = false;
+                  }, 180);
+                }
+              }}
+              className={cn(
+                'flex w-full snap-center items-center justify-center text-xl tabular-nums tracking-wide select-none',
+                selected ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground/70',
+                blocked ? 'opacity-25' : 'cursor-pointer',
+              )}
+              style={{ height: WHEEL_ITEM }}
+            >
+              {String(item).padStart(2, '0')}
+            </div>
+          );
+        })}
+        <div style={{ height: WHEEL_PAD * WHEEL_ITEM }} aria-hidden />
+      </div>
+    </div>
+  );
+}
+
 function TimePanel({
   value,
   onPick,
-  busyHours,
   earliestTime,
+  minuteStep = 1,
 }: {
   value: string;
   onPick: (hour: number, minute: number) => void;
   busyHours?: ReadonlySet<number>;
   earliestTime?: string;
+  /** 1 = every minute (planning); 5 = 00, 05, 10… (crew confirm). */
+  minuteStep?: number;
 }) {
   const t = useT();
-  const occupied = t('common.occupied');
   const parsed = parseTime(value);
-  const [hour, setHour] = useState(parsed?.hour ?? 8);
-  const minute = parsed?.minute ?? 0;
+  const fallback = caracasNowParts();
+  const defaultMinute = snapMinuteDown(fallback.minute, minuteStep);
+  const [hour, setHour] = useState(parsed?.hour ?? fallback.hour);
+  const [minute, setMinute] = useState(parsed?.minute ?? defaultMinute);
   const floor = clockMinutes(earliestTime);
   const blockedAt = (nextHour: number, nextMinute: number) =>
     floor !== null && nextHour * 60 + nextMinute <= floor;
+  const minutes = minuteChoices(minuteStep, minute);
+  const hours = Array.from({ length: 24 }, (_, index) => index);
+  const blockedHours = new Set(
+    hours.filter((item) => floor !== null && (item + 1) * 60 - 1 <= floor),
+  );
+  const blockedMinutes = new Set(minutes.filter((item) => blockedAt(hour, item)));
+
+  useEffect(() => {
+    const next = parseTime(value);
+    if (!next) return;
+    setHour(next.hour);
+    setMinute(next.minute);
+  }, [value]);
+
   return (
-    <div className="space-y-2">
-      <p className="text-center text-sm font-semibold">{formatTime(hour, minute)}</p>
-      <p className="text-[10px] uppercase text-muted-foreground">{t('common.hour')}</p>
-      <div className="grid grid-cols-6 gap-1">
-        {Array.from({ length: 24 }, (_, index) => {
-          const busy = busyHours?.has(index) ?? false;
-          const blocked = floor !== null && (index + 1) * 60 - 1 <= floor;
-          return (
-            <button
-              key={index}
-              type="button"
-              disabled={blocked}
-              title={busy ? occupied : undefined}
-              aria-label={busy ? `${String(index).padStart(2, '0')}, ${occupied}` : undefined}
-              onClick={() => setHour(index)}
-              className={cn(
-                cellClass(index === hour, false, busy),
-                blocked && 'cursor-not-allowed opacity-30 hover:bg-transparent',
-              )}
-            >
-              {String(index).padStart(2, '0')}
-            </button>
-          );
-        })}
+    <div className="space-y-3" data-testid="time-wheel">
+      <p className="text-center text-base font-semibold tabular-nums">{formatTime(hour, minute)}</p>
+      <div className="flex gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-center text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            {t('common.hour')}
+          </p>
+          <WheelColumn
+            values={hours}
+            value={hour}
+            ariaLabel={t('common.hour')}
+            disabledValues={blockedHours}
+            onChange={(next) => {
+              setHour(next);
+              if (blockedAt(next, minute)) {
+                const open = minutes.find((item) => !blockedAt(next, item));
+                if (open !== undefined) setMinute(open);
+              }
+            }}
+          />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-center text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            {t('common.minute')}
+          </p>
+          <WheelColumn
+            values={minutes}
+            value={minute}
+            ariaLabel={t('common.minute')}
+            disabledValues={blockedMinutes}
+            onChange={setMinute}
+          />
+        </div>
       </div>
-      <p className="text-[10px] uppercase text-muted-foreground">{t('common.minute')}</p>
-      <div className="grid max-h-28 grid-cols-6 gap-1 overflow-y-auto">
-        {Array.from({ length: 60 }, (_, index) => {
-          const blocked = blockedAt(hour, index);
-          return (
-            <button
-              key={index}
-              type="button"
-              disabled={blocked}
-              onClick={() => onPick(hour, index)}
-              className={cn(
-                cellClass(parsed?.hour === hour && index === minute),
-                blocked && 'cursor-not-allowed opacity-30 hover:bg-transparent',
-              )}
-            >
-              {String(index).padStart(2, '0')}
-            </button>
-          );
-        })}
-      </div>
+      <Button
+        type="button"
+        className="h-11 w-full text-base"
+        disabled={blockedAt(hour, minute)}
+        onClick={() => onPick(hour, minute)}
+      >
+        {t('common.ready')}
+      </Button>
+    </div>
+  );
+}
+
+function pairDisplay(date: string, time: string, locale: string): string | null {
+  const day = displayValue('date', date, locale);
+  const clock = displayValue('time', time, locale);
+  if (day && clock) return `${day} · ${clock}`;
+  if (day) return day;
+  if (clock) return clock;
+  return null;
+}
+
+/** One control for date + time (two stored values). Used when confirming flown clocks. */
+export function DateTimePairField({
+  date,
+  time,
+  onDateChange,
+  onTimeChange,
+  label,
+  labelClassName,
+  ariaLabel,
+  className,
+  disabled,
+  busyDays,
+  busyHours,
+  earliest,
+  earliestTime,
+  minuteStep = 1,
+}: {
+  date: string;
+  time: string;
+  onDateChange: (value: string) => void;
+  onTimeChange: (value: string) => void;
+  label?: string;
+  labelClassName?: string;
+  ariaLabel?: string;
+  className?: string;
+  disabled?: boolean;
+  busyDays?: ReadonlySet<string>;
+  busyHours?: ReadonlySet<number>;
+  earliest?: string;
+  earliestTime?: string;
+  /** Planning uses 1; crew confirm-as-flown uses 5. */
+  minuteStep?: number;
+}) {
+  const t = useT();
+  const lang = useAppSelector((state) => state.lang.current);
+  const locale = lang === 'en' ? 'en' : 'es';
+  const fieldId = useId();
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [stage, setStage] = useState<'date' | 'time'>('time');
+  const [box, setBox] = useState({ top: 0, left: 0 });
+  const floorDay = earliest && parseIsoDate(earliest) ? earliest : '';
+  const shown = pairDisplay(date, time, locale) ?? t('common.pickDateTime');
+  const empty = !date.trim() && !time.trim();
+  const tooEarly = floorDay !== '' && date.trim() !== '' && date < floorDay;
+  const todayKey = formatIsoDate(new Date());
+  const todayBlocked = floorDay !== '' && todayKey < floorDay;
+
+  useEffect(() => {
+    if (!open) return;
+    setStage(date.trim() ? 'time' : 'date');
+  }, [open, date]);
+
+  useLayoutEffect(() => {
+    if (!open || !anchorRef.current) return;
+    const place = () => {
+      const anchor = anchorRef.current;
+      const panel = panelRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = Math.min(Math.max(panel?.offsetWidth ?? 340, 320), window.innerWidth - 16);
+      const height = panel?.offsetHeight ?? 420;
+      let left = rect.left;
+      if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
+      if (left < 8) left = 8;
+      let top = rect.bottom + 6;
+      if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+      if (window.innerWidth < 420) {
+        left = 8;
+        top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
+      }
+      setBox({ top, left });
+    };
+    place();
+    const observer = panelRef.current ? new ResizeObserver(place) : null;
+    if (panelRef.current && observer) observer.observe(panelRef.current);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open, date, time, stage]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (panelRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div>
+      {label && (
+        <Label htmlFor={fieldId} className={cn('mb-1.5 block', labelClassName)}>
+          {label}
+        </Label>
+      )}
+      <button
+        id={fieldId}
+        ref={anchorRef}
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel ?? label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className={cn(
+          'flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-input bg-secondary px-3.5 text-left text-sm',
+          'focus-visible:border-ring focus-visible:bg-background',
+          'disabled:cursor-not-allowed disabled:opacity-50',
+          tooEarly && 'border-destructive',
+          className,
+        )}
+      >
+        <span className={cn('truncate', empty && 'text-muted-foreground')}>{shown}</span>
+        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+          <Calendar className="h-4 w-4" />
+          <Clock className="h-4 w-4" />
+        </span>
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="dialog"
+            {...{ [DATE_TIME_POPOVER_ATTR]: '' }}
+            {...keepScrollInside}
+            style={{ top: box.top, left: box.left, zIndex: 1000, pointerEvents: 'auto' }}
+            className={cn(
+              'fixed z-[80] w-[min(100vw-16px,340px)] rounded-lg border border-border bg-card p-3 shadow-2xl shadow-black/40',
+              stage === 'date' ? 'max-h-[min(92vh,560px)] overflow-y-auto' : 'overflow-hidden',
+            )}
+          >
+            <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1">
+              <button
+                type="button"
+                onClick={() => setStage('date')}
+                className={cn(
+                  'h-10 rounded-md text-sm font-medium',
+                  stage === 'date' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground',
+                )}
+              >
+                {t('tickets.route.pickDayStep')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setStage('time')}
+                className={cn(
+                  'h-10 rounded-md text-sm font-medium',
+                  stage === 'time' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground',
+                )}
+              >
+                {t('tickets.route.pickTimeStep')}
+              </button>
+            </div>
+            {stage === 'date' ? (
+              <DayPanel
+                locale={locale}
+                value={date}
+                busyDays={busyDays}
+                earliest={floorDay}
+                onPick={(picked) => {
+                  const key = formatIsoDate(picked);
+                  if (floorDay && key < floorDay) return;
+                  onDateChange(key);
+                  setStage('time');
+                }}
+              />
+            ) : (
+              <TimePanel
+                value={time}
+                busyHours={busyHours}
+                earliestTime={earliestTime}
+                minuteStep={minuteStep}
+                onPick={(hour, minute) => {
+                  if (!date.trim()) onDateChange(todayKey);
+                  onTimeChange(formatTime(hour, minute));
+                  setOpen(false);
+                }}
+              />
+            )}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+              <div className="flex gap-3">
+                {stage === 'date' && !todayBlocked && (
+                  <TextButton
+                    onClick={() => {
+                      onDateChange(todayKey);
+                      setStage('time');
+                    }}
+                  >
+                    {t('common.today')}
+                  </TextButton>
+                )}
+                <TextButton
+                  onClick={() => {
+                    const now = caracasNowParts();
+                    if (floorDay && now.day < floorDay) return;
+                    onDateChange(now.day);
+                    onTimeChange(formatTime(now.hour, snapMinuteDown(now.minute, minuteStep)));
+                    setOpen(false);
+                  }}
+                >
+                  {t('common.now')}
+                </TextButton>
+              </div>
+              <TextButton
+                className="ml-auto"
+                onClick={() => {
+                  onDateChange('');
+                  onTimeChange('');
+                  setStage('date');
+                  setOpen(false);
+                }}
+              >
+                {t('common.clearValue')}
+              </TextButton>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

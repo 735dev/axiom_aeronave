@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useId, useEffect, useRef, useState } from 'react';
 import { IdCard, Plus, Trash2, UserRound } from 'lucide-react';
 import { getPassengers } from '../api/ticketsApi';
 import { apiAxios } from '@/shared/api/api';
@@ -88,7 +88,7 @@ function passengerBody(person: Passenger, day: string) {
     notarized_permit:
       minor && withParents === false ? person.notarized_permit || undefined : undefined,
     disability_note: person.has_disability ? person.disability_note || undefined : undefined,
-    traveled: Boolean(person.traveled),
+    traveled: person.traveled ?? null,
     alights_at: person.alights_at || undefined,
     boards_at: person.boards_at || undefined,
     leg: person.leg || undefined,
@@ -150,6 +150,9 @@ function DocumentList({ person, ticketId }: { person: Passenger; ticketId: strin
                 ? ` · ${person.passport_expires_on}`
                 : ''}
             </span>
+            {doc.attachment_id && (
+              <OpenAttachment ticketId={ticketId} fileId={doc.attachment_id} name={doc.number} />
+            )}
             {person.person_id && isStoredPersonFile(doc.file_name) ? (
               <ViewPersonFile personId={person.person_id} stored={doc.file_name} name={doc.number} />
             ) : null}
@@ -171,24 +174,23 @@ function DocumentList({ person, ticketId }: { person: Passenger; ticketId: strin
 }
 
 function ManifestMark({
-  index,
   traveled,
   enabled,
   onChange,
 }: {
-  index: number;
-  traveled?: boolean;
+  traveled?: boolean | null;
   enabled: boolean;
   onChange: (traveled: boolean) => void;
 }) {
   const t = useT();
+  const group = useId();
   return (
     <fieldset className="space-y-1" disabled={!enabled}>
       <legend className="text-sm font-medium">{t('passengers.manifestMark')}</legend>
       <label className="flex min-h-11 items-center gap-2 text-base">
         <input
           type="radio"
-          name={`traveled-${index}`}
+          name={group}
           checked={traveled === true}
           onChange={() => onChange(true)}
         />
@@ -197,8 +199,8 @@ function ManifestMark({
       <label className="flex min-h-11 items-center gap-2 text-base">
         <input
           type="radio"
-          name={`traveled-${index}`}
-          checked={traveled !== true}
+          name={group}
+          checked={traveled === false}
           onChange={() => onChange(false)}
         />
         {t('passengers.didNotTravel')}
@@ -231,7 +233,6 @@ interface Props {
   /** Solo quién viajó. El alta de la persona sigue en el panel completo. */
   marksOnly?: boolean;
   /** Quien registra Planificación puede marcar el manifiesto, aunque no sea el rol Piloto. */
-  canMark?: boolean;
   onSaved: () => void;
 }
 
@@ -255,7 +256,6 @@ export function PassengersPanel({
   route = {},
   readOnly,
   marksOnly = false,
-  canMark = false,
   onSaved,
 }: Props) {
   const t = useT();
@@ -362,7 +362,7 @@ export function PassengersPanel({
   };
 
   const frozen = Boolean(readOnly || departed);
-  const markEnabled = !readOnly && !departed && (canMark || crew);
+  const markEnabled = !readOnly && crew;
 
   const add = () => {
     edited.current = true;
@@ -380,7 +380,7 @@ export function PassengersPanel({
         travels_with_parents: true,
         notarized_permit: '',
         disability_note: '',
-        traveled: false,
+        traveled: null,
         passport_number: '',
         passport_expires_on: '',
         is_minor: false,
@@ -463,14 +463,13 @@ export function PassengersPanel({
                 )}
                 {markEnabled ? (
                   <ManifestMark
-                    index={rows.indexOf(person)}
                     traveled={person.traveled}
                     enabled
                     onChange={(traveled) => set(rows.indexOf(person), { traveled })}
                   />
                 ) : (
                   <p className="text-sm">
-                    {person.traveled ? t('passengers.traveled') : t('passengers.didNotTravel')}
+                    {person.traveled == null ? t('passengers.travelPending') : person.traveled ? t('passengers.traveled') : t('passengers.didNotTravel')}
                   </p>
                 )}
               </li>
@@ -569,7 +568,6 @@ export function PassengersPanel({
                 </dl>
                 {crew && !readOnly ? (
                   <ManifestMark
-                    index={rows.indexOf(p)}
                     traveled={p.traveled}
                     enabled
                     onChange={(traveled) => set(rows.indexOf(p), { traveled })}
@@ -577,7 +575,7 @@ export function PassengersPanel({
                 ) : (
                   <p className="text-sm">
                     {t('passengers.manifestMark')}:{' '}
-                    {p.traveled ? t('passengers.traveled') : t('passengers.didNotTravel')}
+                    {p.traveled == null ? t('passengers.travelPending') : p.traveled ? t('passengers.traveled') : t('passengers.didNotTravel')}
                   </p>
                 )}
               </li>
@@ -638,7 +636,7 @@ export function PassengersPanel({
                   notarized_permit: found.notarized_permit ?? '',
                   has_disability: Boolean(found.has_disability),
                   disability_note: found.disability_note ?? '',
-                  traveled: false,
+                  traveled: null,
                 },
               ]);
             }}
@@ -730,7 +728,6 @@ export function PassengersPanel({
               </LabeledField>
             )}
             <ManifestMark
-              index={index}
               traveled={row.traveled}
               enabled={crew}
               onChange={(traveled) => set(index, { traveled })}
@@ -920,7 +917,6 @@ export function PassengersPanel({
           )}
           <DocumentList person={withSavedFiles(row, directory)} ticketId={ticketId} />
           <ManifestMark
-            index={index}
             traveled={row.traveled}
             enabled={crew}
             onChange={(traveled) => set(index, { traveled })}

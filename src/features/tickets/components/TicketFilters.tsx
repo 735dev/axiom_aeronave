@@ -2,15 +2,10 @@ import { ReactNode } from 'react';
 import { TicketType } from '../types/ticket.types';
 import { TicketFilterState as Filters } from '../hooks/useTickets';
 import { ListToolbar, FilterDef } from '@/shared/components/list/ListToolbar';
-import { Select } from '@/shared/components/ui/select';
 import { useT } from '@/shared/hooks/useT';
 import { cn } from '@/shared/utils/cn';
 
-type View = 'operations' | 'work' | 'mine';
-
 interface Props {
-  view: View;
-  onViewChange: (view: View) => void;
   types: TicketType[];
   search: string;
   filters: Filters;
@@ -24,8 +19,6 @@ interface Props {
 }
 
 export function TicketFilters({
-  view,
-  onViewChange,
   types,
   search,
   filters,
@@ -70,21 +63,6 @@ export function TicketFilters({
         onFilter={(key, value) => onChange({ ...filters, [key]: value || undefined })}
         onClear={onClear}
         actions={actions}
-        leading={
-          <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground md:min-w-36">
-            {t('tickets.view')}
-            <Select
-              className="h-9"
-              aria-label={t('tickets.view')}
-              value={view}
-              onChange={(e) => onViewChange(e.target.value as View)}
-            >
-              <option value="operations">{t('tickets.viewOperations')}</option>
-              <option value="work">{t('tickets.viewWork')}</option>
-              <option value="mine">{t('tickets.viewMine')}</option>
-            </Select>
-          </label>
-        }
       />
 
       {/* Tipos y estado en la misma fila. El estado depende del tipo elegido. */}
@@ -108,6 +86,17 @@ export function TicketFilters({
             {type.name}
           </button>
         ))}
+
+        <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden />
+
+        <button
+          type="button"
+          aria-pressed={filters.mine === true}
+          className={chip(filters.mine === true)}
+          onClick={() => onChange({ ...filters, mine: filters.mine ? undefined : true })}
+        >
+          {t('tickets.viewMine')}
+        </button>
 
         <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden />
 

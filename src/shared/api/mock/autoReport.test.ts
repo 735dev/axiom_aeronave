@@ -5,7 +5,7 @@ const newOp = (s: ReturnType<typeof loginAs>) =>
   s.post('/tickets/', {
     type_code: 'operation',
     title: 'Vuelo',
-    payload: { date: '2026-09-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323' },
+    payload: { date: '2099-09-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323' },
   }).data;
 const kids = (s: ReturnType<typeof loginAs>, id: string) =>
   s.get('/tickets/', { parent_id: id, limit: '50' }).data.data as any[];

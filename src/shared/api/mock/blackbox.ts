@@ -42,6 +42,11 @@ const TYPE_BY_FIELD: Record<string, string> = {
   photo: 'evidencia_tecnica',
   manifest: 'manifiesto',
   attachments: 'adjunto',
+  passenger_document: 'documento_pasajero',
+  dosa_payment_file: 'pago_dosa',
+  fuel_slip_file: 'soporte_combustible',
+  per_diem_invoice: 'factura_viaticos',
+  cost_invoice: 'factura_suministros',
   approval: 'permiso_inac',
   passport: 'pasaporte',
 };

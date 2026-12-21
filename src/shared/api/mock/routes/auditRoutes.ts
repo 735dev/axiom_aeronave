@@ -69,6 +69,12 @@ export function routeAudit(
   path: string,
   query: URLSearchParams,
 ): MockResponse | null {
-  if (method !== 'get' || path !== '/audit/') return null;
-  return paginate(applyFilters(query), query);
+  if (method !== 'get') return null;
+  if (path === '/audit/') return paginate(applyFilters(query), query);
+  const history = /^\/tickets\/([^/]+)\/history\/$/.exec(path);
+  if (!history) return null;
+  const events = auditState.events.filter(
+    (event) => event.entity === 'ticket' && event.entity_id === history[1],
+  );
+  return paginate(events, query);
 }

@@ -124,9 +124,9 @@ const FBO_STEPS = new Set(['avsec', 'sign_avsec']);
 /** AVSEC entra solo cuando la salida va por un FBO. */
 export function applicableSteps<T extends { code: string }>(
   steps: T[],
-  payload: { fbo_processed?: unknown } | null | undefined,
+  payload: { fbo_processed?: unknown; fbo_name?: unknown } | null | undefined,
 ): T[] {
-  if (payload?.fbo_processed === true) return steps;
+  if (payload?.fbo_processed === true && payload.fbo_name) return steps;
   return steps.filter((step) => !FBO_STEPS.has(step.code));
 }
 
@@ -140,6 +140,28 @@ export function sharesOperationalStep(
 ): boolean {
   if (signature || !roleCode || !stepRoleCode || roleCode === stepRoleCode) return false;
   return FLIGHT_CREW.has(roleCode) && FLIGHT_CREW.has(stepRoleCode);
+}
+
+/**
+ * La tripulación solo escribe lo suyo: un campo de un paso de su rol (o del otro asiento),
+ * o un campo suelto que nombra un permiso que tiene. El servidor aplica la misma regla.
+ */
+export function crewOwnsField(
+  field: { step_code?: string | null; edit_permission?: string | null },
+  steps: ReadonlyArray<{ code: string; role_id?: string | null; role_code?: string | null }>,
+  viewer: { role_id?: string | null; role_code?: string | null },
+  holds: (permission: string) => boolean,
+): boolean {
+  const stepCode = field.step_code?.trim();
+  if (stepCode) {
+    const step = steps.find((item) => item.code === stepCode);
+    return Boolean(
+      step &&
+        ((step.role_id && step.role_id === viewer.role_id) ||
+          sharesOperationalStep(viewer.role_code, step.role_code)),
+    );
+  }
+  return Boolean(field.edit_permission && holds(field.edit_permission));
 }
 
 export function visibleSteps<
@@ -197,7 +219,8 @@ const PLANNING_LEAD = ['service_condition'] as const;
  * La condición va primero: sin ella el editor no abre las escalas.
  */
 export function fieldsForPlanning<T extends { key: string }>(all: readonly T[], own: readonly T[]): T[] {
-  const kept = own.filter((field) => field.key !== 'alternate');
+  const hasLegAlternates = [...all, ...own].some((field) => field.key === 'leg_alternates');
+  const kept = own.filter((field) => field.key !== 'alternate' || !hasLegAlternates);
   const seen = new Set(kept.map((field) => field.key));
   const leadKeys = new Set<string>(PLANNING_LEAD);
   const lead = all.filter((field) => leadKeys.has(field.key) && !seen.has(field.key));
@@ -205,9 +228,29 @@ export function fieldsForPlanning<T extends { key: string }>(all: readonly T[], 
   return [...lead, ...route, ...kept];
 }
 
+/** Legacy “real time” / free-text route fields — the route editor replaces them. */
+const REQUIREMENTS_HIDDEN = new Set([
+  'flight_time',
+  'route_note',
+]);
+
+/**
+ * Requisitos ajusta la misma ruta de planificación (horas y tramos como se volaron).
+ * Minutos operados y ACTT se calculan solos. La bitácora queda en auditoría.
+ */
+export function fieldsForRequirements<T extends { key: string }>(
+  all: readonly T[],
+  own: readonly T[],
+): T[] {
+  const kept = own.filter((field) => !REQUIREMENTS_HIDDEN.has(field.key));
+  const seen = new Set(kept.map((field) => field.key));
+  const route = all.filter((field) => (PLANNING_ROUTE.has(field.key) || field.key === 'service_condition') && !seen.has(field.key));
+  return [...route, ...kept];
+}
+
 export interface FlowView<T> {
   steps: T[];
-  /** Paso visible, pero solo con esas claves y sin registrarlo. */
+  /** Paso visible en solo lectura. Una lista vacía muestra todos sus campos. */
   quiet: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -223,7 +266,7 @@ export function flowStepsForViewer<
     role_code?: string | null;
     requires_signature?: boolean;
   },
->(steps: T[], viewer: StepViewer, payload: { fbo_processed?: unknown } | null | undefined): FlowView<T> {
+>(steps: T[], viewer: StepViewer, payload: { fbo_processed?: unknown; fbo_name?: unknown } | null | undefined): FlowView<T> {
   const applicable = applicableSteps(steps, payload);
   const visible = visibleSteps(applicable, viewer);
   const seen = new Set(visible.map((step) => step.code));
@@ -231,7 +274,7 @@ export function flowStepsForViewer<
   const planning = applicable.find((step) => step.code === PLANNING);
   if (planning && !viewer.canActForOthers && viewer.role_code === 'ground') {
     if (!seen.has(PLANNING)) visible.push(planning);
-    quiet.set(PLANNING, ['planned_fuel', 'inspection_360']);
+    quiet.set(PLANNING, []);
   }
   const order = new Map(applicable.map((step, index) => [step.code, index]));
   visible.sort((a, b) => (order.get(a.code) ?? 0) - (order.get(b.code) ?? 0));
@@ -243,7 +286,7 @@ export function ownStepFields<T extends { step_code?: string | null }>(
   fields: T[],
   steps: Array<{ code: string; role_id?: string | null }>,
   viewer: StepViewer,
-  payload?: { fbo_processed?: unknown } | null,
+  payload?: { fbo_processed?: unknown; fbo_name?: unknown } | null,
 ): T[] {
   const codes = new Set(
     applicableSteps(visibleSteps(steps, viewer), payload).map((step) => step.code),

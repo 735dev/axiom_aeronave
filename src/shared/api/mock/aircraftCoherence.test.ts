@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loginAs } from '@/test/mockApi';
 
-const base = { date: '2026-12-10', origin: 'CCS', destination: 'PZO' };
+const base = { date: '2099-12-10', origin: 'CCS', destination: 'PZO' };
 
 describe('coherencia de marca, modelo y matrícula (simulador)', () => {
   const ops = () => loginAs('piloto@transvalor.com');

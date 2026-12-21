@@ -76,9 +76,13 @@ const ROUTE_OWNED = new Set([
   'leg_alternates',
 ]);
 
+/** Condición, régimen y matrícula alimentan el editor aunque el paso no los liste. */
+const ROUTE_CONTEXT = new Set(['service_condition', 'regime', 'aircraft']);
+const ROUTE_RETAIN = new Set([...ROUTE_OWNED, ...ROUTE_CONTEXT]);
+
 function scaleBoarding(values: Record<string, unknown>): boolean {
   const condition = values.service_condition;
-  if (Array.isArray(condition) && condition.includes('stopover')) return true;
+  if (conditionList(condition).includes('stopover')) return true;
   return parseStops(values.stops).some((row) => row.airport.trim());
 }
 
@@ -133,9 +137,14 @@ interface Props {
   inacFileSink?: MutableRefObject<File | null>;
   /**
    * Planificación: ida y vuelta y pernocta quedan como las abrió gerencia.
-   * Solo la escala se puede cambiar, y no se pide aeródromo de alternativa.
+   * Solo la escala se puede cambiar. El piloto registra los alternos en este paso.
    */
   fixedConditions?: boolean;
+  /**
+   * Vuelo de la tripulación: aeropuertos fijos; solo fechas y horas.
+   */
+  lockAirports?: boolean;
+  actualRoute?: boolean;
 }
 
 export interface DynamicFormHandle {
@@ -188,6 +197,8 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   inacPermit,
   inacFileSink,
   fixedConditions,
+  lockAirports,
+  actualRoute,
 }: Props, ref) {
   const t = useT();
   const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
@@ -197,6 +208,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
     [fields],
   );
   const watchesRoute = formFields.some((field) => field.key === 'origin');
+  const hasLegAlternates = formFields.some((field) => field.key === 'leg_alternates');
   const fieldsRef = useRef(formFields);
   fieldsRef.current = formFields;
 
@@ -237,7 +249,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
       const result = await zodResolver(buildDynamicSchema(active))(values, context, options);
       if (Object.keys(result.errors).length > 0) return result;
       return {
-        values: retainUnlistedValues(result.values, values, ROUTE_OWNED) as DynamicValues,
+        values: retainUnlistedValues(result.values, values, ROUTE_RETAIN) as DynamicValues,
         errors: {},
       };
     },
@@ -508,7 +520,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
         cleaned[field.key] = emptyFor(field.type);
       }
     }
-    if (formFields.some((field) => field.key === 'date') && isPastOperationDay(cleaned.date, caracasDayKey(new Date()))) {
+    if (!actualRoute && formFields.some((field) => field.key === 'date') && isPastOperationDay(cleaned.date, caracasDayKey(new Date()))) {
       notify.toast.warning(t('tickets.route.pastDate'));
       return null;
     }
@@ -565,6 +577,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   });
 
   const watched = useWatch({ control: methods.control });
+  const liveMinutes = operatedMinutes(watched ?? {});
   const animalsOn = serviceCodes((watched ?? {}).service_type).includes('live_animals');
   const storedPermit = (animalPermit?.files ?? []).some(
     (file) => file.document_type === 'permiso_animales',
@@ -684,9 +697,9 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
         windowsRef={windowsRef}
       >
         <RouteDraftProvider>
-        <form onSubmit={submit} className={cn('space-y-4', comfortable && 'text-base')}>
+        <form onSubmit={submit} className={cn('min-w-0 space-y-4', comfortable && 'text-base')}>
           {children}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
             {sorted.map((field) => {
               const lead =
                 before && field.key === beforeKey ? (
@@ -699,14 +712,16 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                   <Fragment key={field.id}>
                     {lead}
                     {showRoute ? (
-                      <div className="sm:col-span-2">
+                      <div className="min-w-0 sm:col-span-2">
                         <RouteEditor
                           readOnly={readOnly}
                           comfortable={comfortable}
                           people={watchPeople ?? NO_PEOPLE}
                           onPeopleChange={onPeopleChange}
-                          hideAlternates={fixedConditions}
-                          lockOvernight={fixedConditions}
+                          hideAlternates={!fixedConditions || lockAirports || !hasLegAlternates}
+                          lockOvernight={fixedConditions || lockAirports}
+                          lockAirports={lockAirports}
+                          actualRoute={actualRoute}
                         />
                       </div>
                     ) : (
@@ -722,6 +737,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                 );
               }
               if (ROUTE_OWNED.has(field.key)) return null;
+              if (watchesRoute && field.key === 'alternate' && (!fixedConditions || hasLegAlternates)) return null;
               const read = proposed.get(field.key);
               const low = read?.confidence === 'low' && !confirmed.has(field.key);
               return (
@@ -736,9 +752,9 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                     field={{ ...field, width: 'full' }}
                     locked={readOnly}
                     comfortable={comfortable}
-                    bypassFieldEdit={bypassFieldEdit}
+                    bypassFieldEdit={bypassFieldEdit || ((fixedConditions || actualRoute) && field.key === 'service_condition')}
                     lockedValues={
-                      fixedConditions && field.key === 'service_condition'
+                      (fixedConditions || actualRoute) && field.key === 'service_condition'
                         ? new Set(
                             (field.options ?? [])
                               .map((option) => option.value)
@@ -830,16 +846,19 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
               );
             })}
           </div>
-          {formFields.some((field) => field.key === 'actual_arrival' || field.key === 'actual_departure') &&
-            operatedMinutes(watched ?? {}) != null && (
-              <p className="text-sm" data-testid="actt-live" role="status">
-                <span className="text-muted-foreground">{t('tickets.actt.minutes')}: </span>
-                <span className="data font-medium">{operatedMinutes(watched ?? {})}</span>
-                <span className="text-muted-foreground"> · {t('tickets.actt.value')}: </span>
-                <span className="data font-medium">
-                  {acttFromMinutes(operatedMinutes(watched ?? {}) as number)}
-                </span>
-              </p>
+          {(formFields.some((field) => field.key === 'actual_arrival' || field.key === 'actual_departure') ||
+            formFields.some((field) => field.key === 'departure_time' || field.key === 'destination_time' || field.key === 'return_arrival_time') ||
+            formFields.some((field) => field.key === 'operated_minutes' || field.key === 'actt')) && (
+              liveMinutes != null ? (
+                <p className="text-sm" data-testid="actt-live" role="status">
+                  <span className="text-muted-foreground">{t('tickets.actt.minutes')}: </span>
+                  <span className="data font-medium">{liveMinutes}</span>
+                  <span className="text-muted-foreground"> · {t('tickets.actt.value')}: </span>
+                  <span className="data font-medium">{acttFromMinutes(liveMinutes)}</span>
+                </p>
+              ) : parseStops(watched?.stops).length > 0 ? (
+                <p className="text-sm text-muted-foreground" data-testid="actt-pending" role="status">{t('tickets.actt.incompleteStops')}</p>
+              ) : null
             )}
           {conditionLabel && (
             <p

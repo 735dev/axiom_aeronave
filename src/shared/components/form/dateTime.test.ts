@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { formatIsoDate, matchingYears, monthGrid, parseIsoDate, parseTime, parseYear, yearPage } from './dateTime';
+import {
+  caracasNowParts,
+  formatIsoDate,
+  matchingYears,
+  monthGrid,
+  parseIsoDate,
+  parseTime,
+  parseYear,
+  snapMinuteDown,
+  yearPage,
+} from './dateTime';
 
 describe('dateTime', () => {
   it('builds November 2026 from the Monday of the previous week', () => {
@@ -52,5 +62,18 @@ describe('dateTime', () => {
     expect(parseYear('87')).toBeNull();
     expect(parseTime('08:05:00')).toEqual({ hour: 8, minute: 5 });
     expect(parseTime('24:00')).toBeNull();
+  });
+
+  it('snaps minutes down to the step used in crew clocks', () => {
+    expect(snapMinuteDown(7, 5)).toBe(5);
+    expect(snapMinuteDown(0, 5)).toBe(0);
+    expect(snapMinuteDown(59, 5)).toBe(55);
+  });
+
+  it('reads Caracas civil day and clock parts', () => {
+    const parts = caracasNowParts(new Date('2026-12-16T03:30:00Z'));
+    expect(parts.day).toBe('2026-12-15');
+    expect(parts.hour).toBe(23);
+    expect(parts.minute).toBe(30);
   });
 });

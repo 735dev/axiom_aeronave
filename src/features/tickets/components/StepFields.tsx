@@ -1,6 +1,7 @@
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef } from '../types/ticket.types';
 import { formatStepValue } from '../utils/stepFields';
+import { acttFromMinutes, operatedMinutes } from '../utils/actt';
 import { DynamicForm } from './DynamicForm';
 import { useT } from '@/shared/hooks/useT';
 
@@ -20,6 +21,9 @@ interface Props {
   submitLabel?: string;
   /** Ida y vuelta y pernocta fijas. Solo la escala sigue editable. */
   fixedConditions?: boolean;
+  /** Aeropuertos fijos; solo fechas y horas (vuelo de la tripulación). */
+  lockAirports?: boolean;
+  actualRoute?: boolean;
   onSubmit: (values: DynamicValues) => void;
 }
 
@@ -35,13 +39,19 @@ export function StepFields({
   excludeTicketId,
   submitLabel = 'tickets.decide',
   fixedConditions,
+  lockAirports,
+  actualRoute,
   onSubmit,
 }: Props) {
   const t = useT();
 
   if (readOnly) {
+    const minutes = operatedMinutes(payload);
     const rows = fields.flatMap((field) => {
-      const text = formatStepValue(field, payload[field.key]);
+      const raw = field.key === 'operated_minutes' ? minutes
+        : field.key === 'actt' ? (minutes == null ? null : acttFromMinutes(minutes))
+        : payload[field.key];
+      const text = formatStepValue(field, raw);
       if (!text) return [];
       return [{ key: field.key, label: field.label, text: text === 'yes' ? t('common.yes') : text }];
     });
@@ -60,7 +70,9 @@ export function StepFields({
 
   return (
     <div className="mt-3 space-y-3 border-t border-border pt-3">
-      <p className="text-xs text-muted-foreground">{t('tickets.stepHint')}</p>
+      <p className="text-xs text-muted-foreground">
+        {t(actualRoute || lockAirports ? 'tickets.route.confirmAsFlown' : 'tickets.stepHint')}
+      </p>
       <DynamicForm
         fields={fields}
         defaultValues={payload}
@@ -71,6 +83,8 @@ export function StepFields({
         comfortable={comfortable}
         excludeTicketId={excludeTicketId}
         fixedConditions={fixedConditions}
+        lockAirports={lockAirports}
+        actualRoute={actualRoute}
         onSubmit={onSubmit}
       />
       {showPhotoHint && <p className="text-xs text-muted-foreground">{t('tickets.stepPhoto')}</p>}

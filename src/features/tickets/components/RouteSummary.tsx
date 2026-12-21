@@ -1,5 +1,5 @@
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
-import { airportOptionLabel, parseStops } from '../utils/operationRules';
+import { airportOptionLabel, parseStops, returnArrivalAirport, stopPosition, type StopPosition } from '../utils/operationRules';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { useT } from '@/shared/hooks/useT';
@@ -37,9 +37,7 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
     const tower =
       hit.control === 'controlled'
         ? t('tickets.route.controlled')
-        : hit.control === 'uncontrolled'
-          ? t('tickets.route.uncontrolled')
-          : t('tickets.route.controlUnknown');
+        : '';
     const runway =
       typeof hit.runway_length_m === 'number'
         ? t('tickets.route.runway', { meters: hit.runway_length_m })
@@ -60,8 +58,8 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
   const returning = textOf(payload.return_time);
   const returnArrivalDate = textOf(payload.return_arrival_date);
   const returnArrivalTime = textOf(payload.return_arrival_time);
-  const returnOrigin = textOf(payload.return_origin) || destination;
-  const returnDestination = textOf(payload.return_destination);
+  const returnOrigin = textOf(payload.return_origin) || parseStops(payload.stops).filter((row) => stopPosition(row) === 'after_destination').at(-1)?.airport || destination;
+  const returnDestination = returnArrivalAirport(payload);
   const overnightDate = textOf(payload.overnight_date);
   const overnightFrom = textOf(payload.overnight_from);
   const overnightUntil = textOf(payload.overnight_until);
@@ -87,14 +85,27 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
       when: whenOf(originDate, departure),
     });
   }
-  stops.forEach((stop, index) => {
-    points.push({
-      key: `stop-${stop.airport}-${index}`,
-      role: t('tickets.routeStop'),
-      place: place(stop.airport),
-      when: whenOf(stop.date || (stop.time ? ticketDay : ''), stop.time),
+  const appendStops = (position: StopPosition, fallbackDay: string) => {
+    const group = stops.filter((stop) => stopPosition(stop) === position);
+    group.forEach((stop, index) => {
+      if (index === 0 && (position === 'after_destination' || position === 'after_return') && (stop.startDate || stop.startTime)) {
+        points.push({ key: `start-${position}`, role: t('tickets.routeDeparture'),
+          place: place(position === 'after_destination' ? destination : returnDestination),
+          when: whenOf(stop.startDate || fallbackDay, stop.startTime || '') });
+      }
+      const arrival = whenOf(stop.date || (stop.time ? fallbackDay : ''), stop.time);
+      const departure = position === 'after_destination' && index === group.length - 1 && stop.airport === returnOrigin && returning
+        ? whenOf(returnDate || fallbackDay, returning)
+        : whenOf(stop.departureDate || (stop.departureTime ? stop.date || fallbackDay : ''), stop.departureTime || '');
+      points.push({
+        key: `stop-${position}-${stop.airport}-${index}`,
+        role: t('tickets.routeStop'),
+        place: place(stop.airport),
+        when: [arrival && `${t('tickets.stops.arrival')} ${arrival}`, departure && `${t('tickets.stops.departure')} ${departure}`].filter(Boolean).join(' · '),
+      });
     });
-  });
+  };
+  appendStops('outbound', ticketDay);
   if (destination || destinationDate || destinationTime) {
     points.push({
       key: 'destination',
@@ -112,6 +123,7 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
       note: payload.exclusive_hold === true ? t('tickets.route.exclusive') : undefined,
     });
   }
+  appendStops('after_destination', destinationDate || ticketDay);
   if (returnDate || returning || returnDestination) {
     const returnDay = returnDate || (returning ? ticketDay : '');
     points.push({
@@ -120,6 +132,7 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
       place: place(returnOrigin),
       when: whenOf(returnDay, returning),
     });
+    appendStops('return', returnDay || ticketDay);
     if (returnDestination) {
       points.push({
         key: 'return-arrive',
@@ -132,6 +145,8 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
       });
     }
   }
+
+  appendStops('after_return', returnArrivalDate || returnDate || ticketDay);
 
   if (points.length === 0) return null;
 
@@ -178,6 +193,16 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
             );
           })}
         </ol>
+        {(Boolean(payload.actual_departure) || Boolean(payload.actual_arrival)) && (
+          <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3">
+            {Boolean(payload.actual_departure) && (
+              <div><dt className="text-xs text-muted-foreground">{t('tickets.route.actualDeparture')}</dt><dd className="data text-sm font-medium">{textOf(payload.actual_departure)}</dd></div>
+            )}
+            {Boolean(payload.actual_arrival) && (
+              <div><dt className="text-xs text-muted-foreground">{t('tickets.route.actualArrival')}</dt><dd className="data text-sm font-medium">{textOf(payload.actual_arrival)}</dd></div>
+            )}
+          </dl>
+        )}
       </CardContent>
     </Card>
   );

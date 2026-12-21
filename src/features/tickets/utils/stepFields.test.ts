@@ -10,10 +10,12 @@ import {
   statusRoleIds,
   applicableSteps,
   fieldsForPlanning,
+  fieldsForRequirements,
   flowStepsForViewer,
   ownStepFields,
   stepOwnedKeys,
   visibleSteps,
+  crewOwnsField,
 } from './stepFields';
 
 function field(key: string, extra: Partial<FieldDef> = {}): FieldDef {
@@ -289,7 +291,7 @@ describe('flowStepsForViewer', () => {
       {},
     );
     expect(ground.steps.map((step) => step.code)).toEqual(['planning', 'ground']);
-    expect(ground.quiet.get('planning')).toEqual(['planned_fuel', 'inspection_360']);
+    expect(ground.quiet.get('planning')).toEqual([]);
   });
 });
 
@@ -299,6 +301,7 @@ describe('fieldsForPlanning', () => {
       field('service_condition', { sort_order: 0 }),
       field('origin', { sort_order: 1 }),
       field('stops', { sort_order: 2 }),
+      field('leg_alternates', { sort_order: 2 }),
       field('planned_fuel', { sort_order: 3 }),
       field('observations', { sort_order: 4 }),
     ];
@@ -310,7 +313,38 @@ describe('fieldsForPlanning', () => {
       'service_condition',
       'origin',
       'stops',
+      'leg_alternates',
       'planned_fuel',
+    ]);
+  });
+});
+
+describe('fieldsForRequirements', () => {
+  it('muestra la ruta y permite confirmar las horas reales', () => {
+    const all = [
+      field('origin', { sort_order: 1 }),
+      field('departure_time', { sort_order: 2 }),
+      field('destination_time', { sort_order: 3 }),
+      field('flight_time', { sort_order: 4 }),
+      field('actual_departure', { sort_order: 5 }),
+      field('route_note', { sort_order: 6 }),
+      field('operated_minutes', { sort_order: 7 }),
+      field('actt', { sort_order: 8 }),
+    ];
+    const shown = fieldsForRequirements(all, [
+      field('flight_time', { sort_order: 4 }),
+      field('actual_departure', { sort_order: 5 }),
+      field('route_note', { sort_order: 6 }),
+      field('operated_minutes', { sort_order: 7 }),
+      field('actt', { sort_order: 8 }),
+    ]);
+    expect(shown.map((item) => item.key)).toEqual([
+      'origin',
+      'departure_time',
+      'destination_time',
+      'actual_departure',
+      'operated_minutes',
+      'actt',
     ]);
   });
 });
@@ -320,10 +354,36 @@ describe('applicableSteps', () => {
 
   it('esconde AVSEC cuando la salida no va por un FBO', () => {
     expect(applicableSteps(flow, {}).map((step) => step.code)).toEqual(['planning']);
-    expect(applicableSteps(flow, { fbo_processed: true }).map((step) => step.code)).toEqual([
+    expect(applicableSteps(flow, { fbo_processed: true }).map((step) => step.code)).toEqual(['planning']);
+    expect(applicableSteps(flow, { fbo_processed: true, fbo_name: 'caracas_flight_service' }).map((step) => step.code)).toEqual([
       'planning',
       'avsec',
       'sign_avsec',
     ]);
+  });
+});
+
+describe('crewOwnsField', () => {
+  const steps = [
+    { code: 'report', role_id: 'r-pilot', role_code: 'pilot' },
+    { code: 'diagnosis', role_id: 'r-mx', role_code: 'maintenance' },
+  ];
+  const pilot = { role_id: 'r-pilot', role_code: 'pilot' };
+  const copilot = { role_id: 'r-co', role_code: 'copilot' };
+  const holds = (p: string) => p === 'operations.crew';
+
+  it('abre los campos de un paso de su rol y del otro asiento', () => {
+    expect(crewOwnsField({ step_code: 'report' }, steps, pilot, holds)).toBe(true);
+    expect(crewOwnsField({ step_code: 'report' }, steps, copilot, holds)).toBe(true);
+  });
+
+  it('cierra los pasos de otro rol aunque el campo no nombre permiso', () => {
+    expect(crewOwnsField({ step_code: 'diagnosis' }, steps, pilot, holds)).toBe(false);
+  });
+
+  it('un campo suelto solo si nombra un permiso que tiene', () => {
+    expect(crewOwnsField({ edit_permission: 'operations.crew' }, steps, pilot, holds)).toBe(true);
+    expect(crewOwnsField({}, steps, pilot, holds)).toBe(false);
+    expect(crewOwnsField({ edit_permission: 'operations.request' }, steps, pilot, holds)).toBe(false);
   });
 });

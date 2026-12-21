@@ -58,6 +58,37 @@ export function formatTime(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
+/** Reloj civil en America/Caracas. */
+export function caracasNowParts(now: Date = new Date()): {
+  day: string;
+  hour: number;
+  minute: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Caracas',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    day: `${read('year')}-${read('month')}-${read('day')}`,
+    hour: Number(read('hour')),
+    minute: Number(read('minute')),
+  };
+}
+
+/** Baja al múltiplo de `step` (5 → 08:07 pasa a 08:05). */
+export function snapMinuteDown(minute: number, step: number): number {
+  const size = Math.max(1, Math.min(30, Math.floor(step)));
+  const safe = Math.min(59, Math.max(0, Math.floor(minute)));
+  return Math.floor(safe / size) * size;
+}
+
 /** Cuadrícula de 6 semanas que empieza en lunes. `monthIndex` es 0–11. */
 export function monthGrid(year: number, monthIndex: number): { date: Date; inMonth: boolean }[] {
   const first = new Date(year, monthIndex, 1);

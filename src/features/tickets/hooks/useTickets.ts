@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePagination } from '@/shared/hooks/usePagination';
 import { useDebounce } from '@/shared/hooks/useDebounce';
@@ -21,6 +21,8 @@ export interface TicketFilterState {
   type_code?: string;
   assigned_role_id?: string;
   open?: boolean;
+  /** Lo asignado a quien consulta, a su rol o a su tripulación. */
+  mine?: boolean;
   aircraft?: string;
   /** Rango de creación, `YYYY-MM-DD`. */
   from?: string;
@@ -45,6 +47,7 @@ export function useTickets(fixed: TicketsQuery = {}) {
       type_code: params.get('tipo') ?? undefined,
       assigned_role_id: params.get('rol') ?? undefined,
       open: open === null ? undefined : open === 'true',
+      mine: params.get('mio') === 'true' ? true : undefined,
       aircraft: params.get('aeronave') ?? undefined,
       from: params.get('desde') ?? undefined,
       to: params.get('hasta') ?? undefined,
@@ -64,6 +67,7 @@ export function useTickets(fixed: TicketsQuery = {}) {
           write('tipo', next.type_code);
           write('rol', next.assigned_role_id);
           write('abierto', next.open === undefined ? undefined : String(next.open));
+          write('mio', next.mine ? 'true' : undefined);
           write('aeronave', next.aircraft);
           write('desde', next.from);
           write('hasta', next.to);
@@ -140,17 +144,37 @@ export function useTicketDetail(id: string | undefined) {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [children, setChildren] = useState<Ticket[]>([]);
   const [isLoading, setLoading] = useState(false);
+  const request = useRef(0);
 
   const load = useCallback(async () => {
-    if (!id) return;
+    const revision = ++request.current;
+    if (!id) {
+      setTicket(null);
+      setChildren([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const res = await getTicket(id);
+    if (revision !== request.current) return;
     if (res.ok) {
-      setTicket(res.data);
+      const members: Ticket[] = [];
       if (res.data.type_is_root) {
-        const kids = await getTickets({ parent_id: id, limit: 100 });
-        if (kids.ok) setChildren(kids.data.data);
+        let page = 1;
+        while (true) {
+          const kids = await getTickets({ parent_id: id, limit: 100, page });
+          if (revision !== request.current) return;
+          if (!kids.ok) {
+            notify.fromApiError(kids);
+            break;
+          }
+          members.push(...kids.data.data);
+          if (!kids.data.links.next || kids.data.data.length === 0) break;
+          page += 1;
+        }
       }
+      setTicket(res.data);
+      setChildren(members);
     } else {
       notify.fromApiError(res);
     }
@@ -159,10 +183,12 @@ export function useTicketDetail(id: string | undefined) {
 
   useEffect(() => {
     void load();
+    return () => { request.current += 1; };
   }, [load]);
   useReloadOnSync(() => void load(), Boolean(id));
 
-  return { ticket, children, isLoading, reload: load };
+  const current = ticket?.id === id ? ticket : null;
+  return { ticket: current, children: current ? children : [], isLoading, reload: load };
 }
 
 /**

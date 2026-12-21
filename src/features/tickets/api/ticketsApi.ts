@@ -1,7 +1,9 @@
 import { uploadPersonFile } from '@/features/clients/api';
-import { isMinor, isUnderTen, todayIso } from '@/features/clients/personRules';
+import { isMinor, isUnderTen, mergeDocuments, todayIso } from '@/features/clients/personRules';
+import { AuditEvent } from '@/features/audit/types/audit.types';
 import { apiAxios } from '@/shared/api/api';
-import { IDEMPOTENCY_HEADER } from '@/shared/offline/idempotency';
+import { IDEMPOTENCY_HEADER, newIdempotencyKey } from '@/shared/offline/idempotency';
+import { toAttachmentInput } from '../utils/prepareFile';
 import { handleErrorAxios, handleMessageAxios, isSuccessfully, qs } from '@/shared/api/handlers';
 import { ApiResult, Paginated } from '@/shared/api/types';
 import { env } from '@/shared/config/env';
@@ -80,6 +82,22 @@ export async function getTicket(id: string): Promise<ApiResult<Ticket>> {
     const res = await apiAxios.get({ url: `/tickets/${id}/` });
     const body = res.data;
     if (isSuccessfully(res.status, body, 'id')) return { ok: true, data: body };
+    return handleMessageAxios(body);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
+/** Historial de un ticket: lo puede leer cualquiera que vea el ticket. */
+export async function getTicketHistory(
+  id: string,
+  page = 1,
+  limit = 100,
+): Promise<ApiResult<Paginated<AuditEvent>>> {
+  try {
+    const res = await apiAxios.get({ url: `/tickets/${id}/history/?${qs({ page, limit })}` });
+    const body = res.data;
+    if (isSuccessfully(res.status, body, 'links')) return { ok: true, data: body };
     return handleMessageAxios(body);
   } catch (e) {
     return handleErrorAxios(e as never);
@@ -270,6 +288,19 @@ export async function getAttachmentLink(
   }
 }
 
+export async function linkOperationReceipt(ticketId: string, fileId: string): Promise<ApiResult<Ticket>> {
+  try {
+    const res = await apiAxios.post({
+      url: `/tickets/${ticketId}/attachments/from-operation/`,
+      data: { file_id: fileId },
+    });
+    if (isSuccessfully(res.status, res.data, 'id')) return { ok: true, data: res.data };
+    return handleMessageAxios(res.data);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
 export async function uploadAttachment(
   ticketId: string,
   file: AttachmentInput,
@@ -339,6 +370,7 @@ export interface PendingReview {
 }
 
 export async function getPendingReviews(params: {
+  ticket_id?: string;
   page?: number;
   limit?: number;
 }): Promise<ApiResult<Paginated<PendingReview>>> {
@@ -424,49 +456,99 @@ export function passengerWrite(person: Passenger, day?: string) {
     notarized_permit:
       minor && withParents === false ? person.notarized_permit || undefined : undefined,
     disability_note: person.has_disability ? person.disability_note || undefined : undefined,
+    traveled: person.traveled ?? null,
     alights_at: person.alights_at || undefined,
     boards_at: person.boards_at || undefined,
     leg: person.leg || undefined,
   };
 }
 
-/** Sube los archivos elegidos cuando el manifiesto ya tiene person_id. */
+/** Archive selected documents on the person or directly in this operation's manifest. */
 export async function uploadDraftPersonFiles(
+  ticketId: string,
   drafts: Passenger[],
   saved: Passenger[],
+  day?: string,
 ): Promise<boolean> {
   let ok = true;
-  for (let index = 0; index < drafts.length; index += 1) {
-    const draft = drafts[index];
-    const bag = draft?.pending_files;
+  let ticketFiles: Attachment[] | undefined;
+  let manifestChanged = false;
+  const next = saved.map((person) => ({ ...person, documents: mergeDocuments(person) }));
+  for (const draft of drafts) {
+    const bag = draft.pending_files;
     if (!bag) continue;
     const loose = (draft.documents ?? []).filter(
       (item) => !['cedula', 'passport', 'birth_record', 'notarized_permit'].includes(item.kind),
     );
     const jobs = [
-      bag.birth ? { kind: 'birth_record', file: bag.birth } : null,
-      bag.permit ? { kind: 'notarized_permit', file: bag.permit } : null,
-      bag.cedula ? { kind: 'cedula', file: bag.cedula } : null,
-      bag.passport ? { kind: 'passport', file: bag.passport } : null,
+      bag.birth ? { kind: 'birth_record', file: bag.birth, number: draft.birth_record } : null,
+      bag.permit ? { kind: 'notarized_permit', file: bag.permit, number: draft.notarized_permit } : null,
+      bag.cedula ? { kind: 'cedula', file: bag.cedula, number: draft.document } : null,
+      bag.passport ? { kind: 'passport', file: bag.passport, number: draft.passport_number } : null,
       ...bag.extras.flatMap((file, index) =>
-        file ? [{ kind: loose[index]?.kind || 'other', file }] : [],
+        file ? [{ kind: loose[index]?.kind || 'other', file, number: loose[index]?.number }] : [],
       ),
-    ].filter((item): item is { kind: string; file: File } => item !== null);
-    if (jobs.length === 0) continue;
-    const sameName = (row: Passenger | undefined) =>
-      Boolean(
-        row?.person_id &&
-          draft &&
-          row.full_name.trim() === draft.full_name.trim() &&
-          (row.document || '') === (draft.document || ''),
-      );
-    const personId = (sameName(saved[index]) ? saved[index]?.person_id : undefined)
-      ?? saved.find((row) => sameName(row))?.person_id;
-    if (!personId) continue;
-    for (const job of jobs) {
-      const uploaded = await uploadPersonFile(personId, job.kind, job.file);
-      if (!uploaded.ok) ok = false;
+    ].filter((item): item is { kind: string; file: File; number: string | undefined } => item !== null);
+    if (!jobs.length) continue;
+    const person = next.find((row) =>
+      row.full_name.trim() === draft.full_name.trim().replace(/\s+/g, ' ') &&
+      (row.document || '') === (draft.document || '').trim() &&
+      (row.passport_number || '') === (draft.passport_number || '').trim(),
+    );
+    if (!person) {
+      ok = false;
+      continue;
     }
+    for (const job of jobs) {
+      if (person.person_id) {
+        const uploaded = await uploadPersonFile(person.person_id, job.kind, job.file);
+        if (!uploaded.ok) ok = false;
+        continue;
+      }
+      const document = person.documents.find((doc) => doc.kind === job.kind && (!job.number || doc.number === job.number));
+      if (!document) {
+        ok = false;
+        continue;
+      }
+      if (!ticketFiles) {
+        const current = await getTicket(ticketId);
+        if (!current.ok) {
+          ok = false;
+          continue;
+        }
+        ticketFiles = current.data.files;
+      }
+      try {
+        const prepared = await toAttachmentInput(job.file);
+        const name = `${person.full_name.slice(0, 60)} - ${job.kind} - ${prepared.name.slice(-100)}`;
+        const known = new Set(ticketFiles.map((file) => file.id));
+        const uploaded = await uploadAttachment(
+          ticketId,
+          { ...prepared, name, field_key: 'passenger_document' },
+          newIdempotencyKey(),
+        );
+        if (!uploaded.ok) {
+          ok = false;
+          continue;
+        }
+        ticketFiles = uploaded.data.files;
+        const added = ticketFiles.filter((file) =>
+          !known.has(file.id) && file.document_type === 'documento_pasajero',
+        ).at(-1);
+        if (!added) {
+          ok = false;
+          continue;
+        }
+        document.attachment_id = added.id;
+        manifestChanged = true;
+      } catch {
+        ok = false;
+      }
+    }
+  }
+  if (manifestChanged) {
+    const linked = await savePassengers(ticketId, next, day);
+    if (!linked.ok) ok = false;
   }
   return ok;
 }

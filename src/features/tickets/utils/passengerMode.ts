@@ -1,4 +1,4 @@
-import { conditionList, parseStops, type StopRow } from './operationRules';
+import { conditionList, parseStops, stopPosition, type StopRow } from './operationRules';
 
 /** Las personas del vuelo son la lista. Los conteos por edad ya no se piden. */
 
@@ -22,8 +22,9 @@ function pushCode(found: string[], code: unknown) {
 
 function stopCodes(stops: unknown): string[] {
   const found: string[] = [];
-  if (typeof stops !== 'string') return found;
-  for (const line of stops.split(/\r?\n/)) pushCode(found, line.trim().split(/\s+/)[0]);
+  for (const row of parseStops(stops)) {
+    if (stopPosition(row) === 'outbound') pushCode(found, row.airport);
+  }
   return found;
 }
 
@@ -69,7 +70,7 @@ export function routePoints(
   const origin = typeof payload.origin === 'string' ? payload.origin.trim().toUpperCase() : '';
   const destination =
     typeof payload.destination === 'string' ? payload.destination.trim().toUpperCase() : '';
-  const rows = draftStops ?? parseStops(payload.stops);
+  const rows = (draftStops ?? parseStops(payload.stops)).filter((row) => stopPosition(row) === 'outbound');
   const points: RoutePoint[] = [{ id: 'origin', role: 'origin', code: origin }];
   rows.forEach((row, index) => {
     points.push({
@@ -89,7 +90,7 @@ export function showsItinerary(
   draftStops?: StopRow[] | null,
 ): boolean {
   if (!conditionList(payload.service_condition).includes('stopover')) return false;
-  const rows = draftStops ?? parseStops(payload.stops);
+  const rows = (draftStops ?? parseStops(payload.stops)).filter((row) => stopPosition(row) === 'outbound');
   return rows.length > 0;
 }
 
@@ -261,7 +262,7 @@ export function retargetStopSlots<T extends SitePerson>(
     if (point.role === 'destination') return Math.max(newPoints.length - 1, 0);
     const mid = editedIndex[point.index ?? -1];
     const row = mid !== undefined && mid >= 0 ? edited[mid] : undefined;
-    const kept = row ? ordered.indexOf(row) : -1;
+    const kept = row && stopPosition(row) === 'outbound' ? ordered.indexOf(row) : -1;
     if (kept >= 0) return kept + 1;
     return point.role === 'stop' && at === 0 ? 0 : Math.max(newPoints.length - 1, 0);
   };

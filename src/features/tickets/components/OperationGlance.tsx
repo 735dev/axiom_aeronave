@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { CatalogKey } from '@/features/catalogs/types/catalog.types';
-import { parseStops } from '../utils/operationRules';
-import { PERSON_NOTICE_KEYS } from '../utils/personNotices';
-import { alreadyKnown } from '../utils/stepFields';
+import { parseStops, stopPosition } from '../utils/operationRules';
+import { acttFromMinutes, operatedMinutes } from '../utils/actt';
 import { getPassengers } from '../api/ticketsApi';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef, Passenger, StepDef } from '../types/ticket.types';
@@ -47,7 +46,7 @@ export function OperationGlance({
   showPeople,
   open,
   onOpenChange,
-  typeCode,
+  title,
 }: {
   code: string;
   href?: string;
@@ -59,6 +58,7 @@ export function OperationGlance({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   typeCode?: string | null;
+  title?: string;
 }) {
   const t = useT();
   const catalogs = {
@@ -96,14 +96,14 @@ export function OperationGlance({
 
   const labelOf = (field: FieldDef, raw: unknown): string => {
     if (field.type === 'file') return '';
-    if (raw == null || raw === '' || raw === false) return '';
+    if (raw == null || raw === '') return '';
     if (field.key === 'stops' || field.key === 'leg_alternates') {
       return parseStops(raw)
         .filter((row) => row.airport)
-        .map((row) => [place(row.airport), row.date, row.time].filter(Boolean).join(' '))
+        .map((row) => [field.key === 'stops' ? t(`tickets.route.stopPositions.${stopPosition(row)}`) : '', place(row.airport), row.date, row.time, row.departureTime ? `${t('tickets.stops.departure')} ${row.departureDate || row.date} ${row.departureTime}` : ''].filter(Boolean).join(' '))
         .join(' · ');
     }
-    if (field.type === 'checkbox') return raw ? t('common.yes') : '';
+    if (field.type === 'checkbox') return raw ? t('common.yes') : t('common.no');
     if (Array.isArray(raw)) {
       return raw
         .map((item) => field.options?.find((option) => option.value === String(item))?.label ?? String(item))
@@ -136,15 +136,26 @@ export function OperationGlance({
   const departure = textOf(payload.departure_time);
   const headline = [[origin, destination].filter(Boolean).join(' → '), departure].filter(Boolean).join(' · ');
 
+  const arrivalConfirmed = Boolean(textOf(payload.actual_arrival));
+  const nameOf = (field: FieldDef): string => {
+    if (arrivalConfirmed) return field.label;
+    if (field.key === 'operated_minutes') return t('tickets.actt.estimatedMinutes');
+    if (field.key === 'actt') return t('tickets.actt.estimatedValue');
+    return field.label;
+  };
+
+  const minutes = operatedMinutes(payload);
   const filled = [...fields]
-    .filter((field) => !PERSON_NOTICE_KEYS.has(field.key) && !alreadyKnown(field, typeCode))
     .sort((a, b) => a.sort_order - b.sort_order)
     .flatMap((field) => {
-      const label = labelOf(field, payload[field.key]);
+      const raw = field.key === 'operated_minutes' ? minutes
+        : field.key === 'actt' ? (minutes == null ? null : acttFromMinutes(minutes))
+        : payload[field.key];
+      const label = labelOf(field, raw);
       if (!label) return [];
-      return [{ key: field.key, step: (field.step_code || '').trim(), name: field.label, label }];
+      return [{ key: field.key, step: (field.step_code || '').trim(), name: nameOf(field), label }];
     });
-  const loose = filled.filter((fact) => !fact.step);
+  const loose = filled.filter((fact) => !steps.some((step) => step.code === fact.step));
   const orderedSteps = [...steps].sort((a, b) => a.sort_order - b.sort_order);
   const sections = [
     loose.length > 0 ? { id: 'data', title: t('tickets.data'), facts: loose } : null,
@@ -162,7 +173,7 @@ export function OperationGlance({
         <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
           <div className="min-w-0">
             <CardTitle className="label-strip">
-              {t('tickets.operationInfo')}{' '}
+              {title ?? t('tickets.operationInfo')}{' '}
               {href ? (
                 <Link to={href} className="text-primary hover:underline">
                   {code}
@@ -183,7 +194,7 @@ export function OperationGlance({
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
           <DialogHeader className="pr-8 text-left">
             <DialogTitle>
-              {t('tickets.operationInfo')} {code}
+              {title ?? t('tickets.operationInfo')} {code}
             </DialogTitle>
             {headline && <p className="text-sm text-muted-foreground">{headline}</p>}
           </DialogHeader>

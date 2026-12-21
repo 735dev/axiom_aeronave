@@ -30,11 +30,10 @@ const MARKS: Array<{
     role: 'Administración',
   },
   {
-    flag: 'planned_fuel',
+    flag: 'fuel_requested',
     concept: 'fuel',
     name: 'Combustible',
-    role: 'Apoyo en tierra',
-    liters: true,
+    role: 'Administración',
   },
   {
     flag: 'international_expenses',

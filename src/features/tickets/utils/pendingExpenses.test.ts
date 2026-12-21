@@ -24,7 +24,7 @@ describe('expenseGaps', () => {
 
   it('el combustible solo cuenta si hay litros previstos', () => {
     expect(expenseGaps({ planned_fuel: '' }, [])).toEqual([]);
-    expect(expenseGaps({ planned_fuel: 800 }, []).map((gap) => gap.name)).toEqual(['Combustible']);
+    expect(expenseGaps({ fuel_requested: true, planned_fuel: 800 }, []).map((gap) => gap.name)).toEqual(['Combustible']);
   });
 
   it('un precio fijo queda registrado sin comprobante', () => {

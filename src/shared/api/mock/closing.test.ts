@@ -12,7 +12,7 @@ const newOp = (s: Sess) =>
   s.post('/tickets/', {
     type_code: 'operation',
     title: 'Vuelo de cierre',
-    payload: { date: '2026-09-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323' },
+    payload: { date: '2099-09-10', origin: 'CCS', destination: 'PZO', aircraft: 'YV2323' },
   }).data;
 const kids = (s: Sess, id: string) =>
   s.get('/tickets/', { parent_id: id, limit: '50' }).data.data as any[];
@@ -207,9 +207,28 @@ describe('resumen de cierre: avance por rol', () => {
       (n, t) => n + types.find((x) => x.code === t.type_code).steps.length,
       0,
     );
-    const progress = closing(s, op.id).data.progress as any[];
+    const progress = closing(loginAs(USERS.director), op.id).data.progress as any[];
     expect(progress.reduce((n, r) => n + r.total, 0)).toBe(expected);
     expect(progress.reduce((n, r) => n + r.done, 0)).toBe(0);
+  });
+
+  it('cada rol ve solo sus deberes; Gerencia y Administración ven los de todos', () => {
+    const op = newOp(ops());
+    const roles = (email: string) =>
+      (closing(loginAs(email), op.id).data.progress as any[]).map((r) => r.role_name);
+    expect(roles(USERS.pilot)).toEqual(['Piloto']);
+    expect(roles(USERS.maintenance)).toEqual(['Mantenimiento']);
+    expect(roles(USERS.director)).toEqual(expect.arrayContaining(['Piloto', 'Mantenimiento']));
+    expect(roles(USERS.admin)).toEqual(expect.arrayContaining(['Piloto', 'Mantenimiento']));
+  });
+
+  it('los pendientes para cerrar se filtran por rol, pero ready no cambia', () => {
+    const op = newOp(ops());
+    const pilot = closing(loginAs(USERS.pilot), op.id).data;
+    const all = closing(loginAs(USERS.director), op.id).data;
+    expect(pilot.blockers.length).toBeLessThan(all.blockers.length);
+    expect(pilot.blockers.some((b: any) => b.detail === 'Planificación')).toBe(true);
+    expect(pilot.ready).toBe(all.ready);
   });
 
   it('un paso registrado pasa de pendiente a hecho en su rol', () => {
@@ -366,8 +385,10 @@ describe('resumen de cierre: bloqueos', () => {
     const s = ops();
     s.patch('/auth/me/signature/', { signature_url: PNG });
     const op = readyOp(s);
-    attach(s, newExpense(s, op.id).data.id);
-    const d = closing(s, op.id).data;
+    const expense = newExpense(s, op.id).data;
+    attach(s, expense.id);
+    s.patch(`/tickets/${expense.id}/`, { status_code: 'verified' });
+    const d = closing(loginAs(USERS.director), op.id).data;
     expect(d.blockers.map((b: any) => [b.kind, b.step_code])).toEqual(
       SIGNING_STEPS.map((step) => ['signature', step]),
     );
@@ -384,7 +405,9 @@ describe('resumen de cierre: bloqueos', () => {
     const s = ops();
     s.patch('/auth/me/signature/', { signature_url: PNG });
     const op = readyOp(s);
-    attach(s, newExpense(s, op.id).data.id);
+    const expense = newExpense(s, op.id).data;
+    attach(s, expense.id);
+    s.patch(`/tickets/${expense.id}/`, { status_code: 'verified' });
     signAll(s, op.id);
     const d = closing(s, op.id).data;
     expect(d.blockers).toEqual([]);
@@ -410,7 +433,7 @@ describe('resumen de cierre: bloqueos', () => {
     signAll(s, op.id);
     const r = s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
-    expect(r.data.detail).toMatch(/sin validar/);
+    expect(r.data.detail).toMatch(/sin resolver|sin validar/);
   });
 });
 

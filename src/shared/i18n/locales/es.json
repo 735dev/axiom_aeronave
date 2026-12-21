@@ -108,9 +108,12 @@
     "pickYear": "Elegir año",
     "yearEmpty": "Ningún año coincide",
     "pickTime": "Elegir hora",
+    "pickDateTime": "Elegir fecha y hora",
     "pickMonth": "Elegir mes",
     "today": "Hoy",
+    "now": "Ahora",
     "clearValue": "Quitar",
+    "ready": "Listo",
     "prev": "Anterior",
     "next": "Siguiente",
     "hour": "Hora",
@@ -427,6 +430,11 @@
   "tickets": {
     "savedValueSuffix": "(valor anterior)",
     "stops": {
+      "arrival": "Llegada a la parada",
+      "departure": "Salida de la parada",
+      "startFrom": "Salida de {airport}",
+      "numbered": "Parada {n}",
+      "move": "Mover",
       "add": "Añadir parada",
       "airport": "Aeropuerto de la parada",
       "remove": "Quitar parada",
@@ -453,6 +461,8 @@
       "rest": "{count} siguen hasta {airport}."
     },
     "route": {
+      "actualDeparture": "Salida real",
+      "actualArrival": "Llegada real confirmada",
       "origin": "Origen",
       "destination": "Destino",
       "airport": "Aeropuerto",
@@ -460,6 +470,9 @@
       "airportEmpty": "Ningún aeropuerto coincide",
       "date": "Fecha",
       "time": "Hora",
+      "dateTime": "Fecha y hora",
+      "pickDayStep": "1 · Día",
+      "pickTimeStep": "2 · Hora",
       "originDate": "Fecha de salida",
       "originTime": "Hora de salida",
       "destinationDate": "Fecha de llegada",
@@ -488,13 +501,24 @@
       "overnightHint": "Entre la llegada y el inicio el avión queda libre para otro vuelo. Si el cliente exige exclusividad, queda reservado hasta el fin. El cobro lo define el tarifario.",
       "overnightOrder": "La pernocta termina antes de empezar.",
       "stops": "Paradas",
+      "stopPosition": "Ubicación de la parada",
+      "stopPositions": {
+        "outbound": "Antes del destino",
+        "after_destination": "Después del destino",
+        "return": "Durante la vuelta",
+        "after_return": "Después de la vuelta"
+      },
       "timesLater": "Origen y destino bastan. Las fechas y horas son opcionales aquí y se reconfirman más adelante. Si faltan, se usa la fecha del ticket.",
+      "confirmAsFlown": "Revisa y ajusta la ruta que se realizó. Confirma la hora real de llegada. Los cambios quedan en la bitácora.",
+      "confirmClocks": "Actualiza las fechas y horas reales de salida y llegada. Los aeropuertos quedan como en planificación.",
       "help": "Origen y destino llevan aeropuerto. Las fechas y horas son opcionales al planificar y se reconfirman más adelante. Si faltan, se usa la fecha del ticket. La salida va primero. Cada escala sigue en el orden del vuelo.",
       "needsCondition": "Elige una condición para indicar el origen y el destino.",
       "needDestination": "El destino necesita fecha y hora, después del origen.",
       "needStop": "La escala {n} necesita fecha y hora, después del tramo anterior.",
       "needReturn": "La salida de la vuelta necesita fecha y hora, después de llegar al destino.",
       "needReturnArrival": "Indica la fecha y la hora aproximada en que llegan.",
+      "returnOriginAfterStops": "La última parada antes de la vuelta debe coincidir con el aeropuerto de salida de la vuelta.",
+      "sameAirport": "Dos aeropuertos consecutivos deben ser distintos.",
       "sameReturn": "El destino de la vuelta tiene que ser otro aeropuerto.",
       "needReturnAirport": "La ida y vuelta en aviación privada necesita el aeropuerto de retorno.",
       "returnAirport": "Aeropuerto de retorno",
@@ -535,19 +559,22 @@
     "subtitle": "Todo el trabajo del sistema, filtrado por lo que te toca",
     "search": "Buscar por código, título u operación",
     "new": "Nuevo ticket",
-    "newOperation": "Nueva operación",
     "create": "Crear",
     "createdOk": "Ticket creado",
     "clearanceMissing": "Falta la marca de sin novedad. Puedes guardar el borrador.",
     "aircraftCondition": "La aeronave está en condición: {label}. Puedes guardar igual.",
     "savedOk": "Cambios guardados",
+    "expired": {
+      "status": "Expirada",
+      "parent": "Operación expirada",
+      "parentHint": "Su operación expiró sin iniciarse: Gerencia la reprograma o la anula.",
+      "notice": "Esta operación expiró: su fecha pasó sin iniciarse. Gerencia la reprograma o la anula.",
+      "reschedule": "Esta operación expiró: su fecha pasó sin iniciarse. Pulsa Editar y ponle una fecha nueva para reprogramarla, o anúlala desde el estado."
+    },
     "lockedNotice": "Este expediente está cerrado. Solo se puede consultar.",
     "correctHint": "Con tu permiso puedes cambiar el estado o cualquier dato. Un expediente cerrado sigue cerrado.",
     "statusManual": "Puedes cambiar el estado a mano. El flujograma también lo mueve cuando un paso coincide con una regla.",
     "empty": "No hay tickets con estos filtros",
-    "view": "Vista",
-    "viewOperations": "Operaciones",
-    "viewWork": "Trabajo",
     "viewMine": "Lo mío",
     "allTypes": "Todos los tipos",
     "overdue": "Vencido",
@@ -561,10 +588,15 @@
     "routeReturn": "Retorno estimado",
     "people": "Personal",
     "actt": {
+      "incompleteStops": "Completa las llegadas y salidas de la ruta para calcular el tiempo de vuelo y el ACTT.",
+      "estimatedTitle": "Tiempo previsto",
+      "estimatedMinutes": "Minutos previstos",
+      "estimatedValue": "ACTT previsto (décimas de hora)",
+      "estimatedHelp": "Estimación basada en la ruta planificada. Confirma la llegada real al finalizar el vuelo.",
       "title": "Tiempo operado",
-      "minutes": "Minutos",
-      "value": "ACTT",
-      "help": "Cada 0,1 de ACTT son 6 minutos. 120 minutos son 2,0. Mantenimiento lleva el ACTT y facturación ve también los minutos.",
+      "minutes": "Minutos operados",
+      "value": "ACTT (décimas de hora)",
+      "help": "Minutos operados y ACTT son la misma duración: minutos en entero y décimas de hora (cada 0,1 = 6 min; 120 min = 2,0). Salen de la salida y la llegada de la ruta. Mantenimiento lleva el ACTT; facturación ve también los minutos.",
       "line": "{minutes} minutos · ACTT {actt}"
     },
     "operationInfo": "Información de la operación",
@@ -572,7 +604,19 @@
     "seeLess": "Ver menos",
     "steps": "Pasos y decisiones",
     "flowchart": "Flujograma",
+    "stepExpand": "Mostrar detalle",
+    "stepCollapse": "Esconder detalle",
     "children": "Trabajo asociado",
+    "expenseReceipt": {
+      "title": "Comprobantes de la operación",
+      "linked": "Comprobante asociado al gasto",
+      "linkedTo": "Asociado a",
+      "link": "Vincular al gasto",
+      "pending": "Pendiente de asociar",
+      "openExpense": "Ver gasto",
+      "registerExpense": "Registrar gasto",
+      "optional": "No requerido"
+    },
     "pendingExpenses": {
       "title": "Gastos por contabilizar",
       "intro": "La marca de Planificación no guarda el dinero. Hay que subir el gasto con su comprobante.",
@@ -620,7 +664,7 @@
       "towsNoInvoice": "Los remolques no llevan factura."
     },
     "pilotFiles": {
-      "hint": "Revisa la ruta, las horas, los litros previstos y quiénes viajan. El monto de cada gasto lo carga administración."
+      "hint": "Verifica la ruta, los litros previstos y la inspección de 360°. Al finalizar, adjunta los soportes de DOSA, combustible y viáticos que correspondan."
     },
     "manifest": {
       "notEnrollment": "El manifiesto (viajó o no viajó) no es el alta de la persona."
@@ -1055,7 +1099,7 @@
     "pendingReview": "Por validar",
     "validated": "Validado",
     "unreadable": "Ilegible",
-    "empty": "Sin comprobantes",
+    "empty": "Sin documentos",
     "view": "Ver"
   },
   "passengerSearch": {
@@ -1150,6 +1194,7 @@
     "unfit": "No apta para volar",
     "manifestMark": "Manifiesto",
     "traveled": "Viajó",
+    "travelPending": "Pendiente de confirmación",
     "didNotTravel": "No viajó",
     "manifestCrew": "Lo marcan el piloto y el copiloto.",
     "documents": "Documentos",
@@ -1259,6 +1304,8 @@
     }
   },
   "closing": {
+    "retry": "Reintentar",
+    "overview": "Resumen de la operación",
     "title": "Cierre firmado",
     "print": "Imprimir",
     "progress": "Avance por responsable",
@@ -1279,6 +1326,11 @@
     "supports": "Inventario de soportes",
     "noSupports": "Sin soportes cargados.",
     "docTypes": {
+      "pago_dosa": "Pago DOSA",
+      "soporte_combustible": "Soporte de combustible",
+      "factura_viaticos": "Facturas de viáticos",
+      "factura_suministros": "Factura de suministros",
+      "documento_pasajero": "Documentos de pasajeros",
       "comprobante": "Comprobantes",
       "manifiesto": "Manifiestos",
       "pasaporte": "Pasaportes",
@@ -1289,6 +1341,8 @@
     "blockers": "Pendientes para cerrar",
     "noBlockers": "No hay pendientes: la operación puede cerrarse.",
     "blocker": {
+      "unassigned_receipt": "Asocia el comprobante {name} a un gasto.",
+      "missing_expense": "Registra el gasto de {name}.",
       "pending_step": "Falta registrar el paso \"{name}\".",
       "unresolved_child": "Sin resolver:",
       "expense_without_support": "Gasto sin soporte:",

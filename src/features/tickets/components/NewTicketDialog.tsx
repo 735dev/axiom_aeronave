@@ -303,7 +303,7 @@ export function NewTicketDialog({
           close();
           return;
         }
-        const filesOk = await uploadDraftPersonFiles(stamped, saved.data);
+        const filesOk = await uploadDraftPersonFiles(res.data.id, stamped, saved.data, personDay);
         if (!filesOk) notify.toast.warning(t('persons.fileKept'));
       }
       notify.toast.success(t('tickets.createdOk'));

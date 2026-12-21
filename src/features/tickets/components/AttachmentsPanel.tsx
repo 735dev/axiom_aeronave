@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useCan } from '@/shared/hooks/useCan';
 import { Camera, Check, Paperclip, ScanLine, TriangleAlert } from 'lucide-react';
 import { uploadAttachment } from '../api/ticketsApi';
 import { AttachmentImage } from './AttachmentImage';
@@ -19,6 +21,7 @@ import { offlineQueue } from '@/features/offline/queue';
 interface Props {
   ticketId: string;
   files: Attachment[];
+  totalFiles?: number;
   readOnly?: boolean;
   /** Endereza la foto como comprobante. Una evidencia se guarda tal cual. */
   scan?: boolean;
@@ -39,17 +42,19 @@ interface Chain {
  */
 const chains = new Map<string, Chain>();
 
-export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, onUploaded }: Props) {
+export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, readOnly, scan, fieldKey, onUploaded }: Props) {
   const t = useT();
+  const { can } = useCan();
   const userId = useAppSelector((st) => st.auth.user?.id);
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [isUploading, setUploading] = useState(false);
   /** Sesión de captura encadenada: una clave base y cuántas fotos lleva. */
-  const [chain, setChainState] = useState<Chain | null>(() => chains.get(ticketId) ?? null);
+  const chainKey = `${ticketId}:${fieldKey ?? 'general'}`;
+  const [chain, setChainState] = useState<Chain | null>(() => chains.get(chainKey) ?? null);
   const setChain = (next: Chain | null) => {
-    if (next) chains.set(ticketId, next);
-    else chains.delete(ticketId);
+    if (next) chains.set(chainKey, next);
+    else chains.delete(chainKey);
     setChainState(next);
   };
 
@@ -108,7 +113,7 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, on
   const capture = async (file: File | undefined) => {
     if (!file) return;
     const session = chain ?? { key: newIdempotencyKey(), count: 0 };
-    if (files.length + session.count >= MAX_FILES_PER_RECORD) {
+    if (totalFiles + session.count >= MAX_FILES_PER_RECORD) {
       notify.toast.warning(t('attachments.tooMany', { count: MAX_FILES_PER_RECORD }));
       setChain(null);
       return;
@@ -121,7 +126,7 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, on
   const sendAll = async (list: FileList | null) => {
     const chosen = Array.from(list ?? []);
     if (chosen.length === 0) return;
-    const room = MAX_FILES_PER_RECORD - files.length;
+    const room = MAX_FILES_PER_RECORD - totalFiles;
     if (chosen.length > room) {
       notify.toast.warning(t('attachments.tooMany', { count: MAX_FILES_PER_RECORD }));
     }
@@ -138,7 +143,7 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, on
       () => notify.toast.error(t('attachments.cameraDenied')),
     ).catch(() => notify.toast.error(t('attachments.failed')));
 
-  const chainFull = chain !== null && files.length + chain.count >= MAX_FILES_PER_RECORD;
+  const chainFull = chain !== null && totalFiles + chain.count >= MAX_FILES_PER_RECORD;
 
   return (
     <div className="space-y-3">
@@ -173,6 +178,11 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, on
                   <ScanLine className="h-3 w-3" />
                   {t('attachments.pendingReview')}
                 </Badge>
+              )}
+              {file.extraction?.status === 'extracted' && !readOnly && can('tickets.edit') && (
+                <Button size="sm" variant="outline" asChild>
+                  <Link to={`/validacion?ticket_id=${ticketId}&file_id=${file.id}`}>{t('review.approve')}</Link>
+                </Button>
               )}
               {file.extraction?.status === 'validated' && (
                 <Badge variant="success">
@@ -254,7 +264,7 @@ export function AttachmentsPanel({ ticketId, files, readOnly, scan, fieldKey, on
         </div>
       )}
 
-      {files.length === 0 && readOnly && (
+      {files.length === 0 && (
         <p className="text-sm text-muted-foreground">{t('attachments.empty')}</p>
       )}
     </div>
