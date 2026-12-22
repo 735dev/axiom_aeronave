@@ -1,3 +1,4 @@
+import { confirmationFromRoute } from '../utils/actt';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { airportOptionLabel, parseStops, returnArrivalAirport, stopPosition, type StopPosition } from '../utils/operationRules';
 import { DynamicValues } from '../schemas/dynamicSchema';
@@ -74,6 +75,8 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
         .join(' ')
     : overnightDate;
   const stops = parseStops(payload.stops).filter((row) => row.airport);
+  const alternates = parseStops(payload.leg_alternates);
+  const alternateNote = (code?: string) => code ? `${t('tickets.route.alternates')}: ${place(code).title}` : undefined;
 
   const ticketDay = originDate;
   const points: Point[] = [];
@@ -101,6 +104,7 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
         key: `stop-${position}-${stop.airport}-${index}`,
         role: t('tickets.routeStop'),
         place: place(stop.airport),
+        note: alternateNote(stop.alternateAirport),
         when: [arrival && `${t('tickets.stops.arrival')} ${arrival}`, departure && `${t('tickets.stops.departure')} ${departure}`].filter(Boolean).join(' · '),
       });
     });
@@ -111,6 +115,7 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
       key: 'destination',
       role: t('tickets.routeDestination'),
       place: place(destination),
+      note: alternateNote(alternates.find((row) => row.leg === 'destination')?.airport || alternates.find((row) => !row.leg)?.airport || textOf(payload.alternate)),
       when: whenOf(destinationDate || (destinationTime ? ticketDay : ''), destinationTime),
     });
   }
@@ -138,6 +143,7 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
         key: 'return-arrive',
         role: t('tickets.route.returnDestination'),
         place: place(returnDestination),
+        note: alternateNote(alternates.find((row) => row.leg === 'return_destination')?.airport),
         when: whenOf(
           returnArrivalDate || (returnArrivalTime ? returnDay || ticketDay : ''),
           returnArrivalTime,
@@ -147,6 +153,9 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
   }
 
   appendStops('after_return', returnArrivalDate || returnDate || ticketDay);
+
+  const confirmation = confirmationFromRoute(payload);
+  const actualTimesInRoute = confirmation && payload.actual_departure === confirmation.actual_departure && payload.actual_arrival === confirmation.actual_arrival;
 
   if (points.length === 0) return null;
 
@@ -193,7 +202,7 @@ export function RouteSummary({ payload }: { payload: DynamicValues }) {
             );
           })}
         </ol>
-        {(Boolean(payload.actual_departure) || Boolean(payload.actual_arrival)) && (
+        {!actualTimesInRoute && (Boolean(payload.actual_departure) || Boolean(payload.actual_arrival)) && (
           <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3">
             {Boolean(payload.actual_departure) && (
               <div><dt className="text-xs text-muted-foreground">{t('tickets.route.actualDeparture')}</dt><dd className="data text-sm font-medium">{textOf(payload.actual_departure)}</dd></div>

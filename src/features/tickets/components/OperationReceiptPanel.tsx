@@ -11,6 +11,7 @@ import { notify } from '@/shared/utils/notify';
 const RECEIPT_CONCEPTS: Record<string, string[]> = {
   pago_dosa: ['dosa'],
   soporte_combustible: ['fuel'],
+  soporte_combustible_foraneo: ['fuel'],
   factura_viaticos: ['per_diem'],
   factura_suministros: ['supplies', 'catering', 'ice', 'other', 'ramp', 'transfer'],
 };

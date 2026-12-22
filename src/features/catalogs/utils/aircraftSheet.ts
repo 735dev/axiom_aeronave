@@ -37,6 +37,12 @@ export function leadingMeasure(value: string): string {
   return match ? match[0].replace(',', '.') : '';
 }
 
+/** Las medidas numéricas de la ficha se ingresan en libras. Conserva los textos con unidades. */
+export function aircraftWeightLabel(value: string): string {
+  const weight = value.trim();
+  return /^\d+(?:[.,]\d+)?$/.test(weight) ? `${weight} lb` : weight;
+}
+
 function asText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);

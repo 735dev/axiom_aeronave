@@ -17,6 +17,7 @@ export function whenGateKey(dependsOn: string | undefined): string | null {
 }
 
 export function isTruthyGate(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
   if (value === true || value === 'true' || value === 1 || value === '1') return true;
   if (typeof value !== 'string') return false;
   const text = value.trim();
@@ -164,6 +165,8 @@ export interface StopRow {
   time: string;
   position?: StopPosition;
   draftId?: string;
+  leg?: string;
+  alternateAirport?: string;
   departureDate?: string;
   departureTime?: string;
   startDate?: string;
@@ -187,11 +190,15 @@ export function parseStops(value: unknown): StopRow[] {
     let date = '';
     let time = '';
     let position: StopPosition | undefined;
+    let leg: string | undefined;
+    let alternateAirport: string | undefined;
     const clocks: Pick<StopRow, 'departureDate' | 'departureTime' | 'startDate' | 'startTime'> = {};
     const extra: string[] = [];
     for (const token of rest) {
       const marked = STOP_POSITIONS.find((item) => token === `@${item}`);
       if (marked) position = marked;
+      else if (token.startsWith('@leg=')) leg = token.slice(5);
+      else if (token.startsWith('@alternateAirport=')) alternateAirport = token.slice(18);
       else if (token.startsWith('@departureDate=')) clocks.departureDate = token.slice(15);
       else if (token.startsWith('@departureTime=')) clocks.departureTime = token.slice(15);
       else if (token.startsWith('@startDate=')) clocks.startDate = token.slice(11);
@@ -201,7 +208,7 @@ export function parseStops(value: unknown): StopRow[] {
       else extra.push(token);
     }
     if (!time && extra.length > 0) time = extra.join(' ');
-    return [{ airport: airport ?? '', date, time, ...(position && position !== 'outbound' ? { position } : {}), ...clocks }];
+    return [{ airport: airport ?? '', date, time, ...(position && position !== 'outbound' ? { position } : {}), ...clocks, ...(leg ? { leg } : {}), ...(alternateAirport ? { alternateAirport } : {}) }];
   });
 }
 
@@ -211,6 +218,8 @@ export function formatStops(rows: StopRow[]): string {
     .map((row) => [
       row.airport.trim(), row.date.trim(), row.time.trim(),
       stopPosition(row) !== 'outbound' ? `@${row.position}` : '',
+      row.leg ? `@leg=${row.leg}` : '',
+      row.alternateAirport ? `@alternateAirport=${row.alternateAirport}` : '',
       row.departureDate ? `@departureDate=${row.departureDate}` : '',
       row.departureTime ? `@departureTime=${row.departureTime}` : '',
       row.startDate ? `@startDate=${row.startDate}` : '',

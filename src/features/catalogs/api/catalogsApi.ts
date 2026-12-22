@@ -19,6 +19,7 @@ export interface CatalogItemPayload {
   name: string;
   extra?: string;
   control?: string;
+  runway_length_m?: number | null;
 }
 
 export interface UserOption {

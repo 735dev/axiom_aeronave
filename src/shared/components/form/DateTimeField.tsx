@@ -40,8 +40,8 @@ interface Props {
   disabled?: boolean;
   /** Calendar days (`YYYY-MM-DD`) that already have a flight. They stay selectable. */
   busyDays?: ReadonlySet<string>;
-  /** Clock hours, 0–23, that meet an occupied window on the related day. */
-  busyHours?: ReadonlySet<number>;
+  /** Occupied minutes since midnight on the related day (0–1439). */
+  busyMinutes?: ReadonlySet<number>;
   /** `YYYY-MM-DD`. Days before this are hidden and cannot be chosen. */
   earliest?: string;
   /** `HH:MM`. Times at or before this stay disabled. */
@@ -96,7 +96,7 @@ export function DateTimeField({
   className,
   disabled,
   busyDays,
-  busyHours,
+  busyMinutes,
   earliest,
   earliestTime,
 }: Props) {
@@ -233,7 +233,7 @@ export function DateTimeField({
             {kind === 'time' && (
               <TimePanel
                 value={value}
-                busyHours={busyHours}
+                busyMinutes={busyMinutes}
                 earliestTime={earliestTime}
                 minuteStep={1}
                 onPick={(hour, minute) => commit(formatTime(hour, minute))}
@@ -260,16 +260,19 @@ function TextButton({
   children,
   onClick,
   className,
+  disabled,
 }: {
   children: string;
   onClick: () => void;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={cn('text-xs font-medium text-muted-foreground hover:text-foreground', className)}
+      disabled={disabled}
+      className={cn('text-xs font-medium text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40', className)}
     >
       {children}
     </button>
@@ -848,7 +851,7 @@ function WheelColumn({
               className={cn(
                 'flex w-full snap-center items-center justify-center text-xl tabular-nums tracking-wide select-none',
                 selected ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground/70',
-                blocked ? 'opacity-25' : 'cursor-pointer',
+                blocked ? 'opacity-40 line-through cursor-not-allowed' : 'cursor-pointer',
               )}
               style={{ height: WHEEL_ITEM }}
             >
@@ -865,42 +868,49 @@ function WheelColumn({
 function TimePanel({
   value,
   onPick,
+  busyMinutes,
+  checkingAvailability = false,
   earliestTime,
   minuteStep = 1,
 }: {
   value: string;
   onPick: (hour: number, minute: number) => void;
-  busyHours?: ReadonlySet<number>;
+  busyMinutes?: ReadonlySet<number>;
+  checkingAvailability?: boolean;
   earliestTime?: string;
   /** 1 = every minute (planning); 5 = 00, 05, 10… (crew confirm). */
   minuteStep?: number;
 }) {
   const t = useT();
-  const parsed = parseTime(value);
   const fallback = caracasNowParts();
-  const defaultMinute = snapMinuteDown(fallback.minute, minuteStep);
-  const [hour, setHour] = useState(parsed?.hour ?? fallback.hour);
-  const [minute, setMinute] = useState(parsed?.minute ?? defaultMinute);
-  const floor = clockMinutes(earliestTime);
-  const blockedAt = (nextHour: number, nextMinute: number) =>
-    floor !== null && nextHour * 60 + nextMinute <= floor;
-  const minutes = minuteChoices(minuteStep, minute);
-  const hours = Array.from({ length: 24 }, (_, index) => index);
-  const blockedHours = new Set(
-    hours.filter((item) => floor !== null && (item + 1) * 60 - 1 <= floor),
+  const [selection, setSelection] = useState(
+    () => clockMinutes(value) ?? fallback.hour * 60 + snapMinuteDown(fallback.minute, minuteStep),
   );
+  const floor = clockMinutes(earliestTime);
+  const blockedAt = (hour: number, minute: number) => {
+    const offset = hour * 60 + minute;
+    return checkingAvailability || (floor !== null && offset <= floor) || Boolean(busyMinutes?.has(offset));
+  };
+  const minutes = minuteChoices(minuteStep, selection % 60);
+  const hours = Array.from({ length: 24 }, (_, index) => index);
+  const available = hours.flatMap((hour) => minutes.filter((minute) => !blockedAt(hour, minute)).map((minute) => hour * 60 + minute));
+  // When the previous time is occupied, start at the next free minute. An entirely
+  // occupied day keeps the controls disabled without committing an arbitrary time.
+  const selected = available.find((offset) => offset >= selection) ?? available.at(-1) ?? selection;
+  const hour = Math.floor(selected / 60);
+  const minute = selected % 60;
+  const blockedHours = new Set(hours.filter((item) => minutes.every((choice) => blockedAt(item, choice))));
   const blockedMinutes = new Set(minutes.filter((item) => blockedAt(hour, item)));
+  const noTime = available.length === 0;
 
   useEffect(() => {
-    const next = parseTime(value);
-    if (!next) return;
-    setHour(next.hour);
-    setMinute(next.minute);
+    const next = clockMinutes(value);
+    if (next !== null) setSelection(next);
   }, [value]);
 
   return (
     <div className="space-y-3" data-testid="time-wheel">
-      <p className="text-center text-base font-semibold tabular-nums">{formatTime(hour, minute)}</p>
+      <p className="text-center text-base font-semibold tabular-nums">{checkingAvailability ? t('tickets.busy.checking') : noTime ? t('common.noAvailableTime') : formatTime(hour, minute)}</p>
       <div className="flex gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-center text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -912,11 +922,8 @@ function TimePanel({
             ariaLabel={t('common.hour')}
             disabledValues={blockedHours}
             onChange={(next) => {
-              setHour(next);
-              if (blockedAt(next, minute)) {
-                const open = minutes.find((item) => !blockedAt(next, item));
-                if (open !== undefined) setMinute(open);
-              }
+              const nextMinute = !blockedAt(next, minute) ? minute : minutes.find((item) => !blockedAt(next, item));
+              if (nextMinute !== undefined) setSelection(next * 60 + nextMinute);
             }}
           />
         </div>
@@ -929,15 +936,18 @@ function TimePanel({
             value={minute}
             ariaLabel={t('common.minute')}
             disabledValues={blockedMinutes}
-            onChange={setMinute}
+            onChange={(next) => setSelection(hour * 60 + next)}
           />
         </div>
       </div>
+      {Boolean(busyMinutes?.size) && <p className="text-center text-xs text-muted-foreground">{t('common.occupiedTimesDisabled')}</p>}
       <Button
         type="button"
         className="h-11 w-full text-base"
-        disabled={blockedAt(hour, minute)}
-        onClick={() => onPick(hour, minute)}
+        disabled={noTime || blockedAt(hour, minute)}
+        onClick={() => {
+          if (!noTime && !blockedAt(hour, minute)) onPick(hour, minute);
+        }}
       >
         {t('common.ready')}
       </Button>
@@ -966,7 +976,8 @@ export function DateTimePairField({
   className,
   disabled,
   busyDays,
-  busyHours,
+  busyMinutesForDay,
+  checkingAvailability = false,
   earliest,
   earliestTime,
   minuteStep = 1,
@@ -981,7 +992,8 @@ export function DateTimePairField({
   className?: string;
   disabled?: boolean;
   busyDays?: ReadonlySet<string>;
-  busyHours?: ReadonlySet<number>;
+  busyMinutesForDay?: (day: string) => ReadonlySet<number> | undefined;
+  checkingAvailability?: boolean;
   earliest?: string;
   earliestTime?: string;
   /** Planning uses 1; crew confirm-as-flown uses 5. */
@@ -1000,8 +1012,16 @@ export function DateTimePairField({
   const shown = pairDisplay(date, time, locale) ?? t('common.pickDateTime');
   const empty = !date.trim() && !time.trim();
   const tooEarly = floorDay !== '' && date.trim() !== '' && date < floorDay;
-  const todayKey = formatIsoDate(new Date());
+  const now = caracasNowParts();
+  const todayKey = now.day;
   const todayBlocked = floorDay !== '' && todayKey < floorDay;
+  const selectedDay = date.trim() || (todayBlocked ? floorDay : todayKey);
+  const busyMinutes = busyMinutesForDay?.(selectedDay);
+  const nowMinute = snapMinuteDown(now.minute, minuteStep);
+  const nowOffset = now.hour * 60 + nowMinute;
+  const timeFloor = selectedDay === todayKey ? clockMinutes(earliestTime) : null;
+  const nowBlocked = checkingAvailability || todayBlocked || Boolean(busyMinutesForDay?.(todayKey)?.has(nowOffset)) ||
+    (timeFloor !== null && nowOffset <= timeFloor);
 
   useEffect(() => {
     if (!open) return;
@@ -1134,17 +1154,21 @@ export function DateTimePairField({
                   const key = formatIsoDate(picked);
                   if (floorDay && key < floorDay) return;
                   onDateChange(key);
+                  const previous = clockMinutes(time);
+                  if (previous !== null && busyMinutesForDay?.(key)?.has(previous)) onTimeChange('');
                   setStage('time');
                 }}
               />
             ) : (
               <TimePanel
                 value={time}
-                busyHours={busyHours}
+                busyMinutes={busyMinutes}
+                checkingAvailability={checkingAvailability}
                 earliestTime={earliestTime}
                 minuteStep={minuteStep}
                 onPick={(hour, minute) => {
-                  if (!date.trim()) onDateChange(todayKey);
+                  if (checkingAvailability || busyMinutes?.has(hour * 60 + minute)) return;
+                  if (!date.trim()) onDateChange(selectedDay);
                   onTimeChange(formatTime(hour, minute));
                   setOpen(false);
                 }}
@@ -1156,6 +1180,8 @@ export function DateTimePairField({
                   <TextButton
                     onClick={() => {
                       onDateChange(todayKey);
+                      const previous = clockMinutes(time);
+                      if (previous !== null && busyMinutesForDay?.(todayKey)?.has(previous)) onTimeChange('');
                       setStage('time');
                     }}
                   >
@@ -1163,11 +1189,15 @@ export function DateTimePairField({
                   </TextButton>
                 )}
                 <TextButton
+                  disabled={nowBlocked}
                   onClick={() => {
                     const now = caracasNowParts();
+                    const minute = snapMinuteDown(now.minute, minuteStep);
                     if (floorDay && now.day < floorDay) return;
+                    if (busyMinutesForDay?.(now.day)?.has(now.hour * 60 + minute)) return;
+                    if (now.day === selectedDay && timeFloor !== null && now.hour * 60 + minute <= timeFloor) return;
                     onDateChange(now.day);
-                    onTimeChange(formatTime(now.hour, snapMinuteDown(now.minute, minuteStep)));
+                    onTimeChange(formatTime(now.hour, minute));
                     setOpen(false);
                   }}
                 >

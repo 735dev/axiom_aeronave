@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '@/shared/hooks/useCan';
 import { Camera, Check, Paperclip, ScanLine, TriangleAlert } from 'lucide-react';
@@ -28,11 +28,13 @@ interface Props {
   /** Campo de archivo del tipo. En una operación evita el de mercancías peligrosas. */
   fieldKey?: string;
   onUploaded: () => void;
+  renderFileExtra?: (file: Attachment) => ReactNode;
 }
 
 interface Chain {
   key: string;
   count: number;
+  initialTotal: number;
 }
 
 /**
@@ -42,7 +44,7 @@ interface Chain {
  */
 const chains = new Map<string, Chain>();
 
-export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, readOnly, scan, fieldKey, onUploaded }: Props) {
+export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, readOnly, scan, fieldKey, onUploaded, renderFileExtra }: Props) {
   const t = useT();
   const { can } = useCan();
   const userId = useAppSelector((st) => st.auth.user?.id);
@@ -112,15 +114,15 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
    */
   const capture = async (file: File | undefined) => {
     if (!file) return;
-    const session = chain ?? { key: newIdempotencyKey(), count: 0 };
-    if (totalFiles + session.count >= MAX_FILES_PER_RECORD) {
+    const session = chain ?? { key: newIdempotencyKey(), count: 0, initialTotal: totalFiles };
+    if (Math.max(totalFiles, session.initialTotal + session.count) >= MAX_FILES_PER_RECORD) {
       notify.toast.warning(t('attachments.tooMany', { count: MAX_FILES_PER_RECORD }));
       setChain(null);
       return;
     }
     const ok = await send(file, `${session.key}:a${session.count}`);
     // Una foto fallida no consume turno: se reintenta con la misma clave.
-    setChain(ok ? { key: session.key, count: session.count + 1 } : chain);
+    setChain(ok ? { ...session, count: session.count + 1 } : chain);
   };
 
   const sendAll = async (list: FileList | null) => {
@@ -143,7 +145,7 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
       () => notify.toast.error(t('attachments.cameraDenied')),
     ).catch(() => notify.toast.error(t('attachments.failed')));
 
-  const chainFull = chain !== null && totalFiles + chain.count >= MAX_FILES_PER_RECORD;
+  const chainFull = chain !== null && Math.max(totalFiles, chain.initialTotal + chain.count) >= MAX_FILES_PER_RECORD;
 
   return (
     <div className="space-y-3">
@@ -197,6 +199,7 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
                 </Badge>
               )}
               <OpenAttachment ticketId={ticketId} fileId={file.id} name={file.name} />
+              {renderFileExtra && <div className="w-full">{renderFileExtra(file)}</div>}
             </li>
           ))}
         </ul>
@@ -229,11 +232,12 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
               e.target.value = '';
             }}
           />
-          <Button size="sm" disabled={isUploading} onClick={() => void openCamera()}>
+          <Button type="button" size="sm" disabled={isUploading} onClick={() => void openCamera()}>
             <Camera className="h-4 w-4" />
             {t('attachments.capture')}
           </Button>
           <Button
+            type="button"
             size="sm"
             variant="outline"
             disabled={isUploading}
@@ -253,11 +257,11 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
           <span className="data text-sm">
             {t('attachments.chainCount', { count: chain.count })}
           </span>
-          <Button size="sm" disabled={isUploading || chainFull} onClick={() => void openCamera()}>
+          <Button type="button" size="sm" disabled={isUploading || chainFull} onClick={() => void openCamera()}>
             <Camera className="h-4 w-4" />
             {t('attachments.another')}
           </Button>
-          <Button size="sm" variant="outline" disabled={isUploading} onClick={() => setChain(null)}>
+          <Button type="button" size="sm" variant="outline" disabled={isUploading} onClick={() => setChain(null)}>
             <Check className="h-4 w-4" />
             {t('attachments.done')}
           </Button>

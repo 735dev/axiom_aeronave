@@ -2,7 +2,14 @@
  * Actual clocks take precedence after confirmation. The route clocks provide the estimate.
  */
 
-import { parseStops, stopPosition, type StopRow } from './operationRules';
+import {
+  formatStops,
+  hasRoundTrip,
+  parseStops,
+  routeOrderIssue,
+  stopPosition,
+  type StopRow,
+} from './operationRules';
 
 export interface FlightClocks {
   date?: unknown;
@@ -174,6 +181,115 @@ export function operatedMinutes(payload: FlightClocks): number | null {
     (total, minutes) => (total == null || minutes == null ? null : total + minutes),
     0,
   );
+}
+
+function roundTripRoute(payload: FlightClocks): boolean {
+  return (
+    hasRoundTrip(payload.service_condition) ||
+    Boolean(
+      textOf(payload.return_date) ||
+      textOf(payload.return_time) ||
+      textOf(payload.return_arrival_date) ||
+      textOf(payload.return_arrival_time),
+    )
+  );
+}
+
+function finalRoutePoint(payload: FlightClocks, stops: StopRow[]) {
+  const round = roundTripRoute(payload);
+  const finalStop = stops
+    .filter((row) => stopPosition(row) === (round ? 'after_return' : 'after_destination'))
+    .at(-1);
+  return {
+    stop: finalStop,
+    day: finalStop?.date || textOf(round ? payload.return_arrival_date : payload.destination_date),
+    clock:
+      finalStop?.time || textOf(round ? payload.return_arrival_time : payload.destination_time),
+  };
+}
+
+function completeClock(day: unknown, clock: unknown): boolean {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || clockMinutes(clock) == null)
+    return false;
+  const at = Date.parse(day);
+  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === day;
+}
+
+/** Confirmation uses the actual dates and times of the route, including every intermediate landing and takeoff. */
+export function confirmationFromRoute(
+  payload: FlightClocks,
+): { actual_departure: string; actual_arrival: string; arrival_next_day: boolean } | null {
+  const round = roundTripRoute(payload);
+  if (
+    !completeClock(payload.date, payload.departure_time) ||
+    !completeClock(payload.destination_date, payload.destination_time)
+  )
+    return null;
+  if (
+    round &&
+    (!completeClock(payload.return_date, payload.return_time) ||
+      !completeClock(payload.return_arrival_date, payload.return_arrival_time))
+  )
+    return null;
+  const stops = parseStops(payload.stops);
+  for (const position of ['outbound', 'after_destination', 'return', 'after_return'] as const) {
+    const group = stops.filter((row) => stopPosition(row) === position);
+    if (!group.length) continue;
+    if (
+      (position === 'after_destination' || position === 'after_return') &&
+      !completeClock(group[0]!.startDate, group[0]!.startTime)
+    )
+      return null;
+    for (const [index, stop] of group.entries()) {
+      if (!completeClock(stop.date, stop.time)) return null;
+      const departsAgain =
+        position === 'outbound' || position === 'return' || index < group.length - 1;
+      if (departsAgain && !completeClock(stop.departureDate, stop.departureTime)) return null;
+    }
+  }
+  const end = finalRoutePoint(payload, stops);
+  if (routeOrderIssue(payload as unknown as Record<string, unknown>)) return null;
+  if (
+    !completeClock(end.day, end.clock) ||
+    operatedMinutes({
+      ...payload,
+      actual_departure: undefined,
+      actual_arrival: undefined,
+      arrival_next_day: false,
+    }) == null
+  )
+    return null;
+  return {
+    actual_departure: textOf(payload.departure_time),
+    actual_arrival: end.clock,
+    arrival_next_day: end.day > textOf(payload.date),
+  };
+}
+
+/** Older tickets recorded the first and last actual times in separate fields. Preserve them in the route editor. */
+export function routeWithLegacyActualClocks<T extends Record<string, unknown>>(payload: T): T {
+  if (!payload.actual_departure && !payload.actual_arrival) return payload;
+  const data: Record<string, unknown> = { ...payload };
+  if (clockMinutes(payload.actual_departure) != null)
+    data.departure_time = payload.actual_departure;
+  if (clockMinutes(payload.actual_arrival) == null) return data as T;
+  const stops = parseStops(payload.stops);
+  const round = roundTripRoute(payload);
+  const end = finalRoutePoint(payload, stops);
+  let day = end.day || textOf(payload.date);
+  const firstDay = textOf(payload.date);
+  if (payload.arrival_next_day && firstDay && day <= firstDay && completeClock(firstDay, '00:00')) {
+    day = new Date(Date.parse(firstDay) + 86_400_000).toISOString().slice(0, 10);
+  }
+  if (end.stop) {
+    end.stop.date = day;
+    end.stop.time = textOf(payload.actual_arrival);
+    data.stops = formatStops(stops);
+  } else {
+    data[round ? 'return_arrival_date' : 'destination_date'] = day;
+    data[round ? 'return_arrival_time' : 'destination_time'] = payload.actual_arrival;
+  }
+  return data as T;
 }
 
 export function acttFromMinutes(minutes: number): string {

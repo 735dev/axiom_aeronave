@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, CircleHelp } from 'lucide-react';
-import { FormProvider, useForm, useWatch } from 'react-hook-form';
+import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { CatalogItemInput, catalogItemSchema } from '../schemas/catalogSchema';
@@ -118,6 +118,7 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
       code: item?.code ?? '',
       extra: isService ? '' : (item?.extra ?? ''),
       control: item?.control ?? '',
+      runway_length_m: item?.runway_length_m ?? null,
     },
   });
   const extraValue = useWatch({ control: methods.control, name: 'extra' });
@@ -370,14 +371,14 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
           name: payload.name,
           extra: payload.extra ?? '',
           ...(nextCode && nextCode !== item.code ? { code: nextCode } : {}),
-          ...(catalog === 'airports' ? { control: payload.control } : {}),
+          ...(catalog === 'airports' ? { control: payload.control, runway_length_m: input.runway_length_m ?? null } : {}),
         })
       : await createCatalogItem({
           catalog,
           name: payload.name,
           code: input.code || undefined,
           extra: payload.extra,
-          ...(catalog === 'airports' ? { control: payload.control } : {}),
+          ...(catalog === 'airports' ? { control: payload.control, runway_length_m: input.runway_length_m ?? null } : {}),
         });
     if (!res.ok) {
       if (res.status === 422) applyServerErrors(methods.setError, res);
@@ -607,7 +608,29 @@ export function CatalogItemForm({ catalog, item, onSuccess, onClose }: Props) {
           <>
             <FormSelect<CatalogItemInput> name="extra" label={extraLabel} options={catalog === 'airports' ? reachOptions : brandOptions} />
             {catalog === 'airports' && (
-              <FormSelect<CatalogItemInput> name="control" label="catalogs.control" options={controlOptions} />
+              <>
+                <FormSelect<CatalogItemInput> name="control" label="catalogs.control" options={controlOptions} />
+                <Controller
+                  name="runway_length_m"
+                  control={methods.control}
+                  render={({ field, fieldState }) => (
+                    <div>
+                      <Label htmlFor="runway_length_m" className="mb-1.5 block">{t('catalogs.runwayLength')}</Label>
+                      <Input
+                        {...field}
+                        id="runway_length_m"
+                        type="number"
+                        min={1}
+                        max={30000}
+                        step={1}
+                        value={field.value ?? ''}
+                        onChange={(event) => field.onChange(event.target.value === '' ? null : event.target.valueAsNumber)}
+                      />
+                      {fieldState.error && <p className="mt-1 text-xs text-destructive">{t('catalogs.runwayLengthInvalid')}</p>}
+                    </div>
+                  )}
+                />
+              </>
             )}
           </>
         ) : catalog === 'aircraft_brands' ? null : isService ? (

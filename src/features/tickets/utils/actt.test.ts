@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acttFromMinutes, operatedMinutes } from './actt';
+import { acttFromMinutes, confirmationFromRoute, operatedMinutes, routeWithLegacyActualClocks } from './actt';
 
 describe('ACTT', () => {
   it('turns 120 minutes into 2.0 from the route clocks', () => {
@@ -72,6 +72,24 @@ describe('ACTT', () => {
     expect(operatedMinutes({ date: '2026-12-21', departure_time: '09:00', destination_time: '09:30',
       return_time: '13:00', return_arrival_time: '13:30',
       stops: 'SVBC 15:00 @after_return @startTime=14:30' })).toBe(90);
+  });
+
+  it('confirma cada fecha y hora del vuelo y obtiene el cambio de día de la ruta', () => {
+    const route = {
+      date: '2026-12-21', departure_time: '23:00', destination_date: '2026-12-22', destination_time: '00:00',
+      service_condition: ['round_trip'], return_date: '2026-12-22', return_time: '22:00',
+      return_arrival_date: '2026-12-22', return_arrival_time: '23:00',
+    };
+    expect(confirmationFromRoute(route)).toEqual({ actual_departure: '23:00', actual_arrival: '23:00', arrival_next_day: true });
+    expect(operatedMinutes(route)).toBe(120);
+    expect(confirmationFromRoute({ ...route, return_arrival_date: '' })).toBeNull();
+    expect(confirmationFromRoute({ ...route, stops: 'SVAN 2026-12-21 23:30' })).toBeNull();
+  });
+
+  it('conserva las horas reales previamente registradas junto con las fechas de ruta', () => {
+    const legacy = { date: '2026-12-21', departure_time: '20:00', destination_date: '2026-12-21', destination_time: '21:00',
+      actual_departure: '23:00', actual_arrival: '01:00', arrival_next_day: true };
+    expect(routeWithLegacyActualClocks(legacy)).toMatchObject({ departure_time: '23:00', destination_date: '2026-12-22', destination_time: '01:00' });
   });
 
   it('keeps one tenth for every six minutes', () => {

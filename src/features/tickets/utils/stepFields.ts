@@ -1,4 +1,4 @@
-import { FieldDef, StepDef } from '../types/ticket.types';
+import { Decision, FieldDef, StepDef } from '../types/ticket.types';
 
 /** The tail already names this person, or the request already chose this regulation. */
 export function alreadyKnown(
@@ -15,12 +15,12 @@ export function alreadyKnown(
   // The technical report is the failure record. The operation must not ask it again.
   return (
     typeCode === 'operation' &&
-    (field.key === 'ata_failure_code' || field.key === 'failure_description')
+    (field.key === 'ata_failure_code' || field.key === 'failure_description' || field.key === 'aircraft_reported')
   );
 }
 
 /** A child asks this again even though the parent flight already has the field. */
-const HELD_BY_PARENT = new Set(['actual_departure', 'scope']);
+const HELD_BY_PARENT = new Set(['actual_departure', 'actual_arrival', 'arrival_next_day', 'operated_minutes', 'actt', 'scope']);
 
 /**
  * Hide a child question the parent flight already owns.
@@ -224,7 +224,7 @@ export function fieldsForPlanning<T extends { key: string }>(all: readonly T[], 
   const seen = new Set(kept.map((field) => field.key));
   const leadKeys = new Set<string>(PLANNING_LEAD);
   const lead = all.filter((field) => leadKeys.has(field.key) && !seen.has(field.key));
-  const route = all.filter((field) => PLANNING_ROUTE.has(field.key) && !seen.has(field.key));
+  const route = all.filter((field) => (PLANNING_ROUTE.has(field.key) || field.key === 'off_base') && !seen.has(field.key));
   return [...lead, ...route, ...kept];
 }
 
@@ -232,6 +232,12 @@ export function fieldsForPlanning<T extends { key: string }>(all: readonly T[], 
 const REQUIREMENTS_HIDDEN = new Set([
   'flight_time',
   'route_note',
+  'aircraft_reported',
+  'actual_departure',
+  'actual_arrival',
+  'arrival_next_day',
+  'operated_minutes',
+  'actt',
 ]);
 
 /**
@@ -244,8 +250,15 @@ export function fieldsForRequirements<T extends { key: string }>(
 ): T[] {
   const kept = own.filter((field) => !REQUIREMENTS_HIDDEN.has(field.key));
   const seen = new Set(kept.map((field) => field.key));
-  const route = all.filter((field) => (PLANNING_ROUTE.has(field.key) || field.key === 'service_condition') && !seen.has(field.key));
+  const route = all.filter((field) => (PLANNING_ROUTE.has(field.key) || field.key === 'service_condition' || ['off_base', 'off_base_fuel_liters', 'off_base_fuel_entries', 'off_base_fuel_file', 'off_base_catering'].includes(field.key)) && !seen.has(field.key));
   return [...route, ...kept];
+}
+
+const REPORT_FLIGHT_FIELDS = new Set(['actual_departure', 'actual_arrival', 'arrival_next_day', 'operated_minutes', 'actt']);
+
+/** A technical report records findings. Flight times and ACTT belong to the operation. */
+export function crewReportFields<T extends { key: string }>(fields: readonly T[]): T[] {
+  return fields.filter((field) => !REPORT_FLIGHT_FIELDS.has(field.key));
 }
 
 export interface FlowView<T> {
@@ -266,15 +279,34 @@ export function flowStepsForViewer<
     role_code?: string | null;
     requires_signature?: boolean;
   },
->(steps: T[], viewer: StepViewer, payload: { fbo_processed?: unknown; fbo_name?: unknown } | null | undefined): FlowView<T> {
-  const applicable = applicableSteps(steps, payload);
+>(steps: T[], viewer: StepViewer, payload: { fbo_processed?: unknown; fbo_name?: unknown } | null | undefined, decisions: readonly Pick<Decision, 'step_code' | 'decision'>[] = []): FlowView<T> {
+  const hasPreflightFindings = Array.isArray((payload as Record<string, unknown> | null)?.preflight_findings) && ((payload as Record<string, unknown>).preflight_findings as unknown[]).length > 0;
+  const data = payload as Record<string, unknown> | null | undefined;
+  const legacyCompletedFlight = !Array.isArray(data?.preflight_findings) && !decisions.some((decision) => decision.step_code === 'preflight') && Boolean(
+    data?.actual_departure || data?.actual_arrival || decisions.some((decision) => decision.step_code === 'requirements' && decision.decision === 'done'),
+  );
+  const applicable = applicableSteps(steps, payload).filter((step) => (step.code !== 'preflight_clearance' || hasPreflightFindings) && (step.code !== 'preflight' || !legacyCompletedFlight));
   const visible = visibleSteps(applicable, viewer);
   const seen = new Set(visible.map((step) => step.code));
   const quiet = new Map<string, readonly string[]>();
   const planning = applicable.find((step) => step.code === PLANNING);
   if (planning && !viewer.canActForOthers && viewer.role_code === 'ground') {
     if (!seen.has(PLANNING)) visible.push(planning);
-    quiet.set(PLANNING, []);
+    quiet.set(PLANNING, ['planned_fuel', 'fbo_services']);
+  }
+  const addQuiet = (code: string, keys: string[]) => {
+    const step = applicable.find((item) => item.code === code);
+    if (!step || seen.has(code)) return;
+    visible.push(step);
+    seen.add(code);
+    quiet.set(code, keys);
+  };
+  if (!viewer.canActForOthers && viewer.role_code === 'maintenance') {
+    addQuiet('report', ['has_finding', 'system', 'ata_chapter', 'ata_failure_code', 'description', 'observations']);
+    if (hasPreflightFindings) addQuiet('preflight', ['crew_inspection', 'preflight_findings', 'preflight_detail', 'preflight_ata_chapter']);
+  }
+  if (!viewer.canActForOthers && FLIGHT_CREW.has(viewer.role_code ?? '') && hasPreflightFindings) {
+    addQuiet('preflight_clearance', ['preflight_maintenance_note', 'preflight_airworthy']);
   }
   const order = new Map(applicable.map((step, index) => [step.code, index]));
   visible.sort((a, b) => (order.get(a.code) ?? 0) - (order.get(b.code) ?? 0));
@@ -335,7 +367,7 @@ export function formatStepValue(field: FieldDef, value: unknown): string | null 
   if (value === null || value === undefined || value === '') return null;
   if (field.type === 'checkbox') return value === true ? 'yes' : null;
   if (field.type === 'checkbox_group' && Array.isArray(value)) {
-    return value.length > 0 ? value.map(String).join(', ') : null;
+    return value.length > 0 ? value.map((item) => field.options?.find((option) => option.value === String(item))?.label ?? String(item)).join(', ') : null;
   }
   if (field.type === 'select') {
     const match = field.options?.find((option) => option.value === String(value));

@@ -104,6 +104,7 @@ export function CatalogListPanel() {
   }, [requested, setParams]);
   const items = useCatalogItems(active);
   const { can } = useCan();
+  const canManageCatalog = can(PERMISSIONS.catalogsManage) || (active === 'airports' && can(PERMISSIONS.airportsManage));
   const [form, setForm] = useState<{ item: CatalogItem | null } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const isDailyRate = active === 'daily_rates';
@@ -235,6 +236,7 @@ export function CatalogListPanel() {
                       : i.extra,
           },
         ]),
+    ...(active === 'airports' ? [{ header: t('catalogs.runwayLength'), value: (i: CatalogItem) => i.runway_length_m ?? '' }] : []),
     {
       header: t(statusHeader),
       value: (i) => (i.is_active ? t('list.filter.active') : t('list.filter.inactive')),
@@ -284,6 +286,11 @@ export function CatalogListPanel() {
                 },
               ]),
         ]),
+    ...(active === 'airports' ? [{
+      key: 'runway_length_m',
+      header: 'catalogs.runwayLength',
+      cell: (item: CatalogItem) => item.runway_length_m == null ? '—' : `${item.runway_length_m} m`,
+    }] : []),
     {
       key: 'status',
       header: statusHeader,
@@ -306,11 +313,11 @@ export function CatalogListPanel() {
   const renderActions = (item: CatalogItem) => (
     <TableActions
       onEdit={() => setForm({ item })}
-      onDelete={item.is_system ? undefined : () => onDelete(item)}
+      onDelete={item.is_system || !can(PERMISSIONS.catalogsManage) ? undefined : () => onDelete(item)}
     >
-      <Button size="sm" variant="ghost" type="button" onClick={() => void onToggle(item)}>
+      {can(PERMISSIONS.catalogsManage) && <Button size="sm" variant="ghost" type="button" onClick={() => void onToggle(item)}>
         {item.is_active ? t('catalogs.disable') : t('catalogs.enable')}
-      </Button>
+      </Button>}
     </TableActions>
   );
 
@@ -324,7 +331,7 @@ export function CatalogListPanel() {
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">{current?.description}</p>
         </div>
-        <Can permission={PERMISSIONS.catalogsManage}>
+        {canManageCatalog && (
           <div className="flex flex-wrap gap-2">
             {isDailyRate && (
               <Button size="sm" variant="outline" onClick={() => void onSyncRates()} disabled={syncing}>
@@ -343,7 +350,7 @@ export function CatalogListPanel() {
               {t(isDailyRate ? 'catalogs.newRate' : 'catalogs.new')}
             </Button>
           </div>
-        </Can>
+        )}
       </div>
 
       <div className="border-b border-border p-4">
@@ -390,7 +397,7 @@ export function CatalogListPanel() {
           emptyMessage={
             items.search || Object.values(items.filters).some(Boolean) ? 'list.noResults' : 'common.empty'
           }
-          actions={can(PERMISSIONS.catalogsManage) ? renderActions : undefined}
+          actions={canManageCatalog ? renderActions : undefined}
         />
       </div>
 

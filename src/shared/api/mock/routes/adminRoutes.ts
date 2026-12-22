@@ -1,7 +1,8 @@
+import { airportsOnlyCatalogs } from '@/features/catalogs/utils/catalogAccess';
 import { AppUser } from '@/features/users/types/user.types';
 import { CatalogItem, CatalogKey } from '@/features/catalogs/types/catalog.types';
 import { Role } from '@/features/roles/types/role.types';
-import { diffValues, recordAudit } from '../auditDb';
+import { currentAuditActor, diffValues, recordAudit } from '../auditDb';
 import {
   CATALOG_DEFINITIONS,
   appUsers,
@@ -387,6 +388,7 @@ function createCatalogItem(body: Record<string, unknown>): MockResponse {
     code,
     name,
     extra: body.extra ? String(body.extra) : undefined,
+    runway_length_m: catalog === 'airports' && typeof body.runway_length_m === 'number' ? body.runway_length_m : null,
     is_system: false,
     is_active: true,
     sort_order: adminState.catalog.filter((c) => c.catalog === catalog).length + 1,
@@ -400,6 +402,9 @@ function updateCatalogItem(id: string, body: Record<string, unknown>): MockRespo
   if (!found) return { status: 404, data: { title: 'errors.notFoundTitle' } };
   if (body.name !== undefined) found.name = String(body.name);
   if (body.extra !== undefined) found.extra = String(body.extra);
+  if (found.catalog === 'airports' && body.runway_length_m !== undefined) {
+    found.runway_length_m = typeof body.runway_length_m === 'number' ? body.runway_length_m : null;
+  }
   if (body.is_active !== undefined) {
     const nextActive = body.is_active === true || body.is_active === 'true';
     if (!nextActive && found.is_system) {
@@ -497,10 +502,14 @@ export function routeAdmin(
     }
   }
 
+  const callerId = currentAuditActor().id;
+  const caller = adminState.users.find((user) => user.id === callerId);
+  const roleCode = adminState.roles.find((role) => role.id === caller?.role_id)?.code;
+  const airportsOnly = airportsOnlyCatalogs(roleCode, effectivePermissionsFor(callerId).includes('catalogs.manage'));
   if (method === 'get' && path === '/catalogs/') {
     return {
       status: 200,
-      data: CATALOG_DEFINITIONS.map((d) => ({
+      data: CATALOG_DEFINITIONS.filter((definition) => !airportsOnly || definition.key === 'airports').map((d) => ({
         ...d,
         items_count: adminState.catalog.filter((c) => c.catalog === d.key).length,
       })),
@@ -517,19 +526,36 @@ export function routeAdmin(
   }
 
   if (method === 'get' && path === '/catalog-items/') {
-    const catalog = query.get('catalog');
+    const requested = query.get('catalog');
     const onlyActive = query.get('is_active') === 'true';
+    if (airportsOnly && requested && requested !== 'airports' && !onlyActive) {
+      return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    }
+    const catalog = airportsOnly ? requested || 'airports' : requested;
     let items = adminState.catalog.filter((c) => !catalog || c.catalog === catalog);
     if (onlyActive) items = items.filter((c) => c.is_active);
     items = [...items].sort((a, b) => a.sort_order - b.sort_order);
     return paginate(items, query);
   }
-  if (method === 'post' && path === '/catalog-items/') return createCatalogItem(body);
+  if (method === 'post' && path === '/catalog-items/') {
+    const held = effectivePermissionsFor(currentAuditActor().id);
+    if (!held.includes('catalogs.manage') && !(held.includes('catalogs.airports.manage') && body.catalog === 'airports')) return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    return createCatalogItem(body);
+  }
 
   const catalogDetail = /^\/catalog-items\/([^/]+)\/$/.exec(path);
   if (catalogDetail) {
     const id = catalogDetail[1] ?? '';
-    if (method === 'patch' || method === 'put') return updateCatalogItem(id, body);
+    if (method === 'get') {
+      const item = adminState.catalog.find((row) => row.id === id && (!airportsOnly || row.catalog === 'airports'));
+      return item ? { status: 200, data: item } : { status: 404, data: { title: 'errors.notFound' } };
+    }
+    if (method === 'patch' || method === 'put') {
+      const held = effectivePermissionsFor(currentAuditActor().id);
+      const item = adminState.catalog.find((row) => row.id === id);
+      if (!held.includes('catalogs.manage') && !(held.includes('catalogs.airports.manage') && item?.catalog === 'airports' && (body.is_active === undefined || body.is_active === item.is_active))) return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+      return updateCatalogItem(id, body);
+    }
     if (method === 'delete') return deleteCatalogItem(id);
   }
 

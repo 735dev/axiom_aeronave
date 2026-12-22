@@ -234,6 +234,35 @@ export function DynamicField({
     );
   }
 
+  if (field.key === 'has_finding' && field.type === 'checkbox' && field.step_code === 'report') {
+    return (
+      <div className="space-y-2">
+        <Label className={labelClass}>{label}</Label>
+        <Controller
+          control={control}
+          name={field.key}
+          render={({ field: rhf }) => (
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label={label}>
+              {[false, true].map((value) => (
+                <button
+                  key={String(value)}
+                  type="button"
+                  disabled={readOnly}
+                  aria-pressed={rhf.value === value}
+                  className={cn('min-h-11 rounded-lg border px-3 py-2 text-sm font-medium',
+                    rhf.value === value ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border bg-secondary text-muted-foreground hover:text-foreground')}
+                  onClick={() => rhf.onChange(value)}
+                >
+                  {t(value ? 'tickets.report.withFinding' : 'tickets.report.noFinding')}
+                </button>
+              ))}
+            </div>
+          )}
+        />
+      </div>
+    );
+  }
+
   if (field.type === 'checkbox') {
     return (
       <div className={className}>

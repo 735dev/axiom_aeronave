@@ -291,7 +291,7 @@ describe('flowStepsForViewer', () => {
       {},
     );
     expect(ground.steps.map((step) => step.code)).toEqual(['planning', 'ground']);
-    expect(ground.quiet.get('planning')).toEqual([]);
+    expect(ground.quiet.get('planning')).toEqual(['planned_fuel', 'fbo_services']);
   });
 });
 
@@ -342,9 +342,6 @@ describe('fieldsForRequirements', () => {
       'origin',
       'departure_time',
       'destination_time',
-      'actual_departure',
-      'operated_minutes',
-      'actt',
     ]);
   });
 });

@@ -18,6 +18,8 @@ export interface Clash {
   name: string;
   date: string;
   time: string;
+  endDate: string;
+  endTime: string;
 }
 
 const MIN_DOCUMENT = 3;
@@ -249,6 +251,24 @@ export function busyHours(windows: readonly BusyWindow[], iso: string): Set<numb
   return hours;
 }
 
+/** Occupied minute offsets for a clock picker, retaining partially free hours. */
+export function busyMinutes(windows: readonly BusyWindow[], iso: string, arrival = false): Set<number> {
+  const minutes = new Set<number>();
+  const dayStart = stampMs(iso, '00:00');
+  if (dayStart == null) return minutes;
+  for (const window of windows) {
+    const pair = windowPair(window);
+    if (!pair) continue;
+    const start = (pair[0] - dayStart) / 60_000;
+    const end = (pair[1] - dayStart) / 60_000;
+    // Landing at the beginning of another reservation only touches its boundary.
+    const first = Math.max(0, Math.floor(start) + (arrival ? 1 : 0));
+    const last = Math.min(1440, Math.ceil(end));
+    for (let minute = first; minute < last; minute += 1) minutes.add(minute);
+  }
+  return minutes;
+}
+
 export function formatBusyDate(iso: string, locale: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;
@@ -261,6 +281,12 @@ export function formatBusyDate(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
     .format(date)
     .replace(/\.$/, '');
+}
+
+export function formatBusyRange(clash: Clash, locale: string): string {
+  const start = formatBusyDate(clash.date, locale);
+  const end = clash.endDate === clash.date ? '' : `${formatBusyDate(clash.endDate, locale)} `;
+  return `${start} · ${clash.time} – ${end}${clash.endTime}`;
 }
 
 function whenOf(stamp: string): { date: string; time: string } {
@@ -282,6 +308,7 @@ export function describeClashes(
     const spans = window.kind === 'passenger' ? (journey ? [journey] : []) : tails;
     if (!other || !spans.some((span) => overlaps(span, other))) continue;
     const when = whenOf(window.start);
+    const end = whenOf(window.end);
     const clash: Clash = {
       kind: window.kind === 'passenger' ? 'passenger' : 'aircraft',
       code: window.code,
@@ -289,6 +316,8 @@ export function describeClashes(
       name: (window.name || '').trim(),
       date: when.date,
       time: when.time,
+      endDate: end.date,
+      endTime: end.time,
     };
     const current = byCode.get(window.code);
     if (!current || (current.kind !== 'passenger' && clash.kind === 'passenger')) {
@@ -306,6 +335,7 @@ export function freeDayCodes(
 ): string[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return [];
   const spans = aircraftSpansMs(payload);
+  if (spans.length === 0) return [];
   const codes: string[] = [];
   const seen = new Set<string>();
   for (const window of windows) {

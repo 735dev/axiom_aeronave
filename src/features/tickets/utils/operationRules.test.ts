@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leadingMeasure, parseAircraftSheet, serializeAircraftSheet } from '@/features/catalogs/utils/aircraftSheet';
+import { aircraftWeightLabel, leadingMeasure, parseAircraftSheet, serializeAircraftSheet } from '@/features/catalogs/utils/aircraftSheet';
 import {
   aircraftConditionLabel,
   airportOptionLabel,
@@ -67,6 +67,8 @@ describe('when:', () => {
     expect(isWhenFieldVisible('when:clearance', { clearance: false })).toBe(false);
     expect(isWhenFieldVisible('when:clearance', { clearance: true })).toBe(true);
     expect(isWhenFieldVisible('aircraft_brand', {})).toBe(true);
+    expect(isWhenFieldVisible('when:preflight_findings', { preflight_findings: [] })).toBe(false);
+    expect(isWhenFieldVisible('when:preflight_findings', { preflight_findings: ['engine'] })).toBe(true);
   });
 
   it('apila el checkbox y lo que abre, cada uno en su fila', () => {
@@ -615,6 +617,13 @@ describe('airportOptionLabel', () => {
 });
 
 describe('aircraft sheet', () => {
+  it('muestra la unidad del peso registrada en la ficha', () => {
+    expect(aircraftWeightLabel('14100')).toBe('14100 lb');
+    expect(aircraftWeightLabel('14100 lb (6395 kg)')).toBe('14100 lb (6395 kg)');
+    expect(aircraftWeightLabel('6395 kg')).toBe('6395 kg');
+    expect(aircraftWeightLabel('')).toBe('');
+  });
+
   it('toma el número de un peso o de una capacidad escrita', () => {
     expect(leadingMeasure('510 lb (232 kg)')).toBe('510');
     expect(leadingMeasure('14100 lb (6395 kg)')).toBe('14100');

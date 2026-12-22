@@ -1,6 +1,7 @@
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef } from '../types/ticket.types';
 import { formatStepValue } from '../utils/stepFields';
+import { isWhenFieldVisible } from '../utils/operationRules';
 import { acttFromMinutes, operatedMinutes } from '../utils/actt';
 import { DynamicForm } from './DynamicForm';
 import { useT } from '@/shared/hooks/useT';
@@ -24,6 +25,8 @@ interface Props {
   /** Aeropuertos fijos; solo fechas y horas (vuelo de la tripulación). */
   lockAirports?: boolean;
   actualRoute?: boolean;
+  beforeSubmit?: React.ReactNode;
+  offBaseFuelEditor?: React.ReactNode;
   onSubmit: (values: DynamicValues) => void;
 }
 
@@ -41,13 +44,18 @@ export function StepFields({
   fixedConditions,
   lockAirports,
   actualRoute,
+  beforeSubmit,
+  offBaseFuelEditor,
   onSubmit,
 }: Props) {
   const t = useT();
 
   if (readOnly) {
     const minutes = operatedMinutes(payload);
+    const report = fields.some((field) => field.key === 'has_finding');
     const rows = fields.flatMap((field) => {
+      if (field.key === 'off_base_fuel_entries' || !isWhenFieldVisible(field.depends_on, payload)) return [];
+      if (report && field.key === 'has_finding') return [{ key: field.key, label: field.label, text: t(payload.has_finding === true ? 'tickets.report.withFinding' : 'tickets.report.noFinding') }];
       const raw = field.key === 'operated_minutes' ? minutes
         : field.key === 'actt' ? (minutes == null ? null : acttFromMinutes(minutes))
         : payload[field.key];
@@ -85,9 +93,11 @@ export function StepFields({
         fixedConditions={fixedConditions}
         lockAirports={lockAirports}
         actualRoute={actualRoute}
+        beforeSubmit={beforeSubmit}
+        offBaseFuelEditor={offBaseFuelEditor}
+        showPhotoHint={showPhotoHint}
         onSubmit={onSubmit}
       />
-      {showPhotoHint && <p className="text-xs text-muted-foreground">{t('tickets.stepPhoto')}</p>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { ApiResult } from '@/shared/api/types';
 import { Ticket } from '../types/ticket.types';
-import { AttachmentInput, CreateTicketPayload, createTicket, uploadAttachment } from './ticketsApi';
+import { AttachmentInput, CreateTicketPayload, createTicket, updateTicket, uploadAttachment } from './ticketsApi';
 
 /**
  * Crea el registro y le cuelga sus soportes, como una sola acción del usuario.
@@ -15,12 +15,17 @@ export async function createWithAttachments(
   files: AttachmentInput[],
   key: string,
 ): Promise<ApiResult<Ticket>> {
-  let result = await createTicket(input, key);
+  // The server requires the archived permit before enabling the INAC flag.
+  const stagedInac = input.type_code === 'operation' && input.payload?.inac_permit === true &&
+    files.some((file) => file.field_key === 'inac_permit_file');
+  const initial = stagedInac ? { ...input, payload: { ...input.payload, inac_permit: false } } : input;
+  let result = await createTicket(initial, key);
   if (!result.ok) return result;
 
   for (const [index, file] of files.entries()) {
     result = await uploadAttachment(result.data.id, file, `${key}:a${index}`);
     if (!result.ok) return result;
   }
+  if (stagedInac) result = await updateTicket(result.data.id, { payload: { inac_permit: true } });
   return result;
 }

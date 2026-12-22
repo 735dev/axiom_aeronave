@@ -37,7 +37,8 @@ import {
   setTicketLookup,
 } from '../rules';
 import { buildOperationCode } from '../numbering';
-import { caracasDayKey, isPastOperationDay } from '@/features/tickets/utils/operationRules';
+import { OFF_BASE_FUEL_ENTRIES, offBaseFuelTotal } from '@/features/tickets/utils/offBaseFuel';
+import { caracasDayKey, isPastOperationDay, isWhenFieldVisible } from '@/features/tickets/utils/operationRules';
 import { periodLockedForPayload, periodLockedResponse } from '../reconciliationDb';
 import {
   notifyCloseBlocked,
@@ -276,7 +277,7 @@ function createTicket(body: Record<string, unknown>): MockResponse {
 
   const payload = (body.payload ?? {}) as Record<string, unknown>;
   const missing = type.fields.filter(
-    (f) => f.required && (payload[f.key] === undefined || payload[f.key] === ''),
+    (f) => f.required && isWhenFieldVisible(f.depends_on, payload) && (payload[f.key] === undefined || payload[f.key] === ''),
   );
   if (missing.length > 0) {
     return validation(
@@ -434,6 +435,12 @@ function updateTicket(id: string, body: Record<string, unknown>): MockResponse {
   if (!ticket) return notFound();
   const type = typeOf(ticket.type_code);
   if (!type) return notFound();
+  const caller = adminState.users.find((user) => user.id === currentAuditActor().id);
+  const callerRole = adminState.roles.find((role) => role.id === caller?.role_id)?.code;
+  if (caller && !['superuser', 'executive', 'admin'].includes(callerRole ?? '') &&
+      Object.keys(body).some((key) => key !== 'payload' && key !== 'comment')) {
+    return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+  }
   const locked = lockedResponse(ticket, 'modificar');
   if (locked) return locked;
   // Mover la fecha de un gasto abierto hacia un mes cerrado también reescribe ese cierre.
@@ -556,6 +563,11 @@ function updateTicket(id: string, body: Record<string, unknown>): MockResponse {
 
   if (body.payload !== undefined) {
     const next = { ...ticket.payload, ...(body.payload as Record<string, unknown>) };
+    if (ticket.type_code === 'operation' && next.off_base === true && OFF_BASE_FUEL_ENTRIES in (body.payload as object)) {
+      const total = offBaseFuelTotal(next, ticket.files);
+      if (total === null) return validation('Registra los litros de cada comprobante de combustible fuera de base.');
+      next.off_base_fuel_liters = total;
+    }
     const link = alignAircraftLink(type, next);
     if (link) return validation('La matrícula no cuadra con la marca, el modelo o el régimen.', link);
     const incoherent = aircraftIncoherence(type, next);
@@ -823,6 +835,9 @@ function decide(id: string, body: Record<string, unknown>): MockResponse {
 
   // Solo se estampa al cumplir: un rechazo no lleva rúbrica.
   const value = (body.decision as Decision['decision']) ?? 'done';
+  if (value === 'done' && ticket.type_code === 'operation' && ['preflight', 'requirements'].includes(step.code) && ticket.payload.off_base === true && offBaseFuelTotal(ticket.payload, ticket.files) === null) {
+    return validation('Registra los litros y comprobantes del abastecimiento fuera de base.');
+  }
   const signer = adminState.users.find((u) => u.id === currentAuditActor().id);
 
   // Un paso de firma lo decide su rol, o quien puede decidir por cualquier rol.
@@ -834,12 +849,16 @@ function decide(id: string, body: Record<string, unknown>): MockResponse {
     return { status: 403, data: { title: 'errors.forbiddenTitle' } };
   }
 
+  const findings = Array.isArray(ticket.payload.preflight_findings) ? ticket.payload.preflight_findings.map(String) : [];
+  const preflightObservation = ticket.type_code === 'operation' && ['preflight', 'preflight_clearance'].includes(step.code) && value === 'done'
+    ? `Novedades de prevuelo: ${findings.join(', ')} · ${String(ticket.payload.preflight_detail || '')} · ATA ${String(ticket.payload.preflight_ata_chapter || '')}`
+    : undefined;
   const decision: Decision = {
     id: uniqueId('d'),
     step_code: step.code,
     step_name: step.name,
     decision: value,
-    observation: body.observation ? String(body.observation) : undefined,
+    observation: preflightObservation ?? (body.observation ? String(body.observation) : undefined),
     decided_by: String(body.decided_by ?? signer?.full_name ?? 'Usuario actual'),
     decided_at: new Date().toISOString(),
     // Solo los pasos de firma copian la rúbrica del perfil de quien decide.
@@ -1133,6 +1152,9 @@ export function routeTickets(
 
   const referencePath = /^\/tickets\/([^/]+)\/attachments\/from-operation\/$/.exec(path);
   if (method === 'post' && referencePath) {
+    if (!effectivePermissionsFor(currentAuditActor().id).includes('reconciliation.close')) {
+      return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    }
     const expense = ticketState.tickets.find((ticket) => ticket.id === referencePath[1]);
     const operation = ticketState.tickets.find((ticket) => ticket.id === expense?.parent_id);
     const file = operation?.files.find((item) => item.id === body.file_id);
@@ -1141,7 +1163,7 @@ export function routeTickets(
     const locked = lockedResponse(expense, 'vincular un comprobante a') ?? lockedResponse(operation, 'vincular comprobantes a');
     if (locked) return locked;
     const compatible: Record<string, string[]> = {
-      pago_dosa: ['dosa'], soporte_combustible: ['fuel'], factura_viaticos: ['per_diem'],
+      pago_dosa: ['dosa'], soporte_combustible: ['fuel'], soporte_combustible_foraneo: ['fuel'], factura_viaticos: ['per_diem'],
       factura_suministros: ['supplies', 'catering', 'ice', 'other', 'ramp', 'transfer'],
     };
     if (file.document_type !== 'adjunto' && !compatible[file.document_type]?.includes(String(expense.payload.concept))) return validation('El comprobante no corresponde al concepto del gasto.');

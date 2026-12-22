@@ -19,6 +19,7 @@ export const PERMISSIONS = {
   rolesManage: 'roles.manage',
   catalogsView: 'catalogs.view',
   catalogsManage: 'catalogs.manage',
+  airportsManage: 'catalogs.airports.manage',
   auditView: 'audit.view',
   auditExport: 'audit.export',
   analyticsView: 'analytics.view',

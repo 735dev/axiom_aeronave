@@ -118,6 +118,8 @@
     "next": "Siguiente",
     "hour": "Hora",
     "minute": "Minuto",
+    "noAvailableTime": "No hay horas disponibles",
+    "occupiedTimesDisabled": "Las horas y minutos ocupados están deshabilitados.",
     "occupied": "Ocupado"
   },
   "errors": {
@@ -325,6 +327,9 @@
     "control": "Torre",
     "controlled": "Controlado",
     "uncontrolled": "No controlado",
+    "runwayLength": "Longitud de pista (m)",
+    "runwayLengthInvalid": "Indica una longitud entera entre 1 y 30000 metros.",
+    "capacityMissing": "Sin registrar",
     "controlUnknown": "Sin dato",
     "domestic": "Nacional",
     "international": "Internacional",
@@ -401,7 +406,7 @@
       "serial": "Serie",
       "year": "Año",
       "pax": "Capacidad de personas",
-      "mtow": "MTOW",
+      "mtow": "Peso máximo de despegue (MTOW)",
       "cargo": "Capacidad de carga",
       "endurance": "Autonomía",
       "nightNav": "Navegación nocturna",
@@ -509,6 +514,10 @@
         "after_return": "Después de la vuelta"
       },
       "timesLater": "Origen y destino bastan. Las fechas y horas son opcionales aquí y se reconfirman más adelante. Si faltan, se usa la fecha del ticket.",
+      "actualDepartureDateTime": "Fecha y hora real de salida",
+      "actualArrivalDateTime": "Fecha y hora real de llegada",
+      "actualClocks": "Confirma la fecha y hora real de cada salida y llegada.",
+      "needActualClocks": "Completa las fechas y horas reales de todas las salidas y llegadas de la ruta para registrar el vuelo.",
       "confirmAsFlown": "Revisa y ajusta la ruta que se realizó. Confirma la hora real de llegada. Los cambios quedan en la bitácora.",
       "confirmClocks": "Actualiza las fechas y horas reales de salida y llegada. Los aeropuertos quedan como en planificación.",
       "help": "Origen y destino llevan aeropuerto. Las fechas y horas son opcionales al planificar y se reconfirman más adelante. Si faltan, se usa la fecha del ticket. La salida va primero. Cada escala sigue en el orden del vuelo.",
@@ -528,6 +537,7 @@
       "controlUnknown": "Sin dato de torre",
       "runway": "Pista {meters} m",
       "pastDate": "La fecha de la operación no puede ser anterior a hoy.",
+      "alternateFor": "Alterno para",
       "alternates": "Alternos",
       "alternateHint": "Aeropuerto de contingencia, hora y día de cada tramo. Los llena el piloto.",
       "needActualArrival": "Al cerrar el reporte, la hora de llegada es obligatoria.",
@@ -539,12 +549,12 @@
       "needPeople": "Este servicio lleva personas. Indica el nombre y el documento de cada una."
     },
     "busy": {
-      "aircraft": "{aircraft} está ocupado el {date} a las {time} ({code}). No se puede crear el vuelo mientras esa matrícula esté ocupada.",
+      "aircraft": "{aircraft} está ocupado · {range} ({code}). Elige otro intervalo disponible.",
       "aircraftTitle": "{aircraft} está ocupado",
-      "aircraftBody": "{date} a las {time} · {code}. No se puede crear otro vuelo mientras esa matrícula esté ocupada.",
-      "passenger": "{name} ya viaja en {aircraft} el {date} a las {time} ({code}). No puede ir en dos aviones a la misma hora.",
+      "aircraftBody": "{range} · {code}. Puedes programar otro vuelo fuera de este intervalo.",
+      "passenger": "{name} ya viaja en {aircraft} durante {range} ({code}). Elige otro intervalo disponible.",
       "passengerTitle": "{name} ya viaja",
-      "passengerBody": "Va en {aircraft} el {date} a las {time} · {code}. No puede ir en dos aviones a la misma hora.",
+      "passengerBody": "Va en {aircraft} · {range} · {code}. Elige otro intervalo disponible.",
       "otherAircraft": "otro avión",
       "checking": "Revisando si esa hora está libre…",
       "day": "Ese día ya hay otros vuelos ({codes}). La hora elegida está libre."
@@ -562,6 +572,22 @@
     "create": "Crear",
     "createdOk": "Ticket creado",
     "clearanceMissing": "Falta la marca de sin novedad. Puedes guardar el borrador.",
+    "aircraftContext": "Aeronave",
+    "offBaseFuel": {
+      "title": "Abastecimientos fuera de la base",
+      "total": "Total: {liters} L",
+      "hint": "Añade una foto o archivo del comprobante de cada abastecimiento e indica los litros correspondientes.",
+      "liters": "Litros abastecidos",
+      "missingLiters": "Litros sin registrar",
+      "required": "Adjunta un comprobante por cada abastecimiento e indica sus litros."
+    },
+    "aircraftCapacity": "Capacidad de pasajeros: {count}",
+    "preflight": {
+      "waitFuel": "Espera el abastecimiento de combustible de apoyo en tierra.",
+      "waitReport": "Espera el reporte de prevuelo de la tripulación.",
+      "waitInspection": "Registra primero la verificación prevuelo.",
+      "waitMaintenance": "Vuelo bloqueado hasta el visto bueno de mantenimiento."
+    },
     "aircraftCondition": "La aeronave está en condición: {label}. Puedes guardar igual.",
     "savedOk": "Cambios guardados",
     "expired": {
@@ -580,6 +606,16 @@
     "overdue": "Vencido",
     "state": "Estado",
     "data": "Datos",
+    "report": {
+      "postflight": "Novedad de la aeronave después del vuelo",
+      "waitDiagnosis": "Resuelve el reporte de novedad antes de registrar mantenimiento.",
+      "waitReport": "Espera el reporte de la tripulación.",
+      "waitFlight": "Confirma primero el vuelo de la tripulación.",
+      "waitSignature": "Registra primero el vuelo y el reporte de novedades.",
+      "signatureHelp": "Tu firma personal queda registrada en el expediente de la operación para su cierre.",
+      "withFinding": "Con novedad",
+      "noFinding": "Sin novedad"
+    },
     "routeTitle": "Ruta",
     "routeOrigin": "Origen",
     "routeStop": "Escala",
@@ -612,7 +648,7 @@
       "linked": "Comprobante asociado al gasto",
       "linkedTo": "Asociado a",
       "link": "Vincular al gasto",
-      "pending": "Pendiente de asociar",
+      "pending": "Pendiente de asociación por Administración",
       "openExpense": "Ver gasto",
       "registerExpense": "Registrar gasto",
       "optional": "No requerido"
@@ -660,7 +696,10 @@
       "file": "Permiso especial INAC"
     },
     "ground": {
-      "costOnly": "Sin FBO se ven los suministros y solo se adjunta la factura de costos.",
+      "offBaseFuel": "Abastecimiento previsto fuera de la base.",
+      "plannedFuel": "Combustible previsto por el piloto",
+      "fboServices": "Servicios FBO",
+      "costOnly": "Carga los comprobantes de combustible y costos de suministros que correspondan.",
       "towsNoInvoice": "Los remolques no llevan factura."
     },
     "pilotFiles": {
@@ -1327,6 +1366,8 @@
     "noSupports": "Sin soportes cargados.",
     "docTypes": {
       "pago_dosa": "Pago DOSA",
+      "soporte_combustible_foraneo": "Combustible fuera de base",
+      "pago_gasto": "Comprobante de pago",
       "soporte_combustible": "Soporte de combustible",
       "factura_viaticos": "Facturas de viáticos",
       "factura_suministros": "Factura de suministros",
@@ -1339,10 +1380,12 @@
       "permiso_inac": "Permisos INAC"
     },
     "blockers": "Pendientes para cerrar",
+    "myBlockers": "Mis pendientes para cerrar",
+    "noOwnBlockers": "No tienes otros pendientes asignados.",
     "noBlockers": "No hay pendientes: la operación puede cerrarse.",
     "blocker": {
-      "unassigned_receipt": "Asocia el comprobante {name} a un gasto.",
-      "missing_expense": "Registra el gasto de {name}.",
+      "unassigned_receipt": "Administración · Asociar el comprobante {name} a un gasto.",
+      "missing_expense": "Administración · Registrar el gasto de {name}.",
       "pending_step": "Falta registrar el paso \"{name}\".",
       "unresolved_child": "Sin resolver:",
       "expense_without_support": "Gasto sin soporte:",

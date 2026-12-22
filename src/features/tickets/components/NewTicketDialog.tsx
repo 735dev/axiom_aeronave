@@ -320,6 +320,8 @@ export function NewTicketDialog({
   return (
     <Dialog open={open} onOpenChange={(v) => (v ? onOpenChange(true) : close())}>
       <DialogContent
+        onPointerDownOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => event.preventDefault()}
         className={cn(
           'max-h-[85vh] max-w-2xl overflow-y-auto',
           selected?.code === 'operation' &&

@@ -1,7 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { Check, ChevronDown, CircleSlash, X } from 'lucide-react';
+import { useCatalogLoad } from '@/features/catalogs/hooks/useCatalog';
+import { aircraftWeightLabel, parseAircraftSheet } from '@/features/catalogs/utils/aircraftSheet';
+import { Check, ChevronDown, CircleSlash, PenLine, X } from 'lucide-react';
 import { Attachment, Decision, DecisionValue, FieldDef, StepDef } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
+import { confirmationFromRoute } from '../utils/actt';
+import { Link } from 'react-router-dom';
+import { getMySignature } from '@/features/auth/api/signatureApi';
 import { decideStep } from '../api/ticketsApi';
 import {
   blockedByEarlierRoleStep,
@@ -14,6 +19,8 @@ import {
 import { inacAttachmentIssue, isTruthyGate, reportArrivalIssue, withoutFboOnlyFields } from '../utils/operationRules';
 import { DynamicForm } from './DynamicForm';
 import { StepFields } from './StepFields';
+import { OffBaseFuelEditor, OffBaseFuelSummary } from './OffBaseFuelEditor';
+import { fuelReceipts, OFF_BASE_FUEL_ENTRIES, offBaseFuelEntries, validFuelEntries } from '../utils/offBaseFuel';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { useCan } from '@/shared/hooks/useCan';
 import { Button } from '@/shared/components/ui/button';
@@ -59,6 +66,8 @@ interface Props {
   /** Adjuntos del ticket. El permiso INAC no se registra sin uno. */
   files?: Attachment[];
   parentArrival?: unknown;
+  linkedFlight?: boolean;
+  blockedSteps?: ReadonlyMap<string, string>;
   /** Manifiesto de quién viajó, en el paso de confirmación de vuelo. */
   manifestExtra?: ReactNode;
 }
@@ -81,16 +90,23 @@ export function StepsTimeline({
   quiet,
   files = [],
   parentArrival,
+  linkedFlight,
+  blockedSteps,
   manifestExtra,
 }: Props) {
   const t = useT();
   const { user } = useAuth();
   const { can } = useCan();
+  const planningAircraft = typeCode === 'operation' && steps.some((step) => step.code === 'planning') && !quiet?.has('planning')
+    ? String(payload.aircraft || '') : '';
+  const sheets = useCatalogLoad(planningAircraft ? 'aircraft_sheets' : undefined);
+  const planningSheet = parseAircraftSheet(sheets.options.find((item) => item.value === planningAircraft)?.extra);
   const [active, setActive] = useState<StepDef | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const [decision, setDecision] = useState<DecisionValue>('done');
   const [observation, setObservation] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
+  const [signatureAvailable, setSignatureAvailable] = useState<boolean | null>(null);
   /** Detalle del paso (ruta, formulario). Cerrado por defecto; el paso en curso se abre. */
   const [detailOpen, setDetailOpen] = useState<Record<string, boolean>>({});
 
@@ -111,10 +127,26 @@ export function StepsTimeline({
     return isMine || crewShare || (canDecideAny && can('tickets.edit'));
   };
   const decided = new Set(decisions.map((item) => item.step_code));
+  const completed = (code: string) => decisions.find((item) => item.step_code === code && item.decision === 'done');
+  const findings = Array.isArray(payload.preflight_findings) ? payload.preflight_findings.map(String) : [];
+  const preflight = completed('preflight');
+  const approval = completed('preflight_clearance');
+  const approvalText = `Novedades de prevuelo: ${findings.join(', ')} · ${String(payload.preflight_detail || '')} · ATA ${String(payload.preflight_ata_chapter || '')}`;
+  const preflightRecorded = Boolean(preflight && preflight.observation === approvalText && payload.crew_inspection === true);
+  const preflightApproved = Boolean(preflightRecorded && preflight && approval && preflight.observation === approvalText && approval.observation === approvalText && approval.decided_at >= preflight.decided_at && payload.preflight_airworthy === true);
+  const workflowWait = (stepCode: string): string | undefined => {
+    if (blockedSteps?.has(stepCode)) return blockedSteps.get(stepCode);
+    if (typeCode !== 'operation') return undefined;
+    if (stepCode === 'preflight' && (payload.fuel_requested === true || (payload.off_base !== true && Number(payload.planned_fuel) > 0)) && !completed('ground')) return 'tickets.preflight.waitFuel';
+    if (stepCode === 'preflight_clearance' && !preflightRecorded) return 'tickets.preflight.waitReport';
+    if (stepCode === 'requirements' && steps.some((s) => s.code === 'preflight') && !preflightRecorded) return 'tickets.preflight.waitInspection';
+    if (stepCode === 'requirements' && findings.length && !preflightApproved) return 'tickets.preflight.waitMaintenance';
+    return undefined;
+  };
   const waitsEarlier = (step: (typeof sorted)[number]) =>
-    sequential
+    Boolean(workflowWait(step.code)) || (sequential
       ? blockedByEarlierStep(step, sorted, decided)
-      : blockedByEarlierRoleStep(step, sorted, decided, canAct);
+      : blockedByEarlierRoleStep(step, sorted, decided, canAct));
   const canOpenNow = (step: (typeof sorted)[number]) =>
     canAct(step) && !decided.has(step.code) && !waitsEarlier(step);
   // El formulario abierto es el primer paso pendiente del flujo.
@@ -129,6 +161,8 @@ export function StepsTimeline({
   const receiptTypes: Record<string, string> = {
     dosa_payment_file: 'pago_dosa',
     fuel_slip_file: 'soporte_combustible',
+    off_base_fuel_file: 'soporte_combustible_foraneo',
+    payment_proof: 'pago_gasto',
     per_diem_invoice: 'factura_viaticos',
     cost_invoice: 'factura_suministros',
   };
@@ -137,19 +171,24 @@ export function StepsTimeline({
     if (typeCode === 'inac_permit' && inacAttachmentIssue(files?.length ?? 0)) {
       return 'tickets.inac.needAttachment';
     }
-    if ((typeCode === 'technical_report' && step.code === 'report') ||
-        (typeCode === 'operation' && step.code === 'requirements')) {
+    if (typeCode === 'operation' && step.code === 'requirements') {
+      const route = values ?? payload;
+      const confirmation = confirmationFromRoute(route);
+      if (!confirmation || route.actual_departure !== confirmation.actual_departure || route.actual_arrival !== confirmation.actual_arrival) {
+        return 'tickets.route.needActualClocks';
+      }
+    }
+    if (typeCode === 'technical_report' && step.code === 'report' && linkedFlight) {
       const recorded = values && 'actual_arrival' in values ? values.actual_arrival : payload.actual_arrival;
-      const arrival = recorded || parentArrival;
-      const issue = reportArrivalIssue(true, arrival);
+      const issue = reportArrivalIssue(true, recorded || parentArrival);
       if (issue) return issue;
     }
     return null;
   };
 
   const submit = async () => {
-    if (!active) return;
-    const reason = blockedReason(active);
+    if (!active || (active.requires_signature && !signatureAvailable)) return;
+    const reason = workflowWait(active.code) || blockedReason(active);
     if (reason) {
       notify.toast.warning(t(reason));
       return;
@@ -158,7 +197,12 @@ export function StepsTimeline({
     const res = await decideStep(ticketId, { step_code: active.code, decision, observation });
     setSubmitting(false);
     if (res.ok) {
-      notify.toast.success(t('tickets.decisionSaved'));
+      if (active.requires_signature && !res.data.decisions.some((item) => item.step_code === active.code && item.signed)) {
+        setSignatureAvailable(false);
+        onDecided();
+        return;
+      }
+      notify.toast.success(t(active.requires_signature ? 'closing.signedOk' : 'tickets.decisionSaved'));
       setActive(null);
       setObservation('');
       onDecided();
@@ -168,10 +212,18 @@ export function StepsTimeline({
   };
 
   const submitFields = async (step: StepDef, values: DynamicValues) => {
-    const reason = blockedReason(step, values);
+    const reason = workflowWait(step.code) || blockedReason(step, values);
     if (reason) {
       notify.toast.warning(t(reason));
       return;
+    }
+    if (typeCode === 'operation' && ['preflight', 'requirements'].includes(step.code) && values.off_base === true && fields.some((field) => field.key === OFF_BASE_FUEL_ENTRIES)) {
+      const entries = offBaseFuelEntries(values[OFF_BASE_FUEL_ENTRIES], fuelReceipts(files), payload.off_base_fuel_liters);
+      if (!validFuelEntries(entries)) {
+        notify.toast.warning(t('tickets.offBaseFuel.required'));
+        return;
+      }
+      values = { ...values, [OFF_BASE_FUEL_ENTRIES]: JSON.stringify(entries) };
     }
     setSubmitting(true);
     const saved = await onSave(values);
@@ -182,7 +234,7 @@ export function StepsTimeline({
     const previous = decisions.find((item) => item.step_code === step.code);
     const res = await decideStep(ticketId, {
       step_code: step.code,
-      decision: previous?.decision ?? 'done',
+      decision: step.code === 'preflight_clearance' ? (values.preflight_airworthy === true ? 'done' : 'rejected') : previous?.decision ?? 'done',
       observation: previous?.observation,
     });
     setSubmitting(false);
@@ -208,17 +260,52 @@ export function StepsTimeline({
           );
           const planning = step.code === 'planning';
           const requirements = step.code === 'requirements';
-          const stepFields = planning
+          const ground = step.code === 'ground';
+          const limitedPlanning = planning && Boolean(quietKeys?.length);
+          const stepPayload = ground && !taken && payload.off_base !== true && Number(payload.planned_fuel) > 0
+            ? { ...payload, fuel_requested: true, fuel_quantity: payload.fuel_quantity || payload.planned_fuel }
+            : payload;
+          const selectedStepFields = planning && !limitedPlanning
             ? fieldsForPlanning(fields, ownFields)
             : requirements
               ? fieldsForRequirements(fields, ownFields)
-              : ownFields;
-          const receiptFields = typeCode === 'operation'
-            ? ownFields.filter((field) => field.type === 'file' && receiptTypes[field.key])
-            : [];
+              : ownFields.filter((field) => !['fuel_slip', 'off_base_fuel_slip'].includes(field.key));
+          const hasFuelEntries = selectedStepFields.some((field) => field.key === OFF_BASE_FUEL_ENTRIES);
+          const stepFields = hasFuelEntries
+            ? selectedStepFields.filter((field) => field.key !== 'off_base_fuel_liters')
+            : ['preflight', 'requirements'].includes(step.code)
+              ? selectedStepFields.map((field) => field.key === 'off_base_fuel_liters' ? { ...field, required: true } : field)
+              : selectedStepFields;
+          const receiptFields = stepFields.filter((field) => field.type === 'file' && receiptTypes[field.key] && (!hasFuelEntries || field.key !== 'off_base_fuel_file'));
           const isLater = !taken && waitsEarlier(step);
           const showingForm = openCode === step.code && stepFields.length > 0 && allowed && !isLater;
-          const hasDetail =
+          const stepExtras = (
+            <>
+              {receiptFields.map((field) => {
+                const matching = files.filter((file) => file.document_type === receiptTypes[field.key]);
+                if (!allowed && matching.length === 0) return null;
+                return (
+                  <div key={field.key} className="mt-3 space-y-2 border-t border-border pt-3">
+                    <p className="text-sm font-medium">{field.label}</p>
+                    <AttachmentsPanel
+                      ticketId={ticketId}
+                      files={matching}
+                      totalFiles={files.length}
+                      fieldKey={field.key}
+                      scan
+                      readOnly={!allowed}
+                      onUploaded={onDecided}
+                    />
+                  </div>
+                );
+              })}
+              {hasFuelEntries && !showingForm && payload.off_base === true && (
+                <div className="mt-3"><OffBaseFuelSummary ticketId={ticketId} files={files} payload={payload} onUploaded={onDecided} /></div>
+              )}
+              {requirements && manifestExtra ? <div className="mt-3">{manifestExtra}</div> : null}
+            </>
+          );
+          const hasDetail = (!workflowWait(step.code) || Boolean(taken)) && (
             Boolean(planning && !quietKeys) ||
             (step.code === 'ground' && !selectedFbo) ||
             (planning && !showingForm && stepFields.length > 0) ||
@@ -229,9 +316,9 @@ export function StepsTimeline({
             Boolean(stepFields.some((field) => payload[field.key] !== undefined)) ||
             Boolean(taken?.observation) ||
             Boolean(taken?.signature_url) ||
-            Boolean(taken?.signed && !taken.signature_url);
+            Boolean(taken?.signed && !taken.signature_url));
           // Completo o no: el usuario abre/cierra. El paso en curso nace abierto.
-          const defaultOpen = showingForm;
+          const defaultOpen = showingForm || limitedPlanning || Boolean(quietKeys && ['report', 'preflight', 'preflight_clearance'].includes(step.code));
           const detailShown = detailOpen[step.code] ?? defaultOpen;
           const toggleDetail = () => {
             if (!hasDetail) return;
@@ -278,12 +365,12 @@ export function StepsTimeline({
                   <span className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm">
                       {step.name}
-                      {!step.required && (
+                      {!step.required && !['preflight', 'preflight_clearance'].includes(step.code) && (
                         <span className="text-xs text-muted-foreground">({t('common.optional')})</span>
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {taken
+                      {taken && (!step.requires_signature || taken.signed)
                         ? `${t(`tickets.decision.${taken.decision}`)} · ${taken.decided_by} · ${formatDateTime(taken.decided_at)}`
                         : (step.responsible_area ?? step.role_name ?? t('tickets.anyRole'))}
                     </p>
@@ -300,14 +387,14 @@ export function StepsTimeline({
               </div>
 
               {isLater && !(showingForm && detailShown) && (
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {t(sequential ? 'tickets.stepWaitsPrevious' : 'tickets.stepWaits')}
+                <span className="max-w-[45%] shrink-0 text-right text-xs text-muted-foreground">
+                  {t(workflowWait(step.code) ?? (sequential ? 'tickets.stepWaitsPrevious' : 'tickets.stepWaits'))}
                 </span>
               )}
               {step.requires_signature && !allowed && canDecide && canDecideAny && (
-                <span className="shrink-0 text-xs text-muted-foreground">{t('tickets.signatureOwnRole')}</span>
+                <span className="max-w-[45%] shrink-0 text-right text-xs text-muted-foreground">{t('tickets.signatureOwnRole')}</span>
               )}
-              {allowed && !isLater && !(showingForm && detailShown) && (
+              {allowed && !isLater && !(showingForm && detailShown) && !(step.requires_signature && taken?.signed) && (
                 <Button
                   size="sm"
                   variant={taken ? 'ghost' : 'outline'}
@@ -319,11 +406,15 @@ export function StepsTimeline({
                       return;
                     }
                     setActive(step);
-                    setDecision(taken?.decision ?? 'done');
+                    setDecision(step.requires_signature ? 'done' : taken?.decision ?? 'done');
                     setObservation(taken?.observation ?? '');
+                    if (step.requires_signature) {
+                      setSignatureAvailable(null);
+                      void getMySignature().then((result) => setSignatureAvailable(result.ok && Boolean(result.data.signature_url)));
+                    }
                   }}
                 >
-                  {taken
+                  {step.requires_signature ? <><PenLine className="h-4 w-4" />{t('closing.sign')}</> : taken
                     ? t('common.edit')
                     : canDecideAny && step.role_id && step.role_id !== user?.role_id
                       ? t('tickets.decideAsAdmin')
@@ -358,6 +449,12 @@ export function StepsTimeline({
                       {taken.observation}
                     </p>
                   )}
+                  {planning && !quietKeys && planningAircraft && (
+                    <dl className="mb-3 rounded-lg border border-border bg-muted/30 p-3 text-sm sm:ml-10">
+                      <dt className="text-xs text-muted-foreground">{t('catalogs.fields.mtow')}</dt>
+                      <dd className="mt-1 text-base font-semibold">{aircraftWeightLabel(planningSheet.mtow) || t(sheets.loaded ? 'catalogs.capacityMissing' : 'common.loading')}</dd>
+                    </dl>
+                  )}
                   {step.code === 'planning' && !quietKeys && (
                     <p className="mt-2 pl-10 text-xs text-muted-foreground">{t('tickets.pilotFiles.hint')}</p>
                   )}
@@ -367,8 +464,8 @@ export function StepsTimeline({
                       <p>{t('tickets.ground.towsNoInvoice')}</p>
                     </div>
                   )}
-                  {planning && !showingForm && stepFields.length > 0 && (
-                    <div className="min-w-0 sm:pl-10" data-testid="planning-route">
+                  {((planning && !limitedPlanning) || requirements) && !showingForm && stepFields.length > 0 && (
+                    <div className="min-w-0 sm:pl-10" data-testid={planning ? "planning-route" : "actual-route"}>
                       <DynamicForm
                         fields={stepFields}
                         defaultValues={payload}
@@ -376,28 +473,22 @@ export function StepsTimeline({
                         hideSubmit
                         comfortable={comfortable}
                         excludeTicketId={ticketId}
-                        fixedConditions
+                        fixedConditions={planning}
+                        actualRoute={requirements && Boolean(taken?.decision === 'done')}
                         onSubmit={() => undefined}
                       />
                     </div>
                   )}
-                  {quietKeys && !planning && stepFields.length > 0 && (
+                  {quietKeys && (!planning || limitedPlanning) && !requirements && stepFields.length > 0 && (
                     <div className="pl-10">
-                      <DynamicForm
-                        fields={stepFields}
-                        defaultValues={payload}
-                        readOnly
-                        hideSubmit
-                        comfortable={comfortable}
-                        onSubmit={() => undefined}
-                      />
+                      <StepFields fields={stepFields} payload={payload} readOnly onSubmit={() => undefined} />
                     </div>
                   )}
                   {showingForm && (
-                    <div className="min-w-0 sm:pl-10" data-testid={planning ? 'planning-route' : undefined}>
+                    <div className="min-w-0 sm:pl-10" data-testid={planning ? 'planning-route' : requirements ? 'actual-route' : undefined}>
                       <StepFields
                         fields={stepFields}
-                        payload={payload}
+                        payload={stepPayload}
                         readOnly={false}
                         showPhotoHint={typeCode === 'technical_report' && stepFields.some((field) => field.key === 'photo')}
                         isSubmitting={isSubmitting}
@@ -407,6 +498,8 @@ export function StepsTimeline({
                         excludeTicketId={ticketId}
                         fixedConditions={planning}
                         actualRoute={requirements}
+                        beforeSubmit={requirements || receiptFields.length ? stepExtras : undefined}
+                        offBaseFuelEditor={hasFuelEntries ? <OffBaseFuelEditor ticketId={ticketId} files={files} payload={payload} onUploaded={onDecided} /> : undefined}
                         submitLabel={
                           canDecideAny && step.role_id && step.role_id !== user?.role_id
                             ? 'tickets.decideAsAdmin'
@@ -416,30 +509,12 @@ export function StepsTimeline({
                       />
                     </div>
                   )}
-                  {!planning && !showingForm && !quietKeys && stepFields.length > 0 && (
+                  {!planning && !requirements && !showingForm && !quietKeys && stepFields.length > 0 && (
                     <div className="pl-10">
                       <StepFields fields={stepFields} payload={payload} readOnly onSubmit={() => undefined} />
                     </div>
                   )}
-                  {receiptFields.map((field) => {
-                    const matching = files.filter((file) => file.document_type === receiptTypes[field.key]);
-                    if (!allowed && matching.length === 0) return null;
-                    return (
-                      <div key={field.key} className="mt-3 space-y-2 border-t border-border pt-3 pl-10">
-                        <p className="text-sm font-medium">{field.label}</p>
-                        <AttachmentsPanel
-                          ticketId={ticketId}
-                          files={matching}
-                          totalFiles={files.length}
-                          fieldKey={field.key}
-                          scan
-                          readOnly={!allowed}
-                          onUploaded={onDecided}
-                        />
-                      </div>
-                    );
-                  })}
-                  {requirements && manifestExtra ? <div className="mt-3 pl-10">{manifestExtra}</div> : null}
+                  {!((requirements || receiptFields.length > 0) && showingForm) && <div className="min-w-0 sm:pl-10">{stepExtras}</div>}
                 </div>
               )}
             </li>
@@ -453,6 +528,13 @@ export function StepsTimeline({
             <DialogTitle>{active?.name}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 pt-4">
+            {active?.requires_signature ? (
+              <div className="space-y-3 text-sm">
+                <p>{t('tickets.report.signatureHelp')}</p>
+                {signatureAvailable === false && <p className="text-warning">{t('closing.reasonNoSignature')} <Link to="/perfil" className="text-primary underline">{t('closing.goToProfile')}</Link></p>}
+              </div>
+            ) : (
+              <>
             <div>
               <Label className="mb-1.5 block">{t('tickets.decisionLabel')}</Label>
               <Select value={decision} onChange={(e) => setDecision(e.target.value as DecisionValue)}>
@@ -465,12 +547,14 @@ export function StepsTimeline({
               <Label className="mb-1.5 block">{t('tickets.observation')}</Label>
               <Textarea value={observation} onChange={(e) => setObservation(e.target.value)} />
             </div>
+              </>
+            )}
             <div className="flex gap-3">
               <Button variant="outline" className="flex-1" onClick={() => setActive(null)}>
                 {t('common.cancel')}
               </Button>
-              <Button className="flex-1" disabled={isSubmitting} onClick={() => void submit()}>
-                {t('common.save')}
+              <Button className="flex-1" disabled={isSubmitting || (active?.requires_signature && signatureAvailable !== true)} onClick={() => void submit()}>
+                {t(active?.requires_signature ? 'closing.sign' : 'common.save')}
               </Button>
             </div>
           </div>

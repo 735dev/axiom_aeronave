@@ -33,6 +33,7 @@ import {
   flowStepsForViewer,
   heldByParent,
   PLANNING_ROUTE_KEYS,
+  crewReportFields,
   stepOwnedKeys,
   crewOwnsField,
 } from '../utils/stepFields';
@@ -53,6 +54,8 @@ import { Button } from '@/shared/components/ui/button';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { BackLink } from '@/shared/components/navigation/BackLink';
 import { useCan } from '@/shared/hooks/useCan';
+import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { leadingMeasure, parseAircraftSheet } from '@/features/catalogs/utils/aircraftSheet';
 import { useAuth } from '@/shared/hooks/useAuth';
 import { useTypeAccess } from '@/shared/auth/typeAccess';
 import { PERMISSIONS } from '@/shared/auth/permissions';
@@ -78,9 +81,12 @@ export function TicketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const { can } = useCan();
+  const sheets = useCatalogOptions('aircraft_sheets');
+  const fboOptions = useCatalogOptions('fbos');
+  const fboServices = useCatalogOptions('fbo_services');
   const seesAll = user?.sees_full_ticket !== false;
   const canActForOthers = can(PERMISSIONS.ticketsDecideAny);
-  const { ticket, children, isLoading, reload: reloadTicket } = useTicketDetail(id);
+  const { ticket, children, reload: reloadTicket } = useTicketDetail(id);
   const { ticket: parentOperation, children: parentChildren, reload: reloadParent } = useTicketDetail(ticket?.parent_id);
   const [revision, setRevision] = useState(0);
   const totalsQuery = useMemo<TotalsQuery>(() => ({ parent_id: id }), [id]);
@@ -110,7 +116,7 @@ export function TicketDetailPage() {
     setDetailOpen(false);
   }, [id]);
 
-  if (isLoading || !ticket) {
+  if (!ticket) {
     return <p className="p-6 text-center text-sm text-muted-foreground">{t('common.loading')}</p>;
   }
 
@@ -129,7 +135,7 @@ export function TicketDetailPage() {
     canActForOthers,
   };
   const ticketFlow = type
-    ? flowStepsForViewer(type.steps, flowViewer, ticket.payload)
+    ? flowStepsForViewer(type.steps, flowViewer, ticket.payload, ticket.decisions)
     : { steps: [], quiet: new Map<string, readonly string[]>() };
   const formFields = fboServicesBesideName(type?.fields ?? []);
   const owned = type ? stepOwnedKeys(formFields, type.steps, type.code) : new Set<string>();
@@ -140,10 +146,14 @@ export function TicketDetailPage() {
   );
   const canInstruct = can('operations.instruction');
   const canRequest = can(PERMISSIONS.operationsRequest);
-  const canCorrect =
-    can(PERMISSIONS.ticketsCorrect) || can(`${PERMISSIONS.ticketsCorrect}.${ticket.type_code}`);
+  const canManageTicket = ['superuser', 'executive', 'admin'].includes(user?.role_code ?? '');
+  const canCorrect = canManageTicket &&
+    (can(PERMISSIONS.ticketsCorrect) || can(`${PERMISSIONS.ticketsCorrect}.${ticket.type_code}`));
   const seesPeople = can(PERMISSIONS.passengersView);
   const isCrew = user?.role_code === 'pilot' || user?.role_code === 'copilot';
+  const groundViewer = !canActForOthers && user?.role_code === 'ground';
+  const maintenanceViewer = !canActForOthers && user?.role_code === 'maintenance';
+  const limitedFlightView = groundViewer || maintenanceViewer;
   const reportsOf = (operationId: string) => (operationId === ticket.id ? children : parentChildren)
     .filter((child) => child.type_code === 'technical_report');
   const flightDeparted = (operation: typeof ticket) => hasDeparted(operation.payload) ||
@@ -164,8 +174,15 @@ export function TicketDetailPage() {
     : undefined;
   const operationFields = fboServicesBesideName(parentType?.fields ?? []);
   const parentKeys = new Set(operationFields.map((field) => field.key));
+  const activePostflightReport = ticket.type_code === 'operation' && maintenanceViewer
+    ? children.find((child) => child.type_code === 'technical_report' && child.payload.has_finding === true)
+    : undefined;
+  const postflightType = activePostflightReport ? types.find((item) => item.code === 'technical_report') : undefined;
+  const postflightFlow = activePostflightReport && postflightType
+    ? flowStepsForViewer(postflightType.steps, flowViewer, activePostflightReport.payload)
+    : undefined;
   // Lo que se reporta vive en los pasos del reporte. La salida real ya está en el vuelo.
-  const timelineFields = formFields.filter(
+  const timelineFields = (ticket.type_code === 'technical_report' ? crewReportFields(formFields) : formFields).filter(
     (field) =>
       !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
   );
@@ -183,10 +200,14 @@ export function TicketDetailPage() {
       !heldByParent(field, parentOperation ? parentKeys : undefined, parentOperation?.payload),
   );
   const operationFlow = parentType
-    ? flowStepsForViewer(parentType.steps, flowViewer, parentOperation?.payload)
+    ? flowStepsForViewer(parentType.steps, flowViewer, parentOperation?.payload, parentOperation?.decisions)
     : { steps: [], quiet: new Map<string, readonly string[]>() };
   const operationSteps = operationFlow.steps;
-  const shownSteps = ticketFlow.steps;
+  const operationWorkSteps = operationSteps.filter((step) => !step.requires_signature);
+  const operationSigningSteps = operationSteps.filter((step) => step.requires_signature);
+  const shownSteps = ticket.type_code === 'operation' ? ticketFlow.steps.filter((step) => !step.requires_signature) : ticketFlow.steps;
+  const parentFlightConfirmed = parentOperation?.decisions.some((decision) => decision.step_code === 'requirements' && decision.decision === 'done') ?? false;
+  const crewReportRecorded = ticket.status_is_final || ticket.decisions.some((decision) => decision.step_code === 'report' && decision.decision === 'done');
   const parentOpen = Boolean(
     parentOperation && !parentOperation.status_is_final && parentOperation.status_code !== 'expired',
   );
@@ -222,14 +243,14 @@ export function TicketDetailPage() {
   // Gerencia General corrige el requerimiento (ruta, personas, catering) sin eso.
   // La tripulación solo ajusta la ruta volada, y lo hace dentro de sus pasos.
   const crewStepsOnly = crewOwnDuties && !ownOpenExpense;
-  const canEditShared = canEdit && !crewStepsOnly && (canInstruct || looseEditable);
+  const canEditShared = canManageTicket && canEdit && !crewStepsOnly && (canInstruct || looseEditable);
   const canReviseRequest =
-    !isLocked && ticket.type_code === 'operation' && ((canEdit && !crewStepsOnly) || canRequest);
+    canManageTicket && !isLocked && ticket.type_code === 'operation' && ((canEdit && !crewStepsOnly) || canRequest);
   const canEditRequestForm = canEditShared || canReviseRequest || mayCorrect;
   // Anyone who can open the ticket may attach files and comment until it is closed.
   const canShare = !ticket.status_is_final;
   const canChangeStatus =
-    !isLocked &&
+    canManageTicket && !isLocked &&
     (ticket.type_code !== 'expense' || can(PERMISSIONS.reconciliationClose) || (canActForOthers && canEdit)) &&
     (mayCorrect ||
       can(PERMISSIONS.ticketsStatus) ||
@@ -260,6 +281,9 @@ export function TicketDetailPage() {
       : parentOperation?.type_is_root
         ? parentOperation
         : null;
+  const flightPayload = flight?.payload ?? {};
+  const registration = String(flightPayload.aircraft || '');
+  const aircraftCapacity = leadingMeasure(parseAircraftSheet(sheets.find((item) => item.value === registration)?.extra).pax);
   const flightType = flight ? types.find((item) => item.code === flight.type_code) : undefined;
   const flightLocked = !flight || flight.status_is_final;
   const flightFields = fboServicesBesideName(flightType?.fields ?? []).filter(
@@ -275,7 +299,7 @@ export function TicketDetailPage() {
       ? []
       : editableTimeline.filter((field) => fieldWritable(field, ticket.type_code, isLocked));
   const canEditReport = reportEditorFields.length > 0;
-  const canEditTicket = (!crewOwnDuties || ownOpenExpense) && (canEditFlight || canEditReport);
+  const canEditTicket = canManageTicket && (canEditFlight || canEditReport);
   const showPeople = Boolean(
     flight && !flight.status_is_final && !flightDeparted(flight) &&
       (user?.role_code !== 'executive' || flight.payload.regime === 'rav_91') &&
@@ -459,7 +483,7 @@ export function TicketDetailPage() {
     { ...ticket, parent_status_code: ticket.parent_status_code ?? parentOperation?.status_code },
     t,
   );
-  const gaps = ticket.type_code === 'operation' ? expenseGaps(ticket.payload, children) : [];
+  const gaps = ticket.type_code === 'operation' && can(PERMISSIONS.closingViewAll) ? expenseGaps(ticket.payload, children) : [];
 
   return (
     <section className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
@@ -508,7 +532,7 @@ export function TicketDetailPage() {
                 · {t('list.col.assigned')}: {ticket.assigned_user_name || ticket.assigned_role_name}
               </span>
             )}
-            {ticket.relations.map((r) => (
+            {ticket.relations.filter((r) => !limitedFlightView || r.kind !== 'airport').map((r) => (
               <span key={r.id} className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Plane className="h-3 w-3" />
                 <span className="data">{r.code}</span>
@@ -571,14 +595,15 @@ export function TicketDetailPage() {
           type={type}
           canEdit={canEdit}
           canSeal={canSeal}
-          onAddExpense={!isLocked && childTypes.some((child) => child.code === 'expense')
+          compact={limitedFlightView}
+          onAddExpense={!isLocked && can(PERMISSIONS.reconciliationClose) && childTypes.some((child) => child.code === 'expense')
             ? () => { setExpenseConcept(''); setCreatingChild(true); }
             : undefined}
           onChanged={reload}
         />
       )}
 
-      {parentOperation?.type_is_root && (
+      {parentOperation?.type_is_root && !limitedFlightView && (
         <ClosingPanel
           ticket={parentOperation}
           type={parentType}
@@ -588,7 +613,7 @@ export function TicketDetailPage() {
         />
       )}
 
-      {parentOperation?.type_is_root && (
+      {parentOperation?.type_is_root && !limitedFlightView && (
         <OperationGlance
           code={parentOperation.code}
           href={`/tickets/${parentOperation.id}`}
@@ -603,11 +628,30 @@ export function TicketDetailPage() {
         />
       )}
 
-      {ticket.type_code === 'operation' && <RouteSummary payload={displayRoute(ticket)} />}
-      {parentOperation?.type_is_root && <RouteSummary payload={displayRoute(parentOperation)} />}
+      {ticket.type_code === 'operation' && !limitedFlightView && <RouteSummary payload={displayRoute(ticket)} />}
+      {parentOperation?.type_is_root && !limitedFlightView && <RouteSummary payload={displayRoute(parentOperation)} />}
 
-      <ActtSummary payload={flight ? displayRoute(flight) : ticket.payload} />
-      {ticket.type_code === 'operation' && (
+      {!limitedFlightView && <ActtSummary payload={flight ? displayRoute(flight) : ticket.payload} />}
+      {flight && (groundViewer || maintenanceViewer || aircraftCapacity) && (
+        <Card>
+          <CardContent className="space-y-3 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="font-medium">{t('tickets.aircraftContext')} · {registration || '—'}</span>
+              {aircraftCapacity && <span className="text-muted-foreground">{t('tickets.aircraftCapacity', { count: aircraftCapacity })}</span>}
+              {limitedFlightView && parentOperation && <Link className="text-primary" to={`/tickets/${parentOperation.id}`}>{parentOperation.code}</Link>}
+            </div>
+            {groundViewer && (
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div><dt className="text-xs text-muted-foreground">{t('tickets.ground.plannedFuel')}</dt><dd className="text-base font-semibold">{flightPayload.planned_fuel != null && flightPayload.planned_fuel !== '' ? `${flightPayload.planned_fuel} L` : '—'}</dd>{flightPayload.off_base === true && <p className="mt-0.5 text-xs text-muted-foreground">{t('tickets.ground.offBaseFuel')}</p>}</div>
+                <div><dt className="text-xs text-muted-foreground">Catering</dt><dd>{flightPayload.catering === true ? String(flightPayload.catering_detail || t('common.yes')) : t('common.no')}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">FBO</dt><dd>{flightPayload.fbo_processed === true ? fboOptions.find((option) => option.value === flightPayload.fbo_name)?.label || String(flightPayload.fbo_name || '—') : t('common.no')}</dd></div>
+                {Array.isArray(flightPayload.fbo_services) && flightPayload.fbo_services.length > 0 && <div><dt className="text-xs text-muted-foreground">{t('tickets.ground.fboServices')}</dt><dd>{flightPayload.fbo_services.map((value) => fboServices.find((item) => item.value === value)?.label || String(value)).join(' · ')}</dd></div>}
+              </dl>
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {ticket.type_code === 'operation' && !limitedFlightView && (
         <OperationGlance
           code={ticket.code}
           payload={ticket.payload}
@@ -621,12 +665,12 @@ export function TicketDetailPage() {
         />
       )}
 
-      {ticket.type_code !== 'operation' && (
+      {ticket.type_code !== 'operation' && (!limitedFlightView || maintenanceViewer && ticket.type_code === 'technical_report') && (
         <OperationGlance
           code={ticket.code}
           title={t('tickets.data')}
           payload={ticket.payload}
-          fields={formFields.filter((field) => !field.view_permission || can(field.view_permission))}
+          fields={(maintenanceViewer ? crewReportFields(formFields) : formFields).filter((field) => !field.view_permission || can(field.view_permission))}
           steps={type?.steps}
           ticketId={ticket.id}
           showPeople={false}
@@ -729,7 +773,7 @@ export function TicketDetailPage() {
                   <StepsTimeline
                     ticketId={parentOperation.id}
                     typeCode={parentOperation.type_code}
-                    steps={operationSteps}
+                    steps={operationWorkSteps}
                     decisions={parentOperation.decisions}
                     fields={operationFields}
                     payload={parentOperation.payload}
@@ -740,8 +784,9 @@ export function TicketDetailPage() {
                     serverErrors={fieldErrors}
                     comfortable
                     quiet={operationFlow.quiet}
+                    blockedSteps={maintenanceViewer && ticket.payload.has_finding === true && !ticket.status_is_final ? new Map([['technical', 'tickets.report.waitDiagnosis']]) : undefined}
                     manifestExtra={
-                      parentOperation
+                      !limitedFlightView && parentOperation
                         ? manifestOf(parentOperation, operationFlow.quiet.has('planning'))
                         : null
                     }
@@ -765,20 +810,62 @@ export function TicketDetailPage() {
                     serverErrors={fieldErrors}
                     comfortable={ticket.type_code === 'operation'}
                     sequential={ticket.type_code === 'technical_report'}
-                    startIndex={flightOnReport ? operationSteps.length : 0}
+                    startIndex={flightOnReport ? operationWorkSteps.length : 0}
+                    linkedFlight={Boolean(parentOperation?.type_code === 'operation')}
+                    blockedSteps={flightOnReport && !parentFlightConfirmed ? new Map([['report', 'tickets.report.waitFlight'], ['diagnosis', 'tickets.report.waitFlight']]) : maintenanceViewer && ticket.type_code === 'technical_report' && !crewReportRecorded ? new Map([['diagnosis', 'tickets.report.waitReport']]) : activePostflightReport && !activePostflightReport.status_is_final ? new Map([['technical', 'tickets.report.waitDiagnosis']]) : undefined}
                     quiet={ticketFlow.quiet}
                     files={ticket.files}
                     parentArrival={ticket.type_is_root ? reportedArrival(ticket.id) : parentOperation?.payload.actual_arrival}
-                    manifestExtra={manifestOf(ticket, ticketFlow.quiet.has('planning'))}
+                    manifestExtra={limitedFlightView ? null : manifestOf(ticket, ticketFlow.quiet.has('planning'))}
                     onSave={persist}
                     onDecided={reload}
+                  />
+                )}
+                {flightOnReport && parentOperation && operationSigningSteps.length > 0 && (
+                  <StepsTimeline
+                    ticketId={parentOperation.id}
+                    typeCode={parentOperation.type_code}
+                    steps={operationSigningSteps}
+                    decisions={parentOperation.decisions}
+                    fields={[]}
+                    payload={parentOperation.payload}
+                    canDecide={canRunOperation}
+                    canDecideAny={canActForOthers}
+                    startIndex={operationWorkSteps.length + shownSteps.length}
+                    blockedSteps={!parentFlightConfirmed || !crewReportRecorded ? new Map([['sign_captain', 'tickets.report.waitSignature']]) : undefined}
+                    onSave={persistOperation}
+                    onDecided={() => { reload(); void reloadParent(); }}
                   />
                 )}
               </CardContent>
             </Card>
           )}
 
-          {ticket.type_is_root && totals && (
+          {activePostflightReport && postflightType && postflightFlow && (
+            <Card>
+              <CardHeader><CardTitle className="label-strip flex flex-wrap items-center gap-2">{t('tickets.report.postflight')} <Link to={`/tickets/${activePostflightReport.id}`} className="text-primary hover:underline">{activePostflightReport.code}</Link></CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <StepsTimeline
+                  ticketId={activePostflightReport.id}
+                  typeCode="technical_report"
+                  steps={postflightFlow.steps}
+                  decisions={activePostflightReport.decisions}
+                  fields={crewReportFields(postflightType.fields)}
+                  payload={activePostflightReport.payload}
+                  files={activePostflightReport.files}
+                  canDecide={!isLocked && !activePostflightReport.status_is_final && canForType('edit', 'technical_report')}
+                  canDecideAny={canActForOthers}
+                  sequential
+                  quiet={postflightFlow.quiet}
+                  linkedFlight
+                  onSave={(values) => savePayload(activePostflightReport.id, postflightType.fields, values)}
+                  onDecided={reload}
+                />
+                {activePostflightReport.files.length > 0 && <div className="space-y-2 border-t border-border pt-3">{activePostflightReport.files.map((file) => <div key={file.id} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate">{file.name}</span><OpenAttachment ticketId={activePostflightReport.id} fileId={file.id} name={file.name} /></div>)}</div>}
+              </CardContent>
+            </Card>
+          )}
+          {ticket.type_is_root && totals && !limitedFlightView && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">{t('totals.title')}</CardTitle>
@@ -817,7 +904,7 @@ export function TicketDetailPage() {
                         <Button asChild size="sm" variant="outline" className="shrink-0">
                           <Link to={`/tickets/${children.find((child) => child.type_code === 'expense' && child.status_code !== 'rejected' && child.payload.concept === gap.concept)?.id}`}>{t('tickets.expenseReceipt.openExpense')}</Link>
                         </Button>
-                      ) : canForType('create', 'expense') && (
+                      ) : can(PERMISSIONS.reconciliationClose) && canForType('create', 'expense') && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -840,7 +927,7 @@ export function TicketDetailPage() {
             <Card>
               <CardHeader className="flex-row items-center justify-between space-y-0">
                 <CardTitle className="label-strip">
-                  {t('tickets.children')} ({children.length})
+                  {t('tickets.children')} ({maintenanceViewer ? children.filter((child) => child.type_code === 'technical_report').length : children.length})
                 </CardTitle>
                 {childTypes.length > 0 && !isLocked && (
                   <Button size="sm" variant="outline" onClick={() => setCreatingChild(true)}>
@@ -850,12 +937,12 @@ export function TicketDetailPage() {
                 )}
               </CardHeader>
               <CardContent>
-                <TicketsList items={children} isLoading={false} compact />
+                <TicketsList items={maintenanceViewer ? children.filter((child) => child.type_code === 'technical_report') : children} isLoading={false} compact />
               </CardContent>
             </Card>
           )}
 
-          {(ticket.rule_hits?.length ?? 0) > 0 && (
+          {!limitedFlightView && (ticket.rule_hits?.length ?? 0) > 0 && (
             <Card className="border-warning/40 bg-warning/5">
               <CardHeader>
                 <CardTitle className="label-strip text-warning">{t('tickets.ruleHits')}</CardTitle>
@@ -947,7 +1034,7 @@ export function TicketDetailPage() {
             </Card>
           )}
 
-          {ticket.type_is_root && can(PERMISSIONS.calendarManage) && (
+          {ticket.type_is_root && !limitedFlightView && can(PERMISSIONS.calendarManage) && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">{t('calendar.title')}</CardTitle>
@@ -1013,7 +1100,7 @@ export function TicketDetailPage() {
             </p>
           )}
 
-          {canEditRequestForm && shownLoose.length > 0 && (
+          {!limitedFlightView && canEditRequestForm && shownLoose.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle className="label-strip">{t('tickets.data')}</CardTitle>
@@ -1047,7 +1134,7 @@ export function TicketDetailPage() {
         </div>
 
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
-          <Card>
+          {!(maintenanceViewer && ticket.type_code === 'operation') && <Card>
             <CardHeader>
               <CardTitle className="label-strip">{t('attachments.title')}</CardTitle>
             </CardHeader>
@@ -1057,7 +1144,8 @@ export function TicketDetailPage() {
               )}
               <AttachmentsPanel
                 ticketId={ticket.id}
-                files={ticket.files}
+                files={groundViewer && ticket.type_code === 'operation' ? ticket.files.filter((file) => ['soporte_combustible', 'factura_suministros', 'adjunto'].includes(file.document_type)) : ticket.files}
+                totalFiles={ticket.files.length}
                 readOnly={!canShare || (user?.role_code === 'ground' && (ticket.type_code === 'operation' || ticket.type_code === 'technical_report') && !(flight?.payload.fbo_processed && flight?.payload.fbo_name))}
                 scan={scansReceipts(type?.fields)}
                 fieldKey={
@@ -1068,7 +1156,7 @@ export function TicketDetailPage() {
                 onUploaded={reload}
               />
               {ticket.type_code === 'expense' && parentOperation && (
-                <OperationReceiptPanel ticket={ticket} operation={parentOperation} siblings={parentChildren.filter((child) => child.id !== ticket.id)} canLink={canEdit && !parentOperation.status_is_final} onLinked={() => { reload(); void reloadParent(); }} />
+                <OperationReceiptPanel ticket={ticket} operation={parentOperation} siblings={parentChildren.filter((child) => child.id !== ticket.id)} canLink={canEdit && can(PERMISSIONS.reconciliationClose) && !parentOperation.status_is_final} onLinked={() => { reload(); void reloadParent(); }} />
               )}
               {dossierFiles.length > 0 && (
                 <div>
@@ -1087,7 +1175,7 @@ export function TicketDetailPage() {
                 </div>
               )}
             </CardContent>
-          </Card>
+          </Card>}
 
           <Card>
             <CardHeader>

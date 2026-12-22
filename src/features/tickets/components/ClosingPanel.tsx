@@ -16,6 +16,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
 import { useT } from '@/shared/hooks/useT';
+import { useCan } from '@/shared/hooks/useCan';
+import { useAuth } from '@/shared/hooks/useAuth';
+import { PERMISSIONS } from '@/shared/auth/permissions';
 import { notify } from '@/shared/utils/notify';
 import { formatDateTime } from '@/shared/utils/formatters';
 import { cn } from '@/shared/utils/cn';
@@ -43,6 +46,7 @@ interface Props {
   onAddExpense?: () => void;
   /** Contexto de un ticket asociado al expediente. */
   relatedTicketId?: string;
+  compact?: boolean;
 }
 
 /**
@@ -51,8 +55,11 @@ interface Props {
  * responsable y, una vez cerrada, deja el sello. Todo lo calcula el servidor;
  * acá solo se muestra y se disparan las firmas y el cierre.
  */
-export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged, onAddExpense, relatedTicketId }: Props) {
+export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged, onAddExpense, relatedTicketId, compact = false }: Props) {
   const t = useT();
+  const { can } = useCan();
+  const { user } = useAuth();
+  const seesAllDuties = can(PERMISSIONS.closingViewAll);
   const [summary, setSummary] = useState<ClosingSummary | null>(null);
   const [signingStep, setSigningStep] = useState<string | null>(null);
   const [isClosing, setClosing] = useState(false);
@@ -110,6 +117,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
     return t(`closing.blocker.${b.kind}`, { code: b.ticket_code });
   };
 
+  const visibleSigners = compact ? summary.signers.filter((signer) => signer.role_code === user?.role_code) : summary.signers;
   const progress = signersProgress(summary.signers);
   // El motivo exacto: cuántos son y cuál es el primero; si no hay pendientes, las firmas que faltan.
   const first = hard[0];
@@ -200,7 +208,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
         )}
       </CardHeader>
       <CardContent className="space-y-6">
-        <section className="space-y-2">
+        {!compact && <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="label-strip">{t('closing.expenses')} ({summary.expenses.length})</h3>
             {onAddExpense && <Button size="sm" onClick={onAddExpense}>{t('tickets.expenseReceipt.registerExpense')}</Button>}
@@ -281,9 +289,9 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
               </div>
             ))}
           </div>
-        </section>
+        </section>}
 
-        <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className={cn('grid items-start gap-6', !compact && 'lg:grid-cols-2')}>
           <section className="min-w-0 space-y-3">
             <h3 className="label-strip">{t('closing.progress')}</h3>
             <ul className="space-y-3">
@@ -324,7 +332,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
             </ul>
           </section>
 
-          <section className="min-w-0 space-y-3">
+          {!compact && <section className="min-w-0 space-y-3">
             <h3 className="label-strip">
               {t('closing.supports')} ({summary.supports.length})
             </h3>
@@ -373,7 +381,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
                 </ul>
               </div>
             ))}
-          </section>
+          </section>}
 
         </div>
 
@@ -439,13 +447,13 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
           </div>
         )}
 
-        {!related && open && summary.signers.length > 0 && (
+        {!related && open && visibleSigners.length > 0 && (
           <section className="space-y-2" data-testid="closing-signers">
             <h3 className="label-strip">
-              {t('closing.signatures')} ({progress.signed}/{progress.total})
+              {t('closing.signatures')} ({visibleSigners.filter((signer) => signer.signed).length}/{visibleSigners.length})
             </h3>
             <ul className="grid gap-2 sm:grid-cols-2">
-              {summary.signers.map((sg) => {
+              {visibleSigners.map((sg) => {
                 const state = signerState(sg);
                 return (
                   <li
@@ -503,10 +511,10 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
 
         {!ticket.status_is_final && (
           <section className="space-y-2" data-testid="closing-blockers">
-            <h3 className="label-strip">{t('closing.blockers')}</h3>
+            <h3 className="label-strip">{t(seesAllDuties ? 'closing.blockers' : 'closing.myBlockers')}</h3>
             {hard.length === 0 ? (
               <p className={cn('text-sm', progress.pending.length === 0 ? 'text-success' : 'text-muted-foreground')}>
-                {progress.pending.length === 0 ? t('closing.noBlockers') : t('closing.onlySignatures')}
+                {!seesAllDuties ? t('closing.noOwnBlockers') : progress.pending.length === 0 ? t('closing.noBlockers') : t('closing.onlySignatures')}
               </p>
             ) : (
               <ul className="space-y-1.5">

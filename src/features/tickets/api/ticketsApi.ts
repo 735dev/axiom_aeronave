@@ -157,7 +157,23 @@ export async function getTicketTypes(
 ): Promise<ApiResult<TicketType[]>> {
   try {
     const res = await apiAxios.get({ url: `/ticket-types/?${qs({ ...params })}` });
-    if (isSuccessfully(res.status)) return { ok: true, data: res.data };
+    if (isSuccessfully(res.status)) {
+      const types = res.data as TicketType[];
+      return {
+        ok: true,
+        data: types.map((type) => {
+          if (type.code === 'operation') {
+            return { ...type, fields: type.fields.map((field) => field.key === 'planned_fuel' && field.label === 'Combustible previsto'
+              ? { ...field, label: 'Combustible previsto (litros)' } : field) };
+          }
+          if (type.code === 'technical_report') {
+            return { ...type, fields: type.fields.map((field) => ['system', 'ata_failure_code', 'description', 'photo'].includes(field.key)
+              ? { ...field, depends_on: 'when:has_finding' } : field) };
+          }
+          return type;
+        }),
+      };
+    }
     return handleMessageAxios(res.data);
   } catch (e) {
     return handleErrorAxios(e as never);

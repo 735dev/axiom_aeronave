@@ -1,4 +1,4 @@
-import { forwardRef, Fragment, MutableRefObject, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, Fragment, MutableRefObject, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { buildDynamicSchema, DynamicValues } from '../schemas/dynamicSchema';
@@ -9,7 +9,7 @@ import { uploadAttachment } from '../api/ticketsApi';
 import { AttachmentRejected, toAttachmentInput } from '../utils/prepareFile';
 import { newIdempotencyKey } from '@/shared/offline/idempotency';
 import { BookingWatch, useBooking } from './BookingWatch';
-import { BusyWindow, describeClashes, formatBusyDate } from '../utils/occupation';
+import { BusyWindow, describeClashes, formatBusyRange } from '../utils/occupation';
 import { withoutPersonNotices } from '../utils/personNotices';
 import { RouteEditor } from './RouteEditor';
 import { RouteDraftProvider } from './routeDraft';
@@ -33,8 +33,8 @@ import {
   servicesForRegime,
 } from '../utils/operationRules';
 import { hiddenByPassengerMode } from '../utils/passengerMode';
-import { acttFromMinutes, operatedMinutes } from '../utils/actt';
-import { sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
+import { acttFromMinutes, confirmationFromRoute, operatedMinutes, routeWithLegacyActualClocks } from '../utils/actt';
+import { leadingMeasure, parseAircraftSheet, sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
 import { ExchangeRate, getExchangeRate } from '../api/exchangeRateApi';
 import { useCatalogLoad, useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { Button } from '@/shared/components/ui/button';
@@ -77,7 +77,7 @@ const ROUTE_OWNED = new Set([
 ]);
 
 /** Condición, régimen y matrícula alimentan el editor aunque el paso no los liste. */
-const ROUTE_CONTEXT = new Set(['service_condition', 'regime', 'aircraft']);
+const ROUTE_CONTEXT = new Set(['service_condition', 'regime', 'aircraft', 'alternate']);
 const ROUTE_RETAIN = new Set([...ROUTE_OWNED, ...ROUTE_CONTEXT]);
 
 function scaleBoarding(values: Record<string, unknown>): boolean {
@@ -94,6 +94,9 @@ interface Props {
   onSubmit: (values: DynamicValues) => void;
   onCancel?: () => void;
   children?: React.ReactNode;
+  beforeSubmit?: React.ReactNode;
+  offBaseFuelEditor?: React.ReactNode;
+  showPhotoHint?: boolean;
   /** Sin permiso de edición sobre el tipo: todo el formulario es de consulta. */
   readOnly?: boolean;
   /** Lo que el sistema leyó del comprobante: se propone, nunca se da por bueno. */
@@ -178,6 +181,9 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   onSubmit,
   onCancel,
   children,
+  beforeSubmit,
+  offBaseFuelEditor,
+  showPhotoHint,
   readOnly,
   proposal,
   serverErrors,
@@ -201,6 +207,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   actualRoute,
 }: Props, ref) {
   const t = useT();
+  const formId = useId();
   const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
   const windowsRef = useRef<BusyWindow[]>([]);
   const formFields = useMemo(
@@ -212,10 +219,16 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   const fieldsRef = useRef(formFields);
   fieldsRef.current = formFields;
 
+  const findingReport = formFields.some((field) => field.key === 'has_finding' && field.step_code === 'report');
   const initial = useMemo(() => {
     const base: DynamicValues = {};
+    const defaults = actualRoute && defaultValues ? routeWithLegacyActualClocks(defaultValues) : defaultValues;
     formFields.filter(isFormField).forEach((f) => {
-      const preset = defaultValues?.[f.key];
+      const preset = defaults?.[f.key];
+      if (findingReport && f.key === 'description' && (defaults?.has_finding !== true || preset === 'Pendiente del piloto' || preset === 'Sin novedad')) {
+        base[f.key] = '';
+        return;
+      }
       if (preset !== undefined) {
         base[f.key] = preset;
         return;
@@ -224,15 +237,15 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
     });
     // La ruta del paso no trae la condición ni la matrícula como campos,
     // y el editor las necesita para escalas, vuelta y la ocupación.
-    if (defaultValues && formFields.some((field) => field.key === 'origin')) {
-      for (const key of ['service_condition', 'regime', 'aircraft'] as const) {
-        if (base[key] === undefined && defaultValues[key] !== undefined) {
-          base[key] = defaultValues[key];
+    if (defaults && formFields.some((field) => field.key === 'origin')) {
+      for (const key of ['service_condition', 'regime', 'aircraft', 'alternate'] as const) {
+        if (base[key] === undefined && defaults[key] !== undefined) {
+          base[key] = defaults[key];
         }
       }
     }
     return base;
-  }, [formFields, defaultValues]);
+  }, [formFields, defaultValues, actualRoute, findingReport]);
 
   const methods = useForm<DynamicValues>({
     resolver: async (values, context, options) => {
@@ -366,6 +379,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   });
   const hintSheets = useCatalogOptions(showHints ? 'aircraft_sheets' : undefined);
   const hintStatuses = useCatalogOptions(showHints ? 'aircraft_statuses' : undefined);
+  const passengerCapacity = leadingMeasure(parseAircraftSheet(hintSheets.find((item) => item.value === hintAircraft)?.extra).pax);
   const conditionLabel = useMemo(() => {
     if (!showHints || typeof hintAircraft !== 'string' || !hintAircraft) return null;
     const sheet = hintSheets.find((item) => item.value === hintAircraft);
@@ -520,6 +534,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
         cleaned[field.key] = emptyFor(field.type);
       }
     }
+    if (findingReport && cleaned.has_finding === false) cleaned.description = 'Sin novedad';
     if (!actualRoute && formFields.some((field) => field.key === 'date') && isPastOperationDay(cleaned.date, caracasDayKey(new Date()))) {
       notify.toast.warning(t('tickets.route.pastDate'));
       return null;
@@ -537,12 +552,20 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
         notify.toast.warning(t(issue.key, { n: issue.n ?? 1 }));
         return null;
       }
+      if (actualRoute) {
+        const confirmation = confirmationFromRoute(cleaned);
+        if (!confirmation) {
+          notify.toast.warning(t('tickets.route.needActualClocks'));
+          return null;
+        }
+        Object.assign(cleaned, confirmation);
+      }
       const clash = describeClashes(windowsRef.current, cleaned)[0];
       if (clash) {
         const aircraft = clash.aircraft || t('tickets.busy.otherAircraft');
         const key = clash.kind === 'passenger' ? 'tickets.busy.passenger' : 'tickets.busy.aircraft';
         notify.toast.warning(
-          t(key, { ...clash, aircraft, date: formatBusyDate(clash.date, locale) }),
+          t(key, { ...clash, aircraft, range: formatBusyRange(clash, locale) }),
         );
         return null;
       }
@@ -577,7 +600,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   });
 
   const watched = useWatch({ control: methods.control });
-  const liveMinutes = operatedMinutes(watched ?? {});
+  const liveMinutes = actualRoute && !confirmationFromRoute(watched ?? {}) ? null : operatedMinutes(watched ?? {});
   const animalsOn = serviceCodes((watched ?? {}).service_type).includes('live_animals');
   const storedPermit = (animalPermit?.files ?? []).some(
     (file) => file.document_type === 'permiso_animales',
@@ -663,7 +686,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
           (field) =>
             field.key !== 'scope' && field.key !== 'passengers' && field.key !== 'control_number',
         )
-        .filter((field) => !PAUSED_OFF_BASE.has(field.key))
+        .filter((field) => !PAUSED_OFF_BASE.has(field.key) || ['requirements', 'preflight'].includes(field.step_code ?? ''))
         .filter(
           (field) =>
             field.key !== 'boarding' || scaleBoarding((watched ?? {}) as Record<string, unknown>),
@@ -687,6 +710,18 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
     [formFields, watched, named, regimeNow],
   );
 
+  const saveActions = !readOnly && !hideSubmit ? (
+    <SaveActions
+      formId={formId}
+      submitLabel={submitLabel}
+      isSubmitting={isSubmitting}
+      submitDisabled={submitDisabled || permitMissing || inacMissing}
+      submitNote={blockedNote || submitNote}
+      onCancel={onCancel}
+      blockWhenBusy={watchesRoute}
+    />
+  ) : null;
+
   return (
     <FormProvider {...methods}>
       <BookingWatch
@@ -697,7 +732,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
         windowsRef={windowsRef}
       >
         <RouteDraftProvider>
-        <form onSubmit={submit} className={cn('min-w-0 space-y-4', comfortable && 'text-base')}>
+        <form id={formId} onSubmit={submit} className={cn('min-w-0 space-y-4', comfortable && 'text-base')}>
           {children}
           <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
             {sorted.map((field) => {
@@ -707,6 +742,9 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                     {before}
                   </div>
                 ) : null;
+              if (field.key === 'off_base_fuel_entries') {
+                return offBaseFuelEditor ? <div key={field.id} className="min-w-0 sm:col-span-2">{offBaseFuelEditor}</div> : null;
+              }
               if (field.key === 'origin') {
                 return (
                   <Fragment key={field.id}>
@@ -718,7 +756,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                           comfortable={comfortable}
                           people={watchPeople ?? NO_PEOPLE}
                           onPeopleChange={onPeopleChange}
-                          hideAlternates={!fixedConditions || lockAirports || !hasLegAlternates}
+                          hideAlternates={(!fixedConditions && !actualRoute) || lockAirports || !hasLegAlternates}
                           lockOvernight={fixedConditions || lockAirports}
                           lockAirports={lockAirports}
                           actualRoute={actualRoute}
@@ -800,6 +838,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                       ) : undefined
                     }
                   />
+                  {field.key === 'aircraft' && passengerCapacity && <p className="mt-1 text-sm text-muted-foreground">{t('tickets.aircraftCapacity', { count: passengerCapacity })}</p>}
                   {rateEditable && field.key === rateKey && (
                     <p
                       className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"
@@ -850,16 +889,23 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
             formFields.some((field) => field.key === 'departure_time' || field.key === 'destination_time' || field.key === 'return_arrival_time') ||
             formFields.some((field) => field.key === 'operated_minutes' || field.key === 'actt')) && (
               liveMinutes != null ? (
-                <p className="text-sm" data-testid="actt-live" role="status">
-                  <span className="text-muted-foreground">{t('tickets.actt.minutes')}: </span>
-                  <span className="data font-medium">{liveMinutes}</span>
-                  <span className="text-muted-foreground"> · {t('tickets.actt.value')}: </span>
-                  <span className="data font-medium">{acttFromMinutes(liveMinutes)}</span>
-                </p>
-              ) : parseStops(watched?.stops).length > 0 ? (
-                <p className="text-sm text-muted-foreground" data-testid="actt-pending" role="status">{t('tickets.actt.incompleteStops')}</p>
+                <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-secondary/30 p-3" data-testid="actt-live" role="status">
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">{t('tickets.actt.minutes')}</p>
+                    <p className="data mt-1 text-lg font-semibold">{liveMinutes}</p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">{t('tickets.actt.value')}</p>
+                    <p className="data mt-1 text-lg font-semibold">{acttFromMinutes(liveMinutes)}</p>
+                  </div>
+                </div>
+              ) : actualRoute || parseStops(watched?.stops).length > 0 ? (
+                <p className="text-sm text-muted-foreground" data-testid="actt-pending" role="status">{t(actualRoute ? 'tickets.route.needActualClocks' : 'tickets.actt.incompleteStops')}</p>
               ) : null
             )}
+          {showPhotoHint && (!findingReport || watched?.has_finding === true) && (
+            <p className="text-xs text-muted-foreground">{t('tickets.stepPhoto')}</p>
+          )}
           {conditionLabel && (
             <p
               className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
@@ -868,17 +914,9 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
               {t('tickets.aircraftCondition', { label: conditionLabel })}
             </p>
           )}
-          {!readOnly && !hideSubmit && (
-            <SaveActions
-              submitLabel={submitLabel}
-              isSubmitting={isSubmitting}
-              submitDisabled={submitDisabled || permitMissing || inacMissing}
-              submitNote={blockedNote || submitNote}
-              onCancel={onCancel}
-              blockWhenBusy={watchesRoute}
-            />
-          )}
+          {!beforeSubmit && saveActions}
         </form>
+        {beforeSubmit && <div className="mt-4 space-y-4">{beforeSubmit}{saveActions}</div>}
         </RouteDraftProvider>
       </BookingWatch>
     </FormProvider>
@@ -886,6 +924,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
 });
 
 function SaveActions({
+  formId,
   submitLabel,
   isSubmitting,
   submitDisabled,
@@ -893,6 +932,7 @@ function SaveActions({
   onCancel,
   blockWhenBusy,
 }: {
+  formId: string;
   submitLabel: string;
   isSubmitting?: boolean;
   submitDisabled?: boolean;
@@ -921,6 +961,7 @@ function SaveActions({
         )}
         <Button
           type="submit"
+          form={formId}
           className="flex-1"
           disabled={isSubmitting || submitDisabled || Boolean(clash)}
         >

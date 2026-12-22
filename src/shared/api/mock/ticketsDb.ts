@@ -6,6 +6,245 @@ import {
   TicketType,
 } from '@/features/tickets/types/ticket.types';
 
+const ATA_CHAPTERS = [
+  {
+    "value": "05",
+    "label": "05 · Límites de tiempo y revisiones"
+  },
+  {
+    "value": "06",
+    "label": "06 · Dimensiones y áreas"
+  },
+  {
+    "value": "07",
+    "label": "07 · Elevación y apuntalamiento"
+  },
+  {
+    "value": "08",
+    "label": "08 · Pesaje y balance"
+  },
+  {
+    "value": "09",
+    "label": "09 · Remolque y rodaje"
+  },
+  {
+    "value": "10",
+    "label": "10 · Estacionamiento y amarre"
+  },
+  {
+    "value": "11",
+    "label": "11 · Letreros y marcas"
+  },
+  {
+    "value": "12",
+    "label": "12 · Servicio"
+  },
+  {
+    "value": "20",
+    "label": "20 · Prácticas estándar"
+  },
+  {
+    "value": "21",
+    "label": "21 · Aire acondicionado y presurización"
+  },
+  {
+    "value": "22",
+    "label": "22 · Vuelo automático"
+  },
+  {
+    "value": "23",
+    "label": "23 · Comunicaciones"
+  },
+  {
+    "value": "24",
+    "label": "24 · Energía eléctrica"
+  },
+  {
+    "value": "25",
+    "label": "25 · Equipos y mobiliario"
+  },
+  {
+    "value": "26",
+    "label": "26 · Protección contra incendios"
+  },
+  {
+    "value": "27",
+    "label": "27 · Controles de vuelo"
+  },
+  {
+    "value": "28",
+    "label": "28 · Combustible"
+  },
+  {
+    "value": "29",
+    "label": "29 · Sistema hidráulico"
+  },
+  {
+    "value": "30",
+    "label": "30 · Protección contra hielo y lluvia"
+  },
+  {
+    "value": "31",
+    "label": "31 · Instrumentos y registros"
+  },
+  {
+    "value": "32",
+    "label": "32 · Tren de aterrizaje"
+  },
+  {
+    "value": "33",
+    "label": "33 · Luces"
+  },
+  {
+    "value": "34",
+    "label": "34 · Navegación"
+  },
+  {
+    "value": "35",
+    "label": "35 · Oxígeno"
+  },
+  {
+    "value": "36",
+    "label": "36 · Sistema neumático"
+  },
+  {
+    "value": "37",
+    "label": "37 · Vacío"
+  },
+  {
+    "value": "38",
+    "label": "38 · Agua y residuos"
+  },
+  {
+    "value": "45",
+    "label": "45 · Sistema central de mantenimiento"
+  },
+  {
+    "value": "46",
+    "label": "46 · Sistemas de información"
+  },
+  {
+    "value": "49",
+    "label": "49 · Unidad de potencia auxiliar"
+  },
+  {
+    "value": "50",
+    "label": "50 · Compartimentos de carga"
+  },
+  {
+    "value": "51",
+    "label": "51 · Prácticas estándar de estructuras"
+  },
+  {
+    "value": "52",
+    "label": "52 · Puertas"
+  },
+  {
+    "value": "53",
+    "label": "53 · Fuselaje"
+  },
+  {
+    "value": "54",
+    "label": "54 · Góndolas y pilones"
+  },
+  {
+    "value": "55",
+    "label": "55 · Estabilizadores"
+  },
+  {
+    "value": "56",
+    "label": "56 · Ventanas"
+  },
+  {
+    "value": "57",
+    "label": "57 · Alas"
+  },
+  {
+    "value": "61",
+    "label": "61 · Hélices"
+  },
+  {
+    "value": "62",
+    "label": "62 · Rotor principal"
+  },
+  {
+    "value": "63",
+    "label": "63 · Transmisión del rotor principal"
+  },
+  {
+    "value": "64",
+    "label": "64 · Rotor de cola"
+  },
+  {
+    "value": "65",
+    "label": "65 · Transmisión del rotor de cola"
+  },
+  {
+    "value": "66",
+    "label": "66 · Plegado de rotor y pilón"
+  },
+  {
+    "value": "67",
+    "label": "67 · Controles del rotor"
+  },
+  {
+    "value": "71",
+    "label": "71 · Planta motriz"
+  },
+  {
+    "value": "72",
+    "label": "72 · Motor"
+  },
+  {
+    "value": "73",
+    "label": "73 · Combustible y control del motor"
+  },
+  {
+    "value": "74",
+    "label": "74 · Encendido"
+  },
+  {
+    "value": "75",
+    "label": "75 · Aire del motor"
+  },
+  {
+    "value": "76",
+    "label": "76 · Controles del motor"
+  },
+  {
+    "value": "77",
+    "label": "77 · Indicaciones del motor"
+  },
+  {
+    "value": "78",
+    "label": "78 · Escape"
+  },
+  {
+    "value": "79",
+    "label": "79 · Aceite"
+  },
+  {
+    "value": "80",
+    "label": "80 · Arranque"
+  },
+  {
+    "value": "81",
+    "label": "81 · Turboalimentación"
+  },
+  {
+    "value": "82",
+    "label": "82 · Inyección de agua"
+  },
+  {
+    "value": "83",
+    "label": "83 · Cajas de accesorios"
+  },
+  {
+    "value": "84",
+    "label": "84 · Aumento de propulsión"
+  }
+];
+
 function field(
   key: string,
   label: string,
@@ -157,8 +396,8 @@ export const ticketTypes: TicketType[] = [
         { value: 'towing', label: 'Remolques' }, { value: 'fuel', label: 'Abastecimiento de combustible' }, { value: 'broker', label: 'Broker' },
       ] }),
       field('tow_count', 'Cantidad de remolques', 'number', 25, { width: 'half', help: 'Los remolques no llevan factura.' }),
-      field('fuel_supplier', 'Broker / proveedor de combustible', 'select', 26, { catalog: 'fuel_suppliers', width: 'half' }),
-      field('fuel_quantity', 'Cantidad de combustible', 'number', 27, { width: 'half', help: 'Cantidad a bordo. El combustible mínimo del vuelo lo fija la RAV 91.' }),
+      field('fuel_supplier', 'Broker / proveedor de combustible', 'select', 26, { catalog: 'fuel_suppliers', width: 'half', step_code: 'ground', depends_on: 'when:fuel_requested' }),
+      field('fuel_quantity', 'Combustible a abastecer (litros)', 'number', 27, { width: 'half', step_code: 'ground', depends_on: 'when:fuel_requested' }),
       field('aircraft_reported', '¿Reportajes de la aeronave?', 'checkbox', 28, { width: 'half' }),
       field('aircraft_availability', 'Disponibilidad', 'select', 29, { width: 'half', options: [
         { value: 'available', label: 'Disponible' },
@@ -197,19 +436,30 @@ export const ticketTypes: TicketType[] = [
       field('actual_departure', 'Hora real de salida', 'time', 40.1, { step_code: 'requirements' }),
       field('actual_arrival', 'Hora real de llegada', 'time', 40.2, { step_code: 'requirements' }),
       field('arrival_next_day', 'Llegó al día siguiente', 'checkbox', 40.3, { step_code: 'requirements' }),
-      field('planned_fuel', 'Combustible previsto', 'number', 40.4, {
+      field('planned_fuel', 'Combustible previsto (litros)', 'number', 40.4, {
         width: 'half',
         step_code: 'planning',
         help: 'Lo llena el piloto. Apoyo en tierra lo ve en solo lectura.',
       }),
       field('crew_inspection', 'Inspección de 360° de la tripulación', 'checkbox', 40.5, {
         width: 'half',
-        step_code: 'planning',
-        help: 'La marca el piloto. Apoyo en tierra la ve en solo lectura.',
+        step_code: 'preflight',
+        help: 'Registra la revisión después del abastecimiento y antes de iniciar el vuelo.',
       }),
       field('passenger_document', 'Documento de pasajero', 'file', 40.55),
       field('dosa_payment_file', 'Comprobante de pago DOSA', 'file', 40.6, { step_code: 'requirements' }),
-      field('fuel_slip_file', 'Soporte de combustible', 'file', 40.7, { step_code: 'requirements' }),
+      field('fuel_slip_file', 'Comprobante de combustible en base', 'file', 40.7, { step_code: 'ground' }),
+      field("off_base", "¿Abastecimiento fuera de la base?", "checkbox", 26, {"required": false, "width": "full", "help": "Lo registra el piloto o copiloto si se abasteció fuera de la base.", "edit_permission": "operations.crew", "step_code": "preflight"}),
+      field("off_base_fuel_liters", "Litros fuera de la base", "number", 26, {"required": false, "width": "half", "help": "Litros. El monto lo carga administración.", "depends_on": "when:off_base", "edit_permission": "operations.crew", "step_code": "preflight"}),
+      field('off_base_fuel_entries', 'Abastecimientos fuera de la base', 'textarea', 26, { width: 'full', depends_on: 'when:off_base', edit_permission: 'operations.crew', step_code: 'preflight' }),
+      field("off_base_catering", "Catering fuera de la base", "textarea", 26, {"required": false, "width": "full", "depends_on": "when:off_base", "edit_permission": "operations.crew", "step_code": "preflight"}),
+      field("fuel_requested", "¿Combustible?", "checkbox", 51, {"required": false, "width": "half", "step_code": "ground"}),
+      field("off_base_fuel_file", "Comprobante de combustible fuera de base", "file", 93, {"required": false, "width": "full", "step_code": "preflight", "edit_permission": "operations.crew", "depends_on": "when:off_base"}),
+      field("preflight_findings", "Novedades detectadas en prevuelo", "checkbox_group", 91, {"required": false, "width": "full", "options": [{"value": "fuel", "label": "Combustible o fugas"}, {"value": "engine", "label": "Motor o hélices"}, {"value": "controls", "label": "Controles de vuelo"}, {"value": "electrical", "label": "Instrumentos o sistema eléctrico"}, {"value": "gear", "label": "Tren de aterrizaje o neumáticos"}, {"value": "structure", "label": "Estructura, superficies o puertas"}, {"value": "other", "label": "Otra novedad"}], "step_code": "preflight", "edit_permission": "operations.crew", "help": "Marca únicamente las novedades observadas. Si hay alguna, mantenimiento debe autorizar antes de iniciar el vuelo."}),
+      field("preflight_detail", "Descripción de las novedades", "textarea", 92, {"depends_on": "when:preflight_findings", "required": true, "width": "full", "step_code": "preflight", "edit_permission": "operations.crew"}),
+      field("preflight_maintenance_note", "Evaluación y acciones de mantenimiento", "textarea", 93, {"required": false, "width": "full", "step_code": "preflight_clearance", "edit_permission": "tickets.edit.technical_report"}),
+      field("preflight_airworthy", "Visto bueno de mantenimiento para el vuelo", "checkbox", 94, {"required": false, "width": "half", "step_code": "preflight_clearance", "edit_permission": "tickets.edit.technical_report"}),
+      field("preflight_ata_chapter", "Capítulo ATA (si se conoce)", "select", 92, {"depends_on": "when:preflight_findings", "required": false, "width": "half", "step_code": "preflight", "edit_permission": "operations.crew", "options": ATA_CHAPTERS}),
       field('per_diem_invoice', 'Facturas de viáticos', 'file', 40.8, {
         step_code: 'requirements',
         help: 'Si los hubo. Pueden ser cero.',
@@ -233,8 +483,10 @@ export const ticketTypes: TicketType[] = [
     ],
     steps: [
       step('planning', 'Planificación', 1, 'r-3', 'Piloto'),
-      step('requirements', 'Requerimientos del piloto', 2, 'r-3', 'Piloto'),
-      step('ground', 'Apoyo en tierra', 3, 'r-5', 'Apoyo en tierra'),
+      step('ground', 'Apoyo en tierra', 2, 'r-5', 'Apoyo en tierra'),
+      step('preflight', 'Verificación prevuelo', 2.5, 'r-3', 'Piloto', false),
+      step('preflight_clearance', 'Visto bueno de mantenimiento', 2.7, 'r-4', 'Mantenimiento', false),
+      step('requirements', 'Vuelo de la tripulación', 3, 'r-3', 'Piloto'),
       step('technical', 'Reporte técnico', 4, 'r-3', 'Piloto'),
       step('sign_captain', 'Firma del capitán de nave', 5, 'r-3', 'Piloto', true, true),
       step('sign_maintenance', 'Firma de coordinación de mantenimiento', 6, 'r-4', 'Mantenimiento', true, true),
@@ -265,6 +517,8 @@ export const ticketTypes: TicketType[] = [
       field('unit', 'Unidad', 'select', 6, { catalog: 'units', width: 'half', role: 'unit' }),
       field('supplier', 'Proveedor', 'select', 7, { catalog: 'suppliers', role: 'supplier' }),
       field('support', 'Comprobante', 'file', 8),
+      field("payment_method", "Medio de pago", "select", 11, {"required": false, "width": "half", "options": [{"value": "mobile", "label": "Pago móvil"}, {"value": "cash", "label": "Efectivo"}, {"value": "transfer", "label": "Transferencia"}, {"value": "other", "label": "Otro"}], "step_code": "verify", "edit_permission": "reconciliation.close"}),
+      field("payment_proof", "Comprobante de pago o recibido", "file", 12, {"required": false, "width": "full", "step_code": "verify", "edit_permission": "reconciliation.close"}),
       field('notes', 'Observaciones', 'textarea', 9),
     ],
     statuses: [
@@ -302,6 +556,7 @@ export const ticketTypes: TicketType[] = [
       }),
       field('has_finding', '¿Presentó novedad?', 'checkbox', 3, { width: 'half', step_code: 'report' }),
       field('system', 'Sistema afectado', 'select', 4, {
+        depends_on: 'when:has_finding',
         width: 'half',
         options: [
           { value: 'engine', label: 'Motor / planta de poder' },
@@ -313,9 +568,10 @@ export const ticketTypes: TicketType[] = [
         ],
         step_code: 'report',
       }),
-      field('ata_failure_code', 'Código ATA falla', 'text', 5, { width: 'half', step_code: 'report' }),
-      field('description', 'Descripción de la falla', 'textarea', 6, { required: true, step_code: 'report' }),
-      field('photo', 'Evidencia', 'file', 7, { step_code: 'report' }),
+      field("ata_chapter", "Capítulo ATA", "select", 3, {"required": false, "width": "half", "step_code": "report", "depends_on": "when:has_finding", "options": ATA_CHAPTERS}),
+      field('ata_failure_code', 'Código ATA detallado (si se conoce)', 'text', 5, { width: 'half', step_code: 'report', depends_on: 'when:has_finding' }),
+      field('description', 'Descripción de la falla', 'textarea', 6, { required: true, step_code: 'report', depends_on: 'when:has_finding' }),
+      field('photo', 'Evidencia', 'file', 7, { step_code: 'report', depends_on: 'when:has_finding' }),
       field('corrective_action', 'Acción correctiva', 'textarea', 8, {
         edit_permission: 'tickets.edit.technical_report',
         help: 'Lo llena mantenimiento. Los demás lo ven en solo lectura.',

@@ -95,7 +95,7 @@ export function OperationGlance({
   };
 
   const labelOf = (field: FieldDef, raw: unknown): string => {
-    if (field.type === 'file') return '';
+    if (field.type === 'file' || field.key === 'off_base_fuel_entries') return '';
     if (raw == null || raw === '') return '';
     if (field.key === 'stops' || field.key === 'leg_alternates') {
       return parseStops(raw)

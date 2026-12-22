@@ -7,6 +7,7 @@ type Sess = ReturnType<typeof loginAs>;
 const PDF = 'data:application/pdf;base64,JVBERi0=';
 const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 const ops = () => loginAs(USERS.operations);
+const manager = () => loginAs(USERS.superuser);
 
 const newOp = (s: Sess) =>
   s.post('/tickets/', {
@@ -56,7 +57,7 @@ function readyOp(s: Sess = ops()) {
       tech.steps.forEach((st: any) =>
         s.post(`/tickets/${t.id}/decisions/`, { step_code: st.code, decision: 'done' }),
       );
-      s.patch(`/tickets/${t.id}/`, { status_code: 'solved' });
+      manager().patch(`/tickets/${t.id}/`, { status_code: 'solved' });
     });
   return op;
 }
@@ -289,7 +290,7 @@ describe('resumen de cierre: gastos y totales', () => {
     const op = newOp(s);
     const a = newExpense(s, op.id, { amount: 100, currency: 'USD' }).data;
     const b = newExpense(s, op.id, { amount: 30, currency: 'USD' }).data;
-    s.patch(`/tickets/${a.id}/`, { status_code: 'verified' });
+    manager().patch(`/tickets/${a.id}/`, { status_code: 'verified' });
     const d = closing(s, op.id).data;
     expect(d.confirmed.base).toBe(a.money.amount_base);
     expect(d.in_progress.base).toBe(b.money.amount_base);
@@ -301,7 +302,7 @@ describe('resumen de cierre: gastos y totales', () => {
     const s = ops();
     const op = newOp(s);
     const a = newExpense(s, op.id, { amount: 100, currency: 'USD' }).data;
-    s.patch(`/tickets/${a.id}/`, { status_code: 'rejected' });
+    manager().patch(`/tickets/${a.id}/`, { status_code: 'rejected' });
     const d = closing(s, op.id).data;
     expect(d.confirmed.base + d.in_progress.base).toBe(0);
     expect(d.expenses[0].counts).toBe(false);
@@ -387,7 +388,7 @@ describe('resumen de cierre: bloqueos', () => {
     const op = readyOp(s);
     const expense = newExpense(s, op.id).data;
     attach(s, expense.id);
-    s.patch(`/tickets/${expense.id}/`, { status_code: 'verified' });
+    manager().patch(`/tickets/${expense.id}/`, { status_code: 'verified' });
     const d = closing(loginAs(USERS.director), op.id).data;
     expect(d.blockers.map((b: any) => [b.kind, b.step_code])).toEqual(
       SIGNING_STEPS.map((step) => ['signature', step]),
@@ -407,7 +408,7 @@ describe('resumen de cierre: bloqueos', () => {
     const op = readyOp(s);
     const expense = newExpense(s, op.id).data;
     attach(s, expense.id);
-    s.patch(`/tickets/${expense.id}/`, { status_code: 'verified' });
+    manager().patch(`/tickets/${expense.id}/`, { status_code: 'verified' });
     signAll(s, op.id);
     const d = closing(s, op.id).data;
     expect(d.blockers).toEqual([]);
@@ -420,7 +421,7 @@ describe('resumen de cierre: bloqueos', () => {
     const op = readyOp(s);
     const exp = newExpense(s, op.id).data;
     signAll(s, op.id);
-    const r = s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
+    const r = manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
     expect(r.data.detail).toContain(exp.code);
   });
@@ -431,7 +432,7 @@ describe('resumen de cierre: bloqueos', () => {
     const op = readyOp(s);
     attach(s, newExpense(s, op.id).data.id, 'recibo.png', PNG, 'image/png');
     signAll(s, op.id);
-    const r = s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
+    const r = manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
     expect(r.data.detail).toMatch(/sin resolver|sin validar/);
   });
@@ -499,7 +500,7 @@ describe('cierre firmado', () => {
     s.patch('/auth/me/signature/', { signature_url: '' });
     const op = readyOp(s);
     signAll(s, op.id);
-    const r = s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
+    const r = manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
     expect(r.data.detail).toContain('cargar su firma en su perfil');
     const now = s.get(`/tickets/${op.id}/`).data;
@@ -512,17 +513,17 @@ describe('cierre firmado', () => {
     s.patch('/auth/me/signature/', { signature_url: '' });
     const op = readyOp(s);
     signAll(s, op.id);
-    expect(s.patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(422);
+    expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(422);
     s.patch('/auth/me/signature/', { signature_url: PNG });
     signAll(s, op.id);
-    expect(s.patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
+    expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
   });
 
   it('sin las decisiones de firma no se cierra aunque la firma esté cargada', () => {
     const s = ops();
     s.patch('/auth/me/signature/', { signature_url: PNG });
     const op = readyOp(s);
-    expect(s.patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(422);
+    expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(422);
   });
 
   it('con una sola firma faltante no se cierra y el mensaje nombra a quien falta', () => {
@@ -534,7 +535,7 @@ describe('cierre firmado', () => {
       owner.patch('/auth/me/signature/', { signature_url: PNG });
       sign(owner, op.id, step);
     });
-    const r = s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
+    const r = manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(r.status).toBe(422);
     expect(r.data.detail).toContain('Gerencia General');
     expect(s.get(`/tickets/${op.id}/`).data.status_is_final).toBe(false);
@@ -555,7 +556,7 @@ describe('cierre firmado', () => {
       u.patch('/auth/me/signature/', { signature_url: JPG });
       expect(sign(u, op.id, step).status).toBe(200);
     });
-    expect(owner.patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
+    expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
     const sigs = closing(owner, op.id).data.stamp.signatures as any[];
     expect(sigs.map((x) => x.user_name)).toEqual([
       'Cap. Luis Rodríguez',
@@ -573,10 +574,10 @@ describe('cierre firmado', () => {
     const exp = newExpense(s, op.id, { amount: 100, currency: 'USD' }).data;
     attach(s, exp.id);
     attach(s, op.id, 'm.pdf');
-    s.patch(`/tickets/${exp.id}/`, { status_code: 'verified' });
+    manager().patch(`/tickets/${exp.id}/`, { status_code: 'verified' });
     signAll(s, op.id);
     const before = closing(s, op.id).data;
-    expect(s.patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
+    expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
     const stamp = s.get(`/tickets/${op.id}/`).data.closing;
     expect(stamp).toMatchObject({
       // El sello nombra a quien firmó de último, no a quien cierra.
@@ -602,7 +603,7 @@ describe('cierre firmado', () => {
     s.patch('/auth/me/signature/', { signature_url: PNG });
     const op = readyOp(s);
     signAll(s, op.id);
-    s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
+    manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     expect(closing(s, op.id).data.closed).toBe(true);
   });
 
@@ -610,7 +611,7 @@ describe('cierre firmado', () => {
     const s = ops();
     s.patch('/auth/me/signature/', { signature_url: '' });
     const op = newOp(s);
-    expect(s.patch(`/tickets/${op.id}/`, { status_code: 'cancelled' }).status).toBe(200);
+    expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'cancelled' }).status).toBe(200);
     expect(s.get(`/tickets/${op.id}/`).data.closing).toBeUndefined();
   });
 
@@ -618,7 +619,7 @@ describe('cierre firmado', () => {
     const s = ops();
     const op = newOp(s);
     const exp = newExpense(s, op.id).data;
-    s.patch(`/tickets/${exp.id}/`, { status_code: 'verified' });
+    manager().patch(`/tickets/${exp.id}/`, { status_code: 'verified' });
     expect(s.get(`/tickets/${exp.id}/`).data.closing).toBeUndefined();
   });
 });
@@ -629,20 +630,20 @@ describe('sello inmutable', () => {
     s.patch('/auth/me/signature/', { signature_url: PNG });
     const op = readyOp(s);
     signAll(s, op.id);
-    s.patch(`/tickets/${op.id}/`, { status_code: 'closed' });
+    manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' });
     return { s, op };
   }
 
   it('cualquier cambio posterior responde 409', () => {
-    const { s, op } = closed();
-    expect(s.patch(`/tickets/${op.id}/`, { title: 'otro' }).status).toBe(409);
-    expect(s.patch(`/tickets/${op.id}/`, { status_code: 'planned' }).status).toBe(409);
+    const { op } = closed();
+    expect(manager().patch(`/tickets/${op.id}/`, { title: 'otro' }).status).toBe(409);
+    expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'planned' }).status).toBe(409);
   });
 
   it('no se puede reescribir el sello por el cuerpo del PATCH', () => {
     const { s, op } = closed();
     const stamp = s.get(`/tickets/${op.id}/`).data.closing;
-    const r = s.patch(`/tickets/${op.id}/`, { closing: { ...stamp, signed_by: 'Otro' } });
+    const r = manager().patch(`/tickets/${op.id}/`, { closing: { ...stamp, signed_by: 'Otro' } });
     expect(r.status).toBe(409);
     expect(s.get(`/tickets/${op.id}/`).data.closing.signed_by).toBe('Gerencia General');
   });

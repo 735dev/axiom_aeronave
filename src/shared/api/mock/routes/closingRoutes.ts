@@ -14,6 +14,7 @@ import {
   TicketType,
 } from '@/features/tickets/types/ticket.types';
 import { currentAuditActor } from '../auditDb';
+import { expenseGaps } from '@/features/tickets/utils/pendingExpenses';
 import { folderIdFor } from '../blackbox';
 import { computeTotals, conceptLabel } from '../totals';
 import { adminState, effectivePermissionsFor, MockResponse } from './adminRoutes';
@@ -138,8 +139,13 @@ export function closingBlockers(root: Ticket, all: Ticket[], typeOf: TypeOf): Cl
       blockers.push({ kind: 'expense_without_support', ticket_id: c.id, ticket_code: c.code }),
     );
 
+  if (root.type_code === 'operation') {
+    expenseGaps(root.payload, children).filter((gap) => !gap.needsProof).forEach((gap) => {
+      blockers.push({ kind: 'missing_expense', ticket_id: root.id, ticket_code: root.code, detail: gap.name });
+    });
+  }
   const documents = new Set(children.filter((child) => child.type_code === 'expense' && countsAsCommitted(child, typeOf)).flatMap((child) => child.files.map((file) => file.storage.document_id)));
-  root.files.filter((file) => ['pago_dosa', 'soporte_combustible', 'factura_viaticos', 'factura_suministros'].includes(file.document_type) && !documents.has(file.storage.document_id)).forEach((file) => blockers.push({kind: 'unassigned_receipt', ticket_id: root.id, ticket_code: root.code, detail: file.name}));
+  root.files.filter((file) => ['pago_dosa', 'soporte_combustible', 'soporte_combustible_foraneo', 'factura_viaticos', 'factura_suministros'].includes(file.document_type) && !documents.has(file.storage.document_id)).forEach((file) => blockers.push({kind: 'unassigned_receipt', ticket_id: root.id, ticket_code: root.code, detail: file.name}));
   inExpediente(root, all).forEach((t) =>
     t.files
       .filter((f) => f.extraction?.status === 'extracted')
@@ -287,6 +293,10 @@ function summarize(root: Ticket, all: Ticket[], typeOf: TypeOf): ClosingSummary 
   const ownerOf = (b: ClosingBlocker): string | null | undefined => {
     const owner = members.find((m) => m.id === b.ticket_id);
     if (!owner) return undefined;
+    if (b.kind === 'missing_expense' || b.kind === 'unassigned_receipt') {
+      return typeOf(owner.type_code)?.steps.find((s) => s.code === 'administration')?.role_id
+        ?? adminState.roles.find((role) => role.code === 'admin')?.id;
+    }
     if (b.step_code) return typeOf(owner.type_code)?.steps.find((s) => s.code === b.step_code)?.role_id;
     return owner.assigned_role_id;
   };

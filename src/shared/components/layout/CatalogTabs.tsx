@@ -4,6 +4,8 @@ import { apiAxios } from '@/shared/api/api';
 import { isSuccessfully } from '@/shared/api/handlers';
 import { useT } from '@/shared/hooks/useT';
 import { useCan } from '@/shared/hooks/useCan';
+import { useAuth } from '@/shared/hooks/useAuth';
+import { airportsOnlyCatalogs } from '@/features/catalogs/utils/catalogAccess';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { cn } from '@/shared/utils/cn';
 
@@ -21,6 +23,8 @@ interface CatalogChip {
 export function CatalogTabs() {
   const t = useT();
   const { can } = useCan();
+  const { user } = useAuth();
+  const airportsOnly = airportsOnlyCatalogs(user?.role_code, can(PERMISSIONS.catalogsManage));
   const [params] = useSearchParams();
   const [chips, setChips] = useState<CatalogChip[]>([]);
   const active = params.get('tipo');
@@ -70,10 +74,10 @@ export function CatalogTabs() {
   return (
     <nav aria-label={t('catalogs.title')} className="flex flex-wrap gap-2">
       {chips
-        .filter((item) => !FOLDED.has(item.key))
+        .filter((item) => !FOLDED.has(item.key) && (!airportsOnly || item.key === 'airports'))
         .filter((item) => item.key !== 'daily_rates' || can(PERMISSIONS.catalogsManage))
         .map((item) => chip(item.key, item.name, item.count))}
-      {can(PERMISSIONS.ticketTypesManage) && (
+      {!airportsOnly && can(PERMISSIONS.ticketTypesManage) && (
         <>
           {chip('ticket_types', t('nav.ticketTypes'))}
           {chip('statuses', t('nav.statuses'))}

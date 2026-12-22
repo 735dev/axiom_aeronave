@@ -118,6 +118,8 @@
     "next": "Next",
     "hour": "Hour",
     "minute": "Minute",
+    "noAvailableTime": "No available times",
+    "occupiedTimesDisabled": "Reserved hours and minutes are disabled.",
     "occupied": "Occupied"
   },
   "errors": {
@@ -325,6 +327,9 @@
     "control": "Tower",
     "controlled": "Controlled",
     "uncontrolled": "Uncontrolled",
+    "runwayLength": "Runway length (m)",
+    "runwayLengthInvalid": "Enter a whole number between 1 and 30000 metres.",
+    "capacityMissing": "Not recorded",
     "controlUnknown": "Not set",
     "domestic": "Domestic",
     "international": "International",
@@ -401,7 +406,7 @@
       "serial": "Serial",
       "year": "Year",
       "pax": "People capacity",
-      "mtow": "MTOW",
+      "mtow": "Maximum takeoff weight (MTOW)",
       "cargo": "Cargo capacity",
       "endurance": "Endurance",
       "nightNav": "Night navigation",
@@ -509,6 +514,10 @@
         "after_return": "After the return"
       },
       "timesLater": "Origin and destination are enough. Dates and times are optional here and are confirmed later. If missing, the ticket date is used.",
+      "actualDepartureDateTime": "Actual departure date and time",
+      "actualArrivalDateTime": "Actual arrival date and time",
+      "actualClocks": "Confirm the actual date and time of every departure and arrival.",
+      "needActualClocks": "Complete the actual dates and times of every departure and arrival before recording the flight.",
       "confirmAsFlown": "Review and adjust the route actually flown. Confirm the actual arrival time. Changes are recorded in the audit log.",
       "confirmClocks": "Update the actual departure and arrival dates and times. Airports stay as planned.",
       "help": "Origin and destination need an airport. Dates and times are optional when planning and are confirmed later. If missing, the ticket date is used. Departure comes first. Each stop follows in flight order.",
@@ -528,6 +537,7 @@
       "controlUnknown": "Tower not recorded",
       "runway": "Runway {meters} m",
       "pastDate": "The operation date cannot be before today.",
+      "alternateFor": "Alternate for",
       "alternates": "Alternates",
       "alternateHint": "Contingency airport, time and day of each leg. The pilot fills them in.",
       "needActualArrival": "Closing the report requires the arrival time.",
@@ -539,12 +549,12 @@
       "needPeople": "This service carries people. Enter each person's name and document."
     },
     "busy": {
-      "aircraft": "{aircraft} is busy on {date} at {time} ({code}). The flight cannot be created while that tail is busy.",
+      "aircraft": "{aircraft} is busy during {range} ({code}). Choose another available time.",
       "aircraftTitle": "{aircraft} is busy",
-      "aircraftBody": "{date} at {time} · {code}. Another flight cannot be created while that tail is busy.",
-      "passenger": "{name} is already flying on {aircraft} on {date} at {time} ({code}). They cannot be on two planes at the same time.",
+      "aircraftBody": "{range} · {code}. You can schedule another flight outside this interval.",
+      "passenger": "{name} is flying on {aircraft} during {range} ({code}). Choose another available time.",
       "passengerTitle": "{name} is already flying",
-      "passengerBody": "On {aircraft}, {date} at {time} · {code}. They cannot be on two planes at the same time.",
+      "passengerBody": "On {aircraft} · {range} · {code}. Choose another available time.",
       "otherAircraft": "another plane",
       "checking": "Checking whether that time is free…",
       "day": "That day already has other flights ({codes}). The chosen time is free."
@@ -562,6 +572,22 @@
     "create": "Create",
     "createdOk": "Ticket created",
     "clearanceMissing": "The all-clear mark is missing. You can save the draft.",
+    "aircraftContext": "Aircraft",
+    "offBaseFuel": {
+      "title": "Off-base refueling",
+      "total": "Total: {liters} L",
+      "hint": "Add a photo or receipt file for each refueling and enter the corresponding liters.",
+      "liters": "Liters refueled",
+      "missingLiters": "Liters not recorded",
+      "required": "Add a receipt for each refueling and enter its liters."
+    },
+    "aircraftCapacity": "Passenger capacity: {count}",
+    "preflight": {
+      "waitFuel": "Waiting for ground support fuel service.",
+      "waitReport": "Waiting for the crew preflight report.",
+      "waitInspection": "Complete the preflight inspection first.",
+      "waitMaintenance": "Flight blocked until maintenance clears the findings."
+    },
     "aircraftCondition": "The aircraft condition is: {label}. You can save anyway.",
     "savedOk": "Changes saved",
     "expired": {
@@ -580,6 +606,16 @@
     "overdue": "Overdue",
     "state": "Status",
     "data": "Data",
+    "report": {
+      "postflight": "Postflight aircraft finding",
+      "waitDiagnosis": "Resolve the finding report before recording maintenance.",
+      "waitReport": "Waiting for the crew report.",
+      "waitFlight": "Confirm the crew flight first.",
+      "waitSignature": "Record the flight and findings report first.",
+      "signatureHelp": "Your personal signature is recorded in the operation file for closure.",
+      "withFinding": "Finding",
+      "noFinding": "No finding"
+    },
     "routeTitle": "Route",
     "routeOrigin": "Origin",
     "routeStop": "Stop",
@@ -612,7 +648,7 @@
       "linked": "Receipt linked to expense",
       "linkedTo": "Linked to",
       "link": "Link to expense",
-      "pending": "Pending association",
+      "pending": "Pending association by Administration",
       "openExpense": "View expense",
       "registerExpense": "Register expense",
       "optional": "Not required"
@@ -660,7 +696,10 @@
       "file": "INAC special permit"
     },
     "ground": {
-      "costOnly": "Without an FBO, ground support sees supplies and attaches only the cost invoice.",
+      "offBaseFuel": "Fuel planned away from the base.",
+      "plannedFuel": "Fuel planned by the pilot",
+      "fboServices": "FBO services",
+      "costOnly": "Upload the applicable fuel and supplies receipts.",
       "towsNoInvoice": "Los remolques no llevan factura."
     },
     "pilotFiles": {
@@ -1327,6 +1366,8 @@
     "noSupports": "No supporting documents uploaded.",
     "docTypes": {
       "pago_dosa": "DOSA payment",
+      "soporte_combustible_foraneo": "Off-base fuel",
+      "pago_gasto": "Payment receipt",
       "soporte_combustible": "Fuel receipt",
       "factura_viaticos": "Per diem invoices",
       "factura_suministros": "Supplies invoice",
@@ -1339,10 +1380,12 @@
       "permiso_inac": "INAC permits"
     },
     "blockers": "Pending before closing",
+    "myBlockers": "My pending tasks before closing",
+    "noOwnBlockers": "You have no other assigned pending tasks.",
     "noBlockers": "Nothing pending: the operation can be closed.",
     "blocker": {
-      "unassigned_receipt": "Link receipt {name} to an expense.",
-      "missing_expense": "Register the {name} expense.",
+      "unassigned_receipt": "Administration · Link receipt {name} to an expense.",
+      "missing_expense": "Administration · Register the {name} expense.",
       "pending_step": "Step \"{name}\" is not registered yet.",
       "unresolved_child": "Unresolved:",
       "expense_without_support": "Expense without support:",

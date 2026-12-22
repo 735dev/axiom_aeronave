@@ -3,10 +3,13 @@ import {
   aircraftSpansMs,
   busyDays,
   busyHours,
+  busyMinutes,
+  freeDayCodes,
   describeClashes,
   documentKey,
   documentKeys,
   formatBusyDate,
+  formatBusyRange,
   occupationMs,
   overlaps,
 } from './occupation';
@@ -71,6 +74,26 @@ describe('occupation', () => {
     expect(busyHours(windows, '2026-12-21')).toEqual(new Set([0]));
   });
 
+  it('blocks only occupied minutes, including a partial final hour', () => {
+    const windows = [windowOf(`${day}T09:00:00`, `${day}T16:30:00`)];
+    const minutes = busyMinutes(windows, day);
+    expect(minutes.size).toBe(450);
+    expect(minutes.has(8 * 60 + 59)).toBe(false);
+    expect(minutes.has(9 * 60)).toBe(true);
+    expect(minutes.has(16 * 60 + 29)).toBe(true);
+    expect(minutes.has(16 * 60 + 30)).toBe(false);
+    expect(busyMinutes(windows, day, true).has(9 * 60)).toBe(false);
+    expect(busyMinutes(windows, day, true).has(9 * 60 + 1)).toBe(true);
+    expect(freeDayCodes(windows, day, { date: day })).toEqual([]);
+  });
+
+  it('blocks occupied minutes on each day of a midnight-spanning reservation', () => {
+    const windows = [windowOf(`${day}T23:45:00`, '2026-12-21T00:15:00')];
+    expect(busyMinutes(windows, day).size).toBe(15);
+    expect(busyMinutes(windows, '2026-12-21').size).toBe(15);
+    expect(busyMinutes(windows, '2026-12-21').has(15)).toBe(false);
+  });
+
   it('prefers the passenger message when the same flight also takes the tail', () => {
     const windows = [
       windowOf(`${day}T09:00:00`, `${day}T10:00:00`),
@@ -85,6 +108,14 @@ describe('occupation', () => {
     expect(clashes).toHaveLength(1);
     expect(clashes[0]?.kind).toBe('passenger');
     expect(clashes[0]?.name).toBe('Ana Pérez');
+  });
+
+  it('reports the full reserved range and allows a flight after its end on the same day', () => {
+    const windows = [windowOf(`${day}T09:00:00`, `${day}T16:30:00`)];
+    const conflict = describeClashes(windows, { date: day, departure_time: '14:38' })[0]!;
+    expect(formatBusyRange(conflict, 'es')).toContain('09:00 – 16:30');
+    expect(describeClashes(windows, { date: day, departure_time: '16:30' })).toEqual([]);
+    expect(describeClashes(windows, { date: day, departure_time: '08:00', destination_date: day, destination_time: '09:00' })).toEqual([]);
   });
 
   it('writes the occupied day the way the calendar shows it', () => {

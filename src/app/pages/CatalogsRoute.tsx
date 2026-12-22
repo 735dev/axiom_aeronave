@@ -1,10 +1,13 @@
-import { useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { CatalogListPanel } from '@/features/catalogs/pages/CatalogsPage';
 import { TicketTypesPanel } from '@/features/tickets/pages/TicketTypesPage';
 import { StatusesPanel } from '@/features/tickets/pages/StatusesPage';
 import { CatalogTabs } from '@/shared/components/layout/CatalogTabs';
 import { useT } from '@/shared/hooks/useT';
+import { useAuth } from '@/shared/hooks/useAuth';
+import { useCan } from '@/shared/hooks/useCan';
+import { PERMISSIONS } from '@/shared/auth/permissions';
+import { airportsOnlyCatalogs } from '@/features/catalogs/utils/catalogAccess';
 
 /**
  * Una sola ruta para toda la administración de listas. El contenido cambia con
@@ -13,12 +16,18 @@ import { useT } from '@/shared/hooks/useT';
  */
 export function CatalogsRoute() {
   const t = useT();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const { user } = useAuth();
+  const { can } = useCan();
   const tipo = params.get('tipo');
-
-  useEffect(() => {
-    if (!tipo) setParams({ tipo: 'expense_concepts' }, { replace: true });
-  }, [tipo, setParams]);
+  const airportsOnly = airportsOnlyCatalogs(user?.role_code, can(PERMISSIONS.catalogsManage));
+  const defaultCatalog = airportsOnly ? 'airports' : 'expense_concepts';
+  const internalCatalog = tipo === 'ticket_types' || tipo === 'statuses';
+  if (!tipo || (airportsOnly && tipo !== 'airports') ||
+      (internalCatalog && !can(PERMISSIONS.ticketTypesManage)) ||
+      (tipo === 'daily_rates' && !can(PERMISSIONS.catalogsManage))) {
+    return <Navigate to={`/catalogos?tipo=${defaultCatalog}`} replace />;
+  }
 
   return (
     <section className="space-y-5 p-4 md:p-6">
