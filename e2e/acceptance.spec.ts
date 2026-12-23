@@ -244,13 +244,13 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
   await test.step('6. reporte de la tripulación, evidencia y respuesta de mantenimiento', async () => {
     const page = await sessionAs(browser, s.pilot, PHONE);
     await page.goto(`/tickets/${reportId}`);
-    const report = page.locator('li').filter({ hasText: 'Reporte de la tripulación' });
-    await report.getByRole('button', { name: 'Registrar' }).click();
-    await report.locator('input[name="actual_departure"]').fill('08:00');
-    await report.locator('input[name="actual_arrival"]').fill('09:30');
-    await report.getByRole('checkbox', { name: '¿Presentó novedad?' }).check();
-    await report.locator('textarea[name="description"]').fill('Motor');
-    await report.getByRole('button', { name: 'Registrar' }).click();
+    const reportStep = page.locator('li').filter({ hasText: 'Reporte de la tripulación' });
+    await reportStep.getByRole('button', { name: 'Registrar' }).click();
+    await reportStep.locator('input[name="actual_departure"]').fill('08:00');
+    await reportStep.locator('input[name="actual_arrival"]').fill('09:30');
+    await reportStep.getByRole('checkbox', { name: '¿Presentó novedad?' }).check();
+    await reportStep.locator('textarea[name="description"]').fill('Motor');
+    await reportStep.getByRole('button', { name: 'Registrar' }).click();
     await expect(page.getByText('Motor')).toBeVisible();
 
     await page.goto(`/tickets/${reportId}`);

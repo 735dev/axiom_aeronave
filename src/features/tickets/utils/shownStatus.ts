@@ -13,5 +13,8 @@ export function shownStatus(
   if (ticket.parent_status_code === 'expired' && !ticket.status_is_final) {
     return { name: t('tickets.expired.status'), color: 'danger', hint: t('tickets.expired.parentHint') };
   }
+  if (ticket.parent_status_code === 'flight_blocked' && !ticket.status_is_final) {
+    return { name: t('tickets.flightBlocked'), color: 'danger', hint: t('tickets.flightBlockedHint') };
+  }
   return { name: ticket.status_name, color: ticket.status_color };
 }

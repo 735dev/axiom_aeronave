@@ -447,25 +447,22 @@ export function TicketDetailPage() {
   };
 
   const manifestOf = (flight: typeof ticket, quiet: boolean) =>
-    seesPeople && isCrew && !quiet && !flight.status_is_final ? (
-      <PassengersPanel
-        marksOnly
-        ticketId={flight.id}
-        files={flight.files}
-        clientId={flight.client_id}
-        international={flight.payload.scope === 'international'}
-        tripDates={tripDatesOf(flight.payload)}
-        flightDate={typeof flight.payload.date === 'string' ? flight.payload.date : undefined}
-        landings={landingChoices(flight.payload)}
-        departed={flightDeparted(flight)}
-        route={flight.payload}
-        readOnly={flight.status_is_final}
-        onSaved={() => {
-          reload();
-          void reloadParent();
-        }}
-      />
-    ) : null;
+    seesPeople && isCrew && !quiet && !flight.status_is_final ? {
+      ticketId: flight.id,
+      files: flight.files,
+      clientId: flight.client_id,
+      international: flight.payload.scope === 'international',
+      tripDates: tripDatesOf(flight.payload),
+      flightDate: typeof flight.payload.date === 'string' ? flight.payload.date : undefined,
+      landings: landingChoices(flight.payload),
+      departed: flightDeparted(flight),
+      route: flight.payload,
+      refreshKey: flight.updated_at,
+      onSaved: () => {
+        reload();
+        void reloadParent();
+      },
+    } : null;
 
   const reportedArrival = (rootId: string) => {
     return reportsOf(rootId).find((child) => child.payload.actual_arrival)?.payload.actual_arrival;
@@ -554,6 +551,13 @@ export function TicketDetailPage() {
         </CardHeader>
       </Card>
 
+      {(ticket.status_code === 'flight_blocked' || parentOperation?.status_code === 'flight_blocked') && (
+        <div role="alert" className="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-destructive">
+          <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" />
+          <div><p className="font-semibold">{t('tickets.flightBlocked')}</p><p className="text-sm">{t('tickets.flightBlockedHint')}</p></div>
+        </div>
+      )}
+
       {type && canChangeStatus && (
         <Card>
           <CardHeader>
@@ -566,7 +570,8 @@ export function TicketDetailPage() {
             {[...type.statuses]
               .filter((status) =>
                 ticket.status_code === status.code ||
-                (status.code !== 'expired' &&
+                (status.code !== 'expired' && status.code !== 'flight_blocked' &&
+                  (ticket.status_code !== 'flight_blocked' || status.code === 'cancelled') &&
                   (canSeal || ticket.type_code !== 'operation' || !status.counts_as_committed) &&
                   (!isExpired || (status.is_final && !status.counts_as_committed))),
               )
@@ -718,7 +723,7 @@ export function TicketDetailPage() {
                   canDecide={false}
                   canDecideAny={false}
                   quiet={operationFlow.quiet}
-                  manifestExtra={
+                  manifest={
                     parentOperation
                       ? manifestOf(parentOperation, operationFlow.quiet.has('planning'))
                       : null
@@ -750,6 +755,7 @@ export function TicketDetailPage() {
                   landings={landingChoices(parentOperation.payload)}
                   departed={flightDeparted(parentOperation)}
                   route={parentOperation.payload}
+                  refreshKey={parentOperation.updated_at}
                   readOnly
                   onSaved={reload}
                 />
@@ -784,8 +790,8 @@ export function TicketDetailPage() {
                     serverErrors={fieldErrors}
                     comfortable
                     quiet={operationFlow.quiet}
-                    blockedSteps={maintenanceViewer && ticket.payload.has_finding === true && !ticket.status_is_final ? new Map([['technical', 'tickets.report.waitDiagnosis']]) : undefined}
-                    manifestExtra={
+                    blockedSteps={parentOperation.status_code === 'flight_blocked' ? new Map([['planning', 'tickets.flightBlockedHint'], ['requirements', 'tickets.flightBlockedHint']]) : maintenanceViewer && ticket.payload.has_finding === true && !ticket.status_is_final ? new Map([['technical', 'tickets.report.waitDiagnosis']]) : undefined}
+                    manifest={
                       !limitedFlightView && parentOperation
                         ? manifestOf(parentOperation, operationFlow.quiet.has('planning'))
                         : null
@@ -805,18 +811,18 @@ export function TicketDetailPage() {
                     decisions={ticket.decisions}
                     fields={timelineFields}
                     payload={ticket.payload}
-                    canDecide={!isExpired && (canEdit || canActForOthers)}
-                    canDecideAny={!isExpired && canActForOthers}
+                    canDecide={!isLocked && !isExpired && (canEdit || canActForOthers)}
+                    canDecideAny={!isLocked && !isExpired && canActForOthers}
                     serverErrors={fieldErrors}
                     comfortable={ticket.type_code === 'operation'}
                     sequential={ticket.type_code === 'technical_report'}
                     startIndex={flightOnReport ? operationWorkSteps.length : 0}
                     linkedFlight={Boolean(parentOperation?.type_code === 'operation')}
-                    blockedSteps={flightOnReport && !parentFlightConfirmed ? new Map([['report', 'tickets.report.waitFlight'], ['diagnosis', 'tickets.report.waitFlight']]) : maintenanceViewer && ticket.type_code === 'technical_report' && !crewReportRecorded ? new Map([['diagnosis', 'tickets.report.waitReport']]) : activePostflightReport && !activePostflightReport.status_is_final ? new Map([['technical', 'tickets.report.waitDiagnosis']]) : undefined}
+                    blockedSteps={ticket.type_code === 'operation' && ticket.status_code === 'flight_blocked' ? new Map([['planning', 'tickets.flightBlockedHint'], ['requirements', 'tickets.flightBlockedHint']]) : flightOnReport && !parentFlightConfirmed ? new Map([['report', 'tickets.report.waitFlight'], ['diagnosis', 'tickets.report.waitFlight']]) : maintenanceViewer && ticket.type_code === 'technical_report' && !crewReportRecorded ? new Map([['diagnosis', 'tickets.report.waitReport']]) : activePostflightReport && !activePostflightReport.status_is_final ? new Map([['technical', 'tickets.report.waitDiagnosis']]) : undefined}
                     quiet={ticketFlow.quiet}
                     files={ticket.files}
                     parentArrival={ticket.type_is_root ? reportedArrival(ticket.id) : parentOperation?.payload.actual_arrival}
-                    manifestExtra={limitedFlightView ? null : manifestOf(ticket, ticketFlow.quiet.has('planning'))}
+                    manifest={limitedFlightView ? null : manifestOf(ticket, ticketFlow.quiet.has('planning'))}
                     onSave={persist}
                     onDecided={reload}
                   />
@@ -1075,8 +1081,9 @@ export function TicketDetailPage() {
                   departed={flightDeparted(ticket)}
                   route={ticket.payload}
                   marksOnly={crewStepsOnly}
+                  refreshKey={ticket.updated_at}
                   readOnly={
-                    isLocked ||
+                    crewStepsOnly || isLocked ||
                     (!isCrew && flightDeparted(ticket)) ||
                     (user?.role_code === 'executive'
                       ? ticket.payload.regime !== 'rav_91' || !mayCorrect

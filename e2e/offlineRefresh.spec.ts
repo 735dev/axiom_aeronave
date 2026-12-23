@@ -23,9 +23,9 @@ test('al volver la red la cola sincroniza y la lista se refresca sola', async ({
 }) => {
   await login(page, 'piloto@transvalor.com');
   await page.goto('/tickets?vista=work');
-  const rows = page.locator('a[href^="/tickets/"]');
+  const rows = page.locator('a[href^="/tickets/"]').filter({ hasText: 'Novedad en hangar' });
   await expect(rows.first()).toBeVisible();
-  const before = await rows.count();
+  const before = new Set(await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))).size;
 
   // Sin señal: un ticket nuevo queda en la cola (navegación interna, sin recargar).
   await context.setOffline(true);
@@ -37,11 +37,14 @@ test('al volver la red la cola sincroniza y la lista se refresca sola', async ({
 
   // De vuelta en la lista (aún sin red) no aparece nada nuevo.
   await goClient(page, '/tickets?vista=work');
-  await expect(page.locator('a[href^="/tickets/"]').first()).toBeVisible();
-  expect(await page.locator('a[href^="/tickets/"]').count()).toBe(before);
+  await expect(page.locator('a[href^="/tickets/"]').filter({ hasText: 'Novedad en hangar' }).first()).toBeVisible();
+  expect(new Set(await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))).size).toBe(before);
 
   // Vuelve la red: se sincroniza y la lista abierta se relee sin tocar nada.
   await context.setOffline(false);
   await expect(page.getByText(/sincronizado/).first()).toBeVisible();
-  await expect(page.locator('a[href^="/tickets/"]')).toHaveCount(before + 1);
+  await expect.poll(async () => {
+    const links = await page.locator('a[href^="/tickets/"]').filter({ hasText: 'Novedad en hangar' }).evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')));
+    return new Set(links).size;
+  }).toBe(before + 1);
 });

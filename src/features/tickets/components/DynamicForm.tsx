@@ -33,6 +33,7 @@ import {
   servicesForRegime,
 } from '../utils/operationRules';
 import { hiddenByPassengerMode } from '../utils/passengerMode';
+import { chapterFromAtaCode, reportAtaChapter, reportAtaFields } from '../utils/reportAta';
 import { acttFromMinutes, confirmationFromRoute, operatedMinutes, routeWithLegacyActualClocks } from '../utils/actt';
 import { leadingMeasure, parseAircraftSheet, sheetPeople, sheetRegime, sheetStatus } from '@/features/catalogs/utils/aircraftSheet';
 import { ExchangeRate, getExchangeRate } from '../api/exchangeRateApi';
@@ -211,8 +212,8 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   const locale = useAppSelector((state) => (state.lang.current === 'en' ? 'en' : 'es'));
   const windowsRef = useRef<BusyWindow[]>([]);
   const formFields = useMemo(
-    () => withoutPersonNotices(fields).filter((field) => field.key !== 'inac_permit_number'),
-    [fields],
+    () => reportAtaFields(withoutPersonNotices(fields), defaultValues).filter((field) => field.key !== 'inac_permit_number'),
+    [fields, defaultValues],
   );
   const watchesRoute = formFields.some((field) => field.key === 'origin');
   const hasLegAlternates = formFields.some((field) => field.key === 'leg_alternates');
@@ -224,7 +225,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
     const base: DynamicValues = {};
     const defaults = actualRoute && defaultValues ? routeWithLegacyActualClocks(defaultValues) : defaultValues;
     formFields.filter(isFormField).forEach((f) => {
-      const preset = defaults?.[f.key];
+      const preset = f.key === 'ata_chapter' && defaults ? reportAtaChapter(defaults, f) : defaults?.[f.key];
       if (findingReport && f.key === 'description' && (defaults?.has_finding !== true || preset === 'Pendiente del piloto' || preset === 'Sin novedad')) {
         base[f.key] = '';
         return;
@@ -278,7 +279,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   const captainField = formFields.find((f) => f.catalog === 'users:pilot');
   const copilotField = formFields.find((f) => f.catalog === 'users:copilot');
   const aircrafts = useCatalogOptions(aircraftField?.catalog);
-  const models = useCatalogOptions(modelField?.catalog);
+  const models = useCatalogOptions(modelField?.catalog ?? (brandField ? 'aircraft_models' : undefined));
   const tailSheets = useCatalogLoad(aircraftField ? 'aircraft_sheets' : undefined);
   const pilots = useCatalogLoad(captainField ? 'users:pilot' : undefined);
   const copilots = useCatalogLoad(copilotField ? 'users:copilot' : undefined);
@@ -303,7 +304,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
       return;
     }
     // Los catálogos pueden llegar después del clic: se reintenta cuando lleguen.
-    if (aircrafts.length === 0 || models.length === 0) return;
+    if (aircrafts.length === 0 || ((brandField || modelField) && models.length === 0)) return;
     if (regimeField && !tailSheets.loaded) return;
     if (captainField && !pilots.loaded) return;
     if (copilotField && !copilots.loaded) return;
@@ -385,6 +386,10 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
     const sheet = hintSheets.find((item) => item.value === hintAircraft);
     return aircraftConditionLabel(sheetStatus(sheet?.extra), hintStatuses);
   }, [showHints, hintAircraft, hintSheets, hintStatuses]);
+
+  const selectedSheetStatus = sheetStatus(hintSheets.find((item) => item.value === hintAircraft)?.extra);
+  const aircraftBlocked = ['grounded', 'maintenance'].includes(selectedSheetStatus);
+  const blockedNewFlight = aircraftBlocked && submitLabel === 'tickets.create';
 
   // La tasa oficial se propone al crear. Nunca pisa lo que la persona escribió ni lo que ya
   // trae un expediente abierto, y si la fuente no responde queda el campo para escribirla.
@@ -534,7 +539,20 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
         cleaned[field.key] = emptyFor(field.type);
       }
     }
-    if (findingReport && cleaned.has_finding === false) cleaned.description = 'Sin novedad';
+    if (findingReport && cleaned.has_finding === false) {
+      cleaned.description = 'Sin novedad';
+      if (defaultValues?.system && fields.some((field) => field.key === 'system')) cleaned.system = '';
+    }
+    const chapterField = formFields.find((field) => field.key === 'ata_chapter');
+    if (findingReport && cleaned.has_finding === true && chapterField) {
+      const detailedChapter = chapterFromAtaCode(cleaned.ata_failure_code, chapterField);
+      if (detailedChapter && cleaned.ata_chapter && cleaned.ata_chapter !== detailedChapter) {
+        methods.setError('ata_failure_code', { type: 'validate', message: 'tickets.report.ataMismatch' });
+        notify.toast.warning(t('tickets.report.ataMismatch'));
+        return null;
+      }
+      if (detailedChapter && !cleaned.ata_chapter) cleaned.ata_chapter = detailedChapter;
+    }
     if (!actualRoute && formFields.some((field) => field.key === 'date') && isPastOperationDay(cleaned.date, caracasDayKey(new Date()))) {
       notify.toast.warning(t('tickets.route.pastDate'));
       return null;
@@ -547,6 +565,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
       const modes = conditionList(cleaned.service_condition);
       const issue = routeOrderIssue(cleaned, {
         requireReturn: modes.includes('round_trip'),
+        planningNow: actualRoute ? undefined : new Date(),
       });
       if (issue) {
         notify.toast.warning(t(issue.key, { n: issue.n ?? 1 }));
@@ -715,7 +734,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
       formId={formId}
       submitLabel={submitLabel}
       isSubmitting={isSubmitting}
-      submitDisabled={submitDisabled || permitMissing || inacMissing}
+      submitDisabled={submitDisabled || permitMissing || inacMissing || blockedNewFlight}
       submitNote={blockedNote || submitNote}
       onCancel={onCancel}
       blockWhenBusy={watchesRoute}
@@ -788,6 +807,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                 >
                   <DynamicField
                     field={{ ...field, width: 'full' }}
+                    ataChapters={field.key === 'ata_failure_code' ? formFields.find((item) => item.key === 'ata_chapter')?.options : undefined}
                     locked={readOnly}
                     comfortable={comfortable}
                     bypassFieldEdit={bypassFieldEdit || ((fixedConditions || actualRoute) && field.key === 'service_condition')}
@@ -908,10 +928,10 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
           )}
           {conditionLabel && (
             <p
-              className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+              className={cn("rounded-md border px-3 py-2 text-sm", aircraftBlocked ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-warning/40 bg-warning/10")}
               role="status"
             >
-              {t('tickets.aircraftCondition', { label: conditionLabel })}
+              {t(aircraftBlocked ? 'tickets.aircraftConditionBlocked' : 'tickets.aircraftCondition', { label: conditionLabel })}
             </p>
           )}
           {!beforeSubmit && saveActions}

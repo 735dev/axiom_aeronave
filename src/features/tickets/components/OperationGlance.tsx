@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
 import { CatalogKey } from '@/features/catalogs/types/catalog.types';
 import { parseStops, stopPosition } from '../utils/operationRules';
+import { reportAtaDisplayValue, reportAtaFields } from '../utils/reportAta';
 import { acttFromMinutes, operatedMinutes } from '../utils/actt';
 import { getPassengers } from '../api/ticketsApi';
 import { DynamicValues } from '../schemas/dynamicSchema';
@@ -145,12 +146,12 @@ export function OperationGlance({
   };
 
   const minutes = operatedMinutes(payload);
-  const filled = [...fields]
+  const filled = reportAtaFields(fields, payload).slice()
     .sort((a, b) => a.sort_order - b.sort_order)
     .flatMap((field) => {
       const raw = field.key === 'operated_minutes' ? minutes
         : field.key === 'actt' ? (minutes == null ? null : acttFromMinutes(minutes))
-        : payload[field.key];
+        : reportAtaDisplayValue(field, fields, payload);
       const label = labelOf(field, raw);
       if (!label) return [];
       return [{ key: field.key, step: (field.step_code || '').trim(), name: nameOf(field), label }];

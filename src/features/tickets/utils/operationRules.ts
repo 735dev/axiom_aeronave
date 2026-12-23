@@ -1,3 +1,4 @@
+import { caracasNowParts } from '@/shared/components/form/dateTime';
 import { FieldType } from '../types/ticket.types';
 import { sheetRegime } from '@/features/catalogs/utils/aircraftSheet';
 
@@ -261,6 +262,16 @@ export function laterRouteMoment(left: RouteMoment, right: RouteMoment): RouteMo
     : { day: rightDay, clock: right.clock };
 }
 
+/** Converts an inclusive boundary to the exclusive minute floor used by route controls. */
+export function inclusiveRouteFloor(moment: RouteMoment): RouteMoment {
+  const minutes = routeMinutes(moment.clock);
+  if (minutes === null || minutes === 0) return { day: moment.day, clock: '' };
+  const previous = minutes - 1;
+  const hour = String(Math.floor(previous / 60)).padStart(2, '0');
+  const minute = String(previous % 60).padStart(2, '0');
+  return { day: moment.day, clock: `${hour}:${minute}` };
+}
+
 /** True when this point is on an earlier day, or the same day at the same minute or before. */
 export function routeFallsBefore(day: string, clock: string, floor: RouteMoment): boolean {
   if (!ROUTE_DATE.test(day) || !ROUTE_DATE.test(floor.day)) return false;
@@ -313,6 +324,7 @@ export interface RouteIssue {
     | 'tickets.route.sameAirport'
     | 'tickets.route.returnOriginAfterStops'
     | 'tickets.route.needReturnAirport'
+    | 'tickets.route.pastTime'
     | 'tickets.route.needOvernight'
     | 'tickets.route.overnightOrder';
   n?: number;
@@ -348,7 +360,12 @@ function pushPoint(
  */
 export function routeOrderIssue(
   payload: Record<string, unknown>,
-  options?: { requireDestination?: boolean; requireReturn?: boolean; requireOvernight?: boolean },
+  options?: {
+    requireDestination?: boolean;
+    requireReturn?: boolean;
+    requireOvernight?: boolean;
+    planningNow?: Date;
+  },
 ): RouteIssue | null {
   const originDay = typeof payload.date === 'string' ? payload.date : '';
   const ticketDay = ROUTE_DATE.test(originDay) ? originDay : '';
@@ -367,7 +384,7 @@ export function routeOrderIssue(
   const destination = airport(payload.destination);
   const departsFrom = airport(payload.return_origin) || airport(extraStops.at(-1)?.airport) || destination;
   const returnPlace = airport(returnArrivalAirport(payload));
-  if ((options?.requireReturn || returnPlace || payload.return_time) && extraStops.length &&
+  if ((options?.requireReturn || hasRoundTrip(payload.service_condition) || returnPlace || payload.return_time) && extraStops.length &&
       airport(payload.return_origin) && airport(extraStops.at(-1)?.airport) !== departsFrom) {
     return { key: 'tickets.route.returnOriginAfterStops' };
   }
@@ -406,9 +423,8 @@ export function routeOrderIssue(
   pushStops('after_destination', destinationDay || ticketDay);
   const returnDay = typeof payload.return_date === 'string' ? payload.return_date : '';
   const returnClock = typeof payload.return_time === 'string' ? payload.return_time : '';
-  const privateRound = payload.regime === 'rav_91';
   if (options?.requireReturn && !returnPlace) {
-    return { key: privateRound ? 'tickets.route.needReturnAirport' : 'tickets.route.sameReturn' };
+    return { key: 'tickets.route.needReturnAirport' };
   }
   pushPoint(points, 'return', returnDay, returnClock, ticketDay);
   pushStops('return', returnDay || ticketDay);
@@ -424,7 +440,9 @@ export function routeOrderIssue(
   if (options?.requireOvernight && (!ROUTE_DATE.test(stayFrom) || !ROUTE_DATE.test(stayUntil))) {
     return { key: 'tickets.route.needOvernight' };
   }
-  if (ROUTE_DATE.test(stayFrom) && ROUTE_DATE.test(stayUntil) && stayUntil < stayFrom) {
+  const stayFromClock = typeof payload.overnight_from_time === 'string' ? payload.overnight_from_time : '';
+  const stayUntilClock = typeof payload.overnight_until_time === 'string' ? payload.overnight_until_time : '';
+  if (routeFallsBefore(stayUntil, stayUntilClock, { day: stayFrom, clock: stayFromClock })) {
     return { key: 'tickets.route.overnightOrder' };
   }
   const resolvedDestinationDay = ROUTE_DATE.test(destinationDay)
@@ -432,12 +450,20 @@ export function routeOrderIssue(
     : destinationClock && ticketDay
       ? ticketDay
       : '';
-  if (ROUTE_DATE.test(stayFrom) && ROUTE_DATE.test(resolvedDestinationDay) && stayFrom < resolvedDestinationDay) {
+  if (routeFallsBefore(stayFrom, stayFromClock, inclusiveRouteFloor({ day: resolvedDestinationDay, clock: destinationClock }))) {
     return { key: 'tickets.route.before' };
   }
   const resolvedReturnDay = ROUTE_DATE.test(returnDay) ? returnDay : returnClock && ticketDay ? ticketDay : '';
-  if (ROUTE_DATE.test(stayUntil) && ROUTE_DATE.test(resolvedReturnDay) && resolvedReturnDay < stayUntil) {
+  const stayEndClock = payload.overnight_until ? stayUntilClock : stayFromClock;
+  if (routeFallsBefore(resolvedReturnDay, returnClock, inclusiveRouteFloor({ day: stayUntil, clock: stayEndClock }))) {
     return { key: 'tickets.route.before' };
+  }
+  if (options?.planningNow) {
+    const now = caracasNowParts(options.planningNow);
+    const minutes = now.hour * 60 + now.minute;
+    if (points.some((point) => point.day === now.day && point.minutes !== null && point.minutes < minutes)) {
+      return { key: 'tickets.route.pastTime' };
+    }
   }
   let previous: RoutePoint | null = null;
   for (const point of points) {

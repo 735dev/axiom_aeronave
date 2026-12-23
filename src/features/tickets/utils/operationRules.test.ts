@@ -185,6 +185,23 @@ describe('secuencia de la ruta', () => {
     destination_time: '10:00',
   };
 
+  it('permite completar los aeropuertos de vuelta antes de exigirlos al guardar', () => {
+    const draft = { service_condition: ['round_trip'], regime: 'rav_135' };
+    expect(routeOrderIssue(draft)).toBeNull();
+    expect(routeOrderIssue({ ...draft, return_origin: 'SVBC' })).toBeNull();
+    expect(routeOrderIssue(draft, { requireReturn: true })?.key).toBe('tickets.route.needReturnAirport');
+    expect(routeOrderIssue({ ...draft, return_origin: 'SVBC', return_destination: 'SVBC' })?.key).toBe('tickets.route.sameReturn');
+  });
+
+  it('en planificación bloquea horas anteriores a la hora de Caracas, incluso sin hora de salida', () => {
+    const planningNow = new Date('2026-12-20T13:30:00Z');
+    expect(routeOrderIssue(flight, { planningNow })?.key).toBe('tickets.route.pastTime');
+    expect(routeOrderIssue({ ...flight, departure_time: '09:30' }, { planningNow })).toBeNull();
+    expect(routeOrderIssue({ ...flight, departure_time: '', destination_time: '09:29' }, { planningNow })?.key).toBe('tickets.route.pastTime');
+    expect(routeOrderIssue({ ...flight, date: '2026-12-21', destination_date: '2026-12-21' }, { planningNow })).toBeNull();
+    expect(routeOrderIssue(flight)).toBeNull();
+  });
+
   it('ordena las escalas por la hora en que se hacen', () => {
     expect(
       orderStops([
@@ -378,6 +395,23 @@ describe('secuencia de la ruta', () => {
         { requireOvernight: true },
       )?.key,
     ).toBe('tickets.route.before');
+  });
+
+  it('respeta las horas de llegada, pernocta y vuelta, incluso en el mismo día', () => {
+    const stay = {
+      ...flight,
+      overnight_from: '2026-12-20',
+      overnight_from_time: '10:00',
+      overnight_until: '2026-12-21',
+      overnight_until_time: '09:00',
+      return_date: '2026-12-21',
+      return_time: '09:00',
+    };
+    expect(routeOrderIssue(stay)).toBeNull();
+    expect(routeOrderIssue({ ...stay, overnight_from_time: '09:59' })?.key).toBe('tickets.route.before');
+    expect(routeOrderIssue({ ...stay, return_date: '2026-12-20', return_time: '23:59' })?.key).toBe('tickets.route.before');
+    expect(routeOrderIssue({ ...stay, return_time: '08:59' })?.key).toBe('tickets.route.before');
+    expect(routeOrderIssue({ ...stay, overnight_until: '2026-12-20', overnight_until_time: '09:59' })?.key).toBe('tickets.route.overnightOrder');
   });
 
   it('sin fechas ni horas solo exige origen y destino en el formulario', () => {

@@ -1,7 +1,8 @@
 import { ReactNode, useEffect, useRef } from 'react';
 import { Check } from 'lucide-react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
-import { FieldDef } from '../types/ticket.types';
+import { FieldDef, FieldOption } from '../types/ticket.types';
+import { AtaCodeField } from './AtaCodeField';
 import { filterDependentOptions, isValidOption } from '../utils/aircraftAutofill';
 import {
   airportOptionLabel,
@@ -77,6 +78,7 @@ export function DynamicField({
   bypassFieldEdit,
   belowChoices,
   lockedValues,
+  ataChapters,
 }: {
   field: FieldDef;
   locked?: boolean;
@@ -88,6 +90,7 @@ export function DynamicField({
   belowChoices?: ReactNode;
   /** Opciones que se ven marcadas o no, pero no se pueden cambiar. */
   lockedValues?: ReadonlySet<string>;
+  ataChapters?: FieldOption[];
 }) {
   const t = useT();
   const { can } = useCan();
@@ -348,7 +351,20 @@ export function DynamicField({
           }}
         />
         {belowChoices}
+        {field.key === 'preflight_findings' && Array.isArray(ownValue) && ownValue.length > 0 && !readOnly && (
+          <p role="status" className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {t('tickets.preflight.findingsBlocked')}
+          </p>
+        )}
         {field.help && <p className="mt-1 text-xs text-muted-foreground">{field.help}</p>}
+      </div>
+    );
+  }
+
+  if (field.key === 'ata_failure_code' && field.step_code === 'report' && ataChapters?.length) {
+    return (
+      <div className={className}>
+        <AtaCodeField name={field.key} label={label} chapters={ataChapters} disabled={readOnly} comfortable={comfortable} />
       </div>
     );
   }
@@ -370,9 +386,9 @@ export function DynamicField({
           disabled={readOnly}
           controlClassName={controlClass}
           labelClassName={labelClass}
-          searchable={field.catalog === 'airports'}
-          searchPlaceholder={t('tickets.route.airportSearch')}
-          searchEmpty={t('tickets.route.airportEmpty')}
+          searchable={field.catalog === 'airports' || field.key === 'ata_chapter'}
+          searchPlaceholder={t(field.key === 'ata_chapter' ? 'tickets.report.ataSearch' : 'tickets.route.airportSearch')}
+          searchEmpty={t(field.key === 'ata_chapter' ? 'tickets.report.ataEmpty' : 'tickets.route.airportEmpty')}
           options={[
             { value: '', label: field.required ? t('common.selectRequired') : t('common.optional') },
             ...options,

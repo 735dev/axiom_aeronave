@@ -36,6 +36,9 @@ export interface CalendarEvent {
   remind_minutes?: number | null;
   notes?: string | null;
   ticket_id?: string | null;
+  ticket_status_code?: string | null;
+  ticket_status_name?: string | null;
+  ticket_status_color?: string | null;
   aircraft_code?: string | null;
   blocks_aircraft?: boolean;
   created_by_name: string;

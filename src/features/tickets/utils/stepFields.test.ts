@@ -10,6 +10,7 @@ import {
   statusRoleIds,
   applicableSteps,
   fieldsForPlanning,
+  fieldsForPreflight,
   fieldsForRequirements,
   flowStepsForViewer,
   ownStepFields,
@@ -17,6 +18,7 @@ import {
   visibleSteps,
   crewOwnsField,
 } from './stepFields';
+import { confirmedGroundFuel } from './offBaseFuel';
 
 function field(key: string, extra: Partial<FieldDef> = {}): FieldDef {
   return {
@@ -316,6 +318,34 @@ describe('fieldsForPlanning', () => {
       'leg_alternates',
       'planned_fuel',
     ]);
+  });
+});
+
+describe('abastecimiento de la tripulación', () => {
+  const fields = [
+    field('off_base'), field('off_base_fuel_liters'), field('off_base_fuel_entries'),
+    field('off_base_fuel_file'), field('off_base_catering'), field('crew_inspection'),
+  ];
+  const payload = { fuel_requested: true, fuel_quantity: 120, off_base: false };
+  const confirmed = [{ step_code: 'ground', decision: 'done' }] as const;
+
+  it('solo considera abastecido cuando apoyo en tierra confirma litros positivos', () => {
+    expect(confirmedGroundFuel(payload, confirmed)).toBe(120);
+    expect(confirmedGroundFuel(payload, [])).toBeNull();
+    expect(confirmedGroundFuel({ ...payload, fuel_requested: false }, confirmed)).toBeNull();
+    expect(confirmedGroundFuel({ ...payload, fuel_quantity: 0 }, confirmed)).toBeNull();
+  });
+
+  it('evita repetir el combustible en prevuelo y conserva la carga adicional en confirmación', () => {
+    expect(fieldsForPreflight(fields, payload, confirmed).map((item) => item.key)).toEqual(['crew_inspection']);
+    expect(fieldsForPreflight(fields, payload, [])).toEqual(fields);
+    expect(fieldsForRequirements(fields, []).map((item) => item.key)).toContain('off_base_fuel_entries');
+  });
+
+  it('permite completar los registros iniciales fuera de base sin repetirlos al editar prevuelo después del vuelo', () => {
+    const existing = { ...payload, off_base: true };
+    expect(fieldsForPreflight(fields, existing, confirmed)).toEqual(fields);
+    expect(fieldsForPreflight(fields, existing, [...confirmed, { step_code: 'preflight', decision: 'done' }]).map((item) => item.key)).toEqual(['crew_inspection']);
   });
 });
 

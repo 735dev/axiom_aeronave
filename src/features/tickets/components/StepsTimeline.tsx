@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
+import { useFormContext, useWatch } from 'react-hook-form';
 import { useCatalogLoad } from '@/features/catalogs/hooks/useCatalog';
 import { aircraftWeightLabel, parseAircraftSheet } from '@/features/catalogs/utils/aircraftSheet';
 import { Check, ChevronDown, CircleSlash, PenLine, X } from 'lucide-react';
@@ -12,6 +13,7 @@ import {
   blockedByEarlierRoleStep,
   blockedByEarlierStep,
   fieldsForPlanning,
+  fieldsForPreflight,
   fieldsForRequirements,
   groupStepFields,
   sharesOperationalStep,
@@ -19,9 +21,11 @@ import {
 import { inacAttachmentIssue, isTruthyGate, reportArrivalIssue, withoutFboOnlyFields } from '../utils/operationRules';
 import { DynamicForm } from './DynamicForm';
 import { StepFields } from './StepFields';
+import { PassengersPanel, type ManifestRegistration, type PassengersPanelProps } from './PassengersPanel';
 import { OffBaseFuelEditor, OffBaseFuelSummary } from './OffBaseFuelEditor';
-import { fuelReceipts, OFF_BASE_FUEL_ENTRIES, offBaseFuelEntries, validFuelEntries } from '../utils/offBaseFuel';
+import { confirmedGroundFuel, fuelReceipts, OFF_BASE_FUEL_ENTRIES, offBaseFuelEntries, validFuelEntries } from '../utils/offBaseFuel';
 import { AttachmentsPanel } from './AttachmentsPanel';
+import { expensePaymentIssue, expensePaymentProofLabel, expenseRequiresPayment } from '../utils/expensePayment';
 import { useCan } from '@/shared/hooks/useCan';
 import { Button } from '@/shared/components/ui/button';
 import { Textarea } from '@/shared/components/ui/textarea';
@@ -33,6 +37,13 @@ import { useAuth } from '@/shared/hooks/useAuth';
 import { notify } from '@/shared/utils/notify';
 import { formatDateTime } from '@/shared/utils/formatters';
 import { cn } from '@/shared/utils/cn';
+
+function PaymentProofTitle() {
+  const t = useT();
+  const { control } = useFormContext<DynamicValues>();
+  const method = useWatch({ control, name: 'payment_method' });
+  return <p className="text-sm font-medium">{t(expensePaymentProofLabel(method))}{method ? ' *' : ''}</p>;
+}
 
 const ICONS: Record<DecisionValue, typeof Check> = {
   done: Check,
@@ -69,7 +80,7 @@ interface Props {
   linkedFlight?: boolean;
   blockedSteps?: ReadonlyMap<string, string>;
   /** Manifiesto de quién viajó, en el paso de confirmación de vuelo. */
-  manifestExtra?: ReactNode;
+  manifest?: Omit<PassengersPanelProps, 'marksOnly' | 'registrationRef' | 'readOnly'> | null;
 }
 
 export function StepsTimeline({
@@ -92,7 +103,7 @@ export function StepsTimeline({
   parentArrival,
   linkedFlight,
   blockedSteps,
-  manifestExtra,
+  manifest,
 }: Props) {
   const t = useT();
   const { user } = useAuth();
@@ -106,6 +117,7 @@ export function StepsTimeline({
   const [decision, setDecision] = useState<DecisionValue>('done');
   const [observation, setObservation] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
+  const manifestRef = useRef<ManifestRegistration>(null);
   const [signatureAvailable, setSignatureAvailable] = useState<boolean | null>(null);
   /** Detalle del paso (ruta, formulario). Cerrado por defecto; el paso en curso se abre. */
   const [detailOpen, setDetailOpen] = useState<Record<string, boolean>>({});
@@ -130,10 +142,18 @@ export function StepsTimeline({
   const completed = (code: string) => decisions.find((item) => item.step_code === code && item.decision === 'done');
   const findings = Array.isArray(payload.preflight_findings) ? payload.preflight_findings.map(String) : [];
   const preflight = completed('preflight');
+  const groundFuel = typeCode === 'operation' ? confirmedGroundFuel(payload, decisions) : null;
   const approval = completed('preflight_clearance');
   const approvalText = `Novedades de prevuelo: ${findings.join(', ')} · ${String(payload.preflight_detail || '')} · ATA ${String(payload.preflight_ata_chapter || '')}`;
   const preflightRecorded = Boolean(preflight && preflight.observation === approvalText && payload.crew_inspection === true);
   const preflightApproved = Boolean(preflightRecorded && preflight && approval && preflight.observation === approvalText && approval.observation === approvalText && approval.decided_at >= preflight.decided_at && payload.preflight_airworthy === true);
+  const refusal = decisions.find((item) => item.step_code === 'preflight_clearance' && item.decision === 'rejected');
+  const preflightRefused = Boolean(preflightRecorded && preflight && refusal && refusal.decided_at >= preflight.decided_at && refusal.observation === approvalText);
+  const showPreflightStatus = typeCode === 'operation' && findings.length > 0 && !completed('requirements') && steps.some((step) => ['preflight', 'preflight_clearance', 'requirements'].includes(step.code));
+  const findingOptions = fields.find((field) => field.key === 'preflight_findings')?.options ?? [];
+  const findingLabels = findings.map((code) => findingOptions.find((option) => option.value === code)?.label ?? code);
+  const ataChapter = String(payload.preflight_ata_chapter || '');
+  const ataLabel = fields.find((field) => field.key === 'preflight_ata_chapter')?.options?.find((option) => option.value === ataChapter)?.label ?? ataChapter;
   const workflowWait = (stepCode: string): string | undefined => {
     if (blockedSteps?.has(stepCode)) return blockedSteps.get(stepCode);
     if (typeCode !== 'operation') return undefined;
@@ -168,6 +188,9 @@ export function StepsTimeline({
   };
   const selectedFbo = isTruthyGate(payload.fbo_processed) && Boolean(payload.fbo_name);
   const blockedReason = (step: StepDef, values?: DynamicValues): string | null => {
+    if (typeCode === 'expense' && step.code === 'verify') {
+      return expensePaymentIssue({ ...payload, ...values }, files);
+    }
     if (typeCode === 'inac_permit' && inacAttachmentIssue(files?.length ?? 0)) {
       return 'tickets.inac.needAttachment';
     }
@@ -188,7 +211,8 @@ export function StepsTimeline({
 
   const submit = async () => {
     if (!active || (active.requires_signature && !signatureAvailable)) return;
-    const reason = workflowWait(active.code) || blockedReason(active);
+    const rejectingExpense = typeCode === 'expense' && decision !== 'done';
+    const reason = workflowWait(active.code) || (rejectingExpense ? null : blockedReason(active));
     if (reason) {
       notify.toast.warning(t(reason));
       return;
@@ -226,6 +250,13 @@ export function StepsTimeline({
       values = { ...values, [OFF_BASE_FUEL_ENTRIES]: JSON.stringify(entries) };
     }
     setSubmitting(true);
+    if (step.code === 'requirements' && manifest) {
+      const savedManifest = await manifestRef.current?.save();
+      if (!savedManifest) {
+        setSubmitting(false);
+        return;
+      }
+    }
     const saved = await onSave(values);
     if (!saved) {
       setSubmitting(false);
@@ -249,6 +280,25 @@ export function StepsTimeline({
 
   return (
     <>
+      {showPreflightStatus && (
+        <div
+          role="status"
+          className={cn('mb-3 space-y-2 rounded-lg border p-3 text-sm', preflightApproved
+            ? 'border-success/30 bg-success/5'
+            : 'border-destructive/40 bg-destructive/10')}
+        >
+          <p className={cn('font-medium', preflightApproved ? 'text-success' : 'text-destructive')}>
+            {t(preflightApproved ? 'tickets.preflight.clearanceGranted' : preflightRefused ? 'tickets.preflight.clearanceRefused' : 'tickets.preflight.waitMaintenance')}
+          </p>
+          <p>{t('tickets.preflight.findingsSummary', { findings: findingLabels.join(', ') })}</p>
+          {ataLabel && <p>ATA · {ataLabel}</p>}
+          {Boolean(payload.preflight_detail) && <p className="whitespace-pre-wrap">{String(payload.preflight_detail)}</p>}
+          {(preflightApproved || preflightRefused) && Boolean(payload.preflight_maintenance_note) && (
+            <p className="whitespace-pre-wrap">{t('tickets.preflight.evaluation', { note: String(payload.preflight_maintenance_note) })}</p>
+          )}
+          {!preflightRecorded && <p className="text-xs text-muted-foreground">{t('tickets.preflight.findingsBlocked')}</p>}
+        </div>
+      )}
       <ol className="divide-y divide-border">
         {sorted.map((step, index) => {
           const taken = decisions.find((d) => d.step_code === step.code);
@@ -268,8 +318,19 @@ export function StepsTimeline({
           const selectedStepFields = planning && !limitedPlanning
             ? fieldsForPlanning(fields, ownFields)
             : requirements
-              ? fieldsForRequirements(fields, ownFields)
-              : ownFields.filter((field) => !['fuel_slip', 'off_base_fuel_slip'].includes(field.key));
+              ? fieldsForRequirements(fields, ownFields).map((field) =>
+                  groundFuel !== null && field.key === 'off_base'
+                    ? { ...field, label: t('tickets.offBaseFuel.duringFlight'), help: t('tickets.offBaseFuel.duringFlightHint') }
+                    : field,
+                )
+              : (typeCode === 'operation' && step.code === 'preflight'
+                  ? fieldsForPreflight(ownFields, payload, decisions)
+                  : ownFields
+                ).filter((field) => !['fuel_slip', 'off_base_fuel_slip'].includes(field.key)).map((field) =>
+                  typeCode === 'expense' && step.code === 'verify' && field.key === 'payment_method'
+                    ? { ...field, required: expenseRequiresPayment(payload) || files.some((file) => file.document_type === 'pago_gasto'), help: t('tickets.payment.methodHint') }
+                    : field,
+                );
           const hasFuelEntries = selectedStepFields.some((field) => field.key === OFF_BASE_FUEL_ENTRIES);
           const stepFields = hasFuelEntries
             ? selectedStepFields.filter((field) => field.key !== 'off_base_fuel_liters')
@@ -286,7 +347,10 @@ export function StepsTimeline({
                 if (!allowed && matching.length === 0) return null;
                 return (
                   <div key={field.key} className="mt-3 space-y-2 border-t border-border pt-3">
-                    <p className="text-sm font-medium">{field.label}</p>
+                    {field.key === 'payment_proof'
+                      ? showingForm ? <PaymentProofTitle /> : <p className="text-sm font-medium">{t(expensePaymentProofLabel(payload.payment_method))}</p>
+                      : <p className="text-sm font-medium">{field.label}</p>}
+                    {field.key === 'payment_proof' && showingForm && <p className="text-xs text-muted-foreground">{t('tickets.payment.proofHint')}</p>}
                     <AttachmentsPanel
                       ticketId={ticketId}
                       files={matching}
@@ -302,7 +366,16 @@ export function StepsTimeline({
               {hasFuelEntries && !showingForm && payload.off_base === true && (
                 <div className="mt-3"><OffBaseFuelSummary ticketId={ticketId} files={files} payload={payload} onUploaded={onDecided} /></div>
               )}
-              {requirements && manifestExtra ? <div className="mt-3">{manifestExtra}</div> : null}
+              {requirements && manifest && (
+                <div className="mt-3">
+                  <PassengersPanel
+                    {...manifest}
+                    marksOnly
+                    registrationRef={manifestRef}
+                    readOnly={!showingForm || isSubmitting}
+                  />
+                </div>
+              )}
             </>
           );
           const hasDetail = (!workflowWait(step.code) || Boolean(taken)) && (
@@ -311,7 +384,7 @@ export function StepsTimeline({
             (planning && !showingForm && stepFields.length > 0) ||
             Boolean(quietKeys && !planning && stepFields.length > 0) ||
             showingForm ||
-            Boolean(requirements && manifestExtra) ||
+            Boolean(requirements && manifest) ||
             Boolean(receiptFields.length) ||
             Boolean(stepFields.some((field) => payload[field.key] !== undefined)) ||
             Boolean(taken?.observation) ||
@@ -365,7 +438,7 @@ export function StepsTimeline({
                   <span className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm">
                       {step.name}
-                      {!step.required && !['preflight', 'preflight_clearance'].includes(step.code) && (
+                      {!step.required && !['preflight', 'preflight_clearance'].includes(step.code) && !(typeCode === 'expense' && step.code === 'verify') && (
                         <span className="text-xs text-muted-foreground">({t('common.optional')})</span>
                       )}
                     </p>
@@ -484,6 +557,12 @@ export function StepsTimeline({
                       <StepFields fields={stepFields} payload={payload} readOnly onSubmit={() => undefined} />
                     </div>
                   )}
+                  {step.code === 'preflight' && groundFuel !== null && !quietKeys && (
+                    <div className="mt-3 flex items-center gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-sm sm:ml-10" role="status">
+                      <Check className="h-4 w-4 shrink-0 text-success" />
+                      <span>{t('tickets.preflight.groundFuelRecorded', { liters: groundFuel })}</span>
+                    </div>
+                  )}
                   {showingForm && (
                     <div className="min-w-0 sm:pl-10" data-testid={planning ? 'planning-route' : requirements ? 'actual-route' : undefined}>
                       <StepFields
@@ -503,7 +582,7 @@ export function StepsTimeline({
                         submitLabel={
                           canDecideAny && step.role_id && step.role_id !== user?.role_id
                             ? 'tickets.decideAsAdmin'
-                            : 'tickets.decide'
+                            : typeCode === 'expense' && step.code === 'verify' ? 'tickets.payment.verify' : 'tickets.decide'
                         }
                         onSubmit={(values) => void submitFields(step, values)}
                       />

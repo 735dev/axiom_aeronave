@@ -380,6 +380,7 @@ export function CalendarPage() {
             <>
               <DialogTitle className="pr-8 text-left">{selected.title}</DialogTitle>
               <div className="mt-3 space-y-2 text-sm">
+                {selected.ticket_status_code === 'flight_blocked' && <p className="rounded-md bg-destructive/10 p-2 font-semibold text-destructive">{selected.ticket_status_name}</p>}
                 <p>{formatDateTime(selected.starts_at, lang)}</p>
                 {selected.ends_at && <p>{formatDateTime(selected.ends_at, lang)}</p>}
                 {selected.aircraft_code && (

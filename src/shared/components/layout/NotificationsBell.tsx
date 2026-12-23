@@ -49,7 +49,7 @@ export function NotificationsBell() {
       heard.current = onUnreadChanged(
         heard.current,
         next,
-        t('notifications.title'),
+        newest?.title || t('notifications.title'),
         newest?.body ?? t('notifications.title'),
       );
       setUnread(next);
@@ -125,7 +125,7 @@ export function NotificationsBell() {
                     n.read && 'opacity-60',
                   )}
                 >
-                  <p className="text-sm font-medium">{t(`notifications.kind.${n.kind}`)}</p>
+                  <p className="text-sm font-medium">{n.title || t(`notifications.kind.${n.kind}`)}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">{n.body}</p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
                     {formatDateTime(n.created_at)}

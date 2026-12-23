@@ -73,6 +73,7 @@ export function NotificationsPage() {
   const exportColumns: CsvColumn<AppNotification>[] = [
     { header: t('list.col.created'), value: (n) => formatDateTime(n.created_at) },
     { header: t('list.col.kind'), value: (n) => t(`notifications.kind.${n.kind}`) },
+    { header: t('list.col.title'), value: (n) => n.title },
     { header: t('list.col.body'), value: (n) => n.body },
     { header: t('list.col.operation'), value: (n) => n.operation_code },
     { header: t('list.col.audience'), value: (n) => n.audience.join(' / ') },
@@ -91,12 +92,12 @@ export function NotificationsPage() {
 
   const columns: Column<AppNotification>[] = [
     {
-      key: 'kind',
-      header: 'list.col.kind',
+      key: 'title',
+      header: 'list.col.title',
       primary: true,
       cell: (n) => (
         <span className="flex items-center gap-2 font-medium">
-          {t(`notifications.kind.${n.kind}`)}
+          {n.title || t(`notifications.kind.${n.kind}`)}
           {!n.read && <Bell className="h-3.5 w-3.5 shrink-0 text-primary" />}
         </span>
       ),

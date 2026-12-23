@@ -143,7 +143,9 @@ function EventChip({
       data-event
       className={cn(
         'flex w-full flex-col gap-0.5 rounded-md border-l-2 px-1.5 py-1 text-left leading-tight',
-        open
+        event.ticket_status_code === 'flight_blocked' || event.blocks_aircraft
+          ? 'border-destructive bg-destructive/15 text-destructive'
+          : open
           ? 'border-warning bg-warning/15 text-warning'
           : event.ticket_id
             ? 'border-info bg-info/15 text-info'
@@ -161,6 +163,7 @@ function EventChip({
         </span>
         <span className="truncate text-[11px] font-semibold">{event.title}</span>
       </span>
+      {event.ticket_status_code === 'flight_blocked' && <span className="text-[10px] font-semibold">{event.ticket_status_name}</span>}
       {line && <span className="truncate text-[10px] font-medium opacity-90">{line}</span>}
     </button>
   );
@@ -264,7 +267,9 @@ function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, canUs
                     data-event
                     className={cn(
                       'absolute z-10 overflow-hidden rounded-md border-l-2 px-1.5 py-0.5 text-left text-[11px] leading-tight',
-                      uncovered(item.event)
+                      item.event.ticket_status_code === 'flight_blocked' || item.event.blocks_aircraft
+                        ? 'border-destructive bg-destructive/20 text-destructive'
+                        : uncovered(item.event)
                         ? 'border-warning bg-warning/20 text-warning hover:bg-warning/30'
                         : item.event.ticket_id
                           ? 'border-info bg-info/20 text-info hover:bg-info/30'
@@ -280,6 +285,7 @@ function TimeGrid({ view, anchor, events, locale, weekStartsOn, canCreate, canUs
                   >
                     <span className="font-mono tabular-nums">{clockLabel(item.event.starts_at, locale)}</span>{' '}
                     <span className="font-semibold">{item.event.title}</span>
+                    {item.event.ticket_status_code === 'flight_blocked' && <span className="block font-semibold">{item.event.ticket_status_name}</span>}
                     {lineOf(item.event) && (
                       <span className="block truncate font-normal opacity-80">{lineOf(item.event)}</span>
                     )}
@@ -341,9 +347,10 @@ function AgendaList({ events, locale, onOpen }: Props) {
                       <span className="w-14 shrink-0 font-mono text-sm tabular-nums text-muted-foreground">
                         {clockLabel(item.starts_at, locale)}
                       </span>
-                      <span className={cn('h-2 w-2 shrink-0 rounded-full', item.ticket_id ? 'bg-info' : 'bg-primary')} />
+                      <span className={cn('h-2 w-2 shrink-0 rounded-full', item.ticket_status_code === 'flight_blocked' || item.blocks_aircraft ? 'bg-destructive' : item.ticket_id ? 'bg-info' : 'bg-primary')} />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium">{item.title}</span>
+                        {item.ticket_status_code === 'flight_blocked' && <span className="block text-xs font-semibold text-destructive">{item.ticket_status_name}</span>}
                         {lineOf(item) && (
                           <span className={cn('block truncate text-xs', uncovered(item) ? 'text-warning' : 'text-muted-foreground')}>
                             {lineOf(item)}

@@ -163,8 +163,28 @@ export async function getTicketTypes(
         ok: true,
         data: types.map((type) => {
           if (type.code === 'operation') {
-            return { ...type, fields: type.fields.map((field) => field.key === 'planned_fuel' && field.label === 'Combustible previsto'
-              ? { ...field, label: 'Combustible previsto (litros)' } : field) };
+            return {
+              ...type,
+              fields: type.fields.map((field) => {
+                if (field.key === 'planned_fuel' && field.label === 'Combustible previsto') {
+                  return { ...field, label: 'Combustible previsto (litros)' };
+                }
+                if (field.key === 'aircraft_availability') {
+                  return {
+                    ...field,
+                    label: 'Disponibilidad operativa de la aeronave',
+                    width: 'full',
+                    help: 'Registro informativo de mantenimiento para futuras operaciones.',
+                    options: field.options?.map((option) => {
+                      if (option.value === 'available') return { ...option, label: 'Disponible para nuevas operaciones' };
+                      if (option.value === 'unavailable') return { ...option, label: 'No disponible para nuevas operaciones' };
+                      return option;
+                    }),
+                  };
+                }
+                return field;
+              }),
+            };
           }
           if (type.code === 'technical_report') {
             return { ...type, fields: type.fields.map((field) => ['system', 'ata_failure_code', 'description', 'photo'].includes(field.key)

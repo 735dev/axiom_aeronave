@@ -980,6 +980,7 @@ export function DateTimePairField({
   checkingAvailability = false,
   earliest,
   earliestTime,
+  preventPast = false,
   minuteStep = 1,
 }: {
   date: string;
@@ -995,7 +996,10 @@ export function DateTimePairField({
   busyMinutesForDay?: (day: string) => ReadonlySet<number> | undefined;
   checkingAvailability?: boolean;
   earliest?: string;
+  /** Exclusive time boundary on the earliest day. */
   earliestTime?: string;
+  /** Planning cannot select a minute earlier than the current Caracas minute. */
+  preventPast?: boolean;
   /** Planning uses 1; crew confirm-as-flown uses 5. */
   minuteStep?: number;
 }) {
@@ -1008,20 +1012,54 @@ export function DateTimePairField({
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<'date' | 'time'>('time');
   const [box, setBox] = useState({ top: 0, left: 0 });
-  const floorDay = earliest && parseIsoDate(earliest) ? earliest : '';
+  const [now, setNow] = useState(() => caracasNowParts());
+  const earliestDay = earliest && parseIsoDate(earliest) ? earliest : '';
+  const floorDay = preventPast && earliestDay < now.day ? now.day : earliestDay;
   const shown = pairDisplay(date, time, locale) ?? t('common.pickDateTime');
   const empty = !date.trim() && !time.trim();
   const tooEarly = floorDay !== '' && date.trim() !== '' && date < floorDay;
-  const now = caracasNowParts();
   const todayKey = now.day;
   const todayBlocked = floorDay !== '' && todayKey < floorDay;
   const selectedDay = date.trim() || (todayBlocked ? floorDay : todayKey);
   const busyMinutes = busyMinutesForDay?.(selectedDay);
   const nowMinute = snapMinuteDown(now.minute, minuteStep);
   const nowOffset = now.hour * 60 + nowMinute;
-  const timeFloor = selectedDay === todayKey ? clockMinutes(earliestTime) : null;
+  const routeTimeFloor = (day: string) => day === earliestDay ? clockMinutes(earliestTime) ?? -1 : -1;
+  const timeFloor = Math.max(
+    routeTimeFloor(selectedDay),
+    preventPast && selectedDay === todayKey ? now.hour * 60 + now.minute - 1 : -1,
+    selectedDay < floorDay ? 1439 : -1,
+  );
+  const effectiveEarliestTime = timeFloor >= 0
+    ? formatTime(Math.floor(timeFloor / 60), timeFloor % 60)
+    : undefined;
+  const isPast = (day: string, offset: number, current = caracasNowParts()) =>
+    preventPast && (day < current.day || (day === current.day && offset < current.hour * 60 + current.minute));
   const nowBlocked = checkingAvailability || todayBlocked || Boolean(busyMinutesForDay?.(todayKey)?.has(nowOffset)) ||
-    (timeFloor !== null && nowOffset <= timeFloor);
+    nowOffset <= routeTimeFloor(todayKey) || isPast(todayKey, nowOffset, now);
+
+  useEffect(() => {
+    if (!open) return;
+    function refresh() {
+      const current = caracasNowParts();
+      setNow((previous) =>
+        previous.day === current.day && previous.hour === current.hour && previous.minute === current.minute
+          ? previous
+          : current,
+      );
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 1000);
+    return () => window.clearInterval(timer);
+  }, [open]);
+
+  const pickDay = (day: string) => {
+    if (day < floorDay || (preventPast && day < caracasNowParts().day)) return;
+    onDateChange(day);
+    const previous = clockMinutes(time);
+    if (previous !== null && (previous <= routeTimeFloor(day) || busyMinutesForDay?.(day)?.has(previous) || isPast(day, previous))) onTimeChange('');
+    setStage('time');
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -1150,24 +1188,18 @@ export function DateTimePairField({
                 value={date}
                 busyDays={busyDays}
                 earliest={floorDay}
-                onPick={(picked) => {
-                  const key = formatIsoDate(picked);
-                  if (floorDay && key < floorDay) return;
-                  onDateChange(key);
-                  const previous = clockMinutes(time);
-                  if (previous !== null && busyMinutesForDay?.(key)?.has(previous)) onTimeChange('');
-                  setStage('time');
-                }}
+                onPick={(picked) => pickDay(formatIsoDate(picked))}
               />
             ) : (
               <TimePanel
                 value={time}
                 busyMinutes={busyMinutes}
                 checkingAvailability={checkingAvailability}
-                earliestTime={earliestTime}
+                earliestTime={effectiveEarliestTime}
                 minuteStep={minuteStep}
                 onPick={(hour, minute) => {
-                  if (checkingAvailability || busyMinutes?.has(hour * 60 + minute)) return;
+                  const offset = hour * 60 + minute;
+                  if (checkingAvailability || busyMinutes?.has(offset) || offset <= timeFloor || isPast(selectedDay, offset)) return;
                   if (!date.trim()) onDateChange(selectedDay);
                   onTimeChange(formatTime(hour, minute));
                   setOpen(false);
@@ -1178,12 +1210,7 @@ export function DateTimePairField({
               <div className="flex gap-3">
                 {stage === 'date' && !todayBlocked && (
                   <TextButton
-                    onClick={() => {
-                      onDateChange(todayKey);
-                      const previous = clockMinutes(time);
-                      if (previous !== null && busyMinutesForDay?.(todayKey)?.has(previous)) onTimeChange('');
-                      setStage('time');
-                    }}
+                    onClick={() => pickDay(caracasNowParts().day)}
                   >
                     {t('common.today')}
                   </TextButton>
@@ -1195,7 +1222,8 @@ export function DateTimePairField({
                     const minute = snapMinuteDown(now.minute, minuteStep);
                     if (floorDay && now.day < floorDay) return;
                     if (busyMinutesForDay?.(now.day)?.has(now.hour * 60 + minute)) return;
-                    if (now.day === selectedDay && timeFloor !== null && now.hour * 60 + minute <= timeFloor) return;
+                    if (isPast(now.day, now.hour * 60 + minute, now)) return;
+                    if (now.hour * 60 + minute <= routeTimeFloor(now.day)) return;
                     onDateChange(now.day);
                     onTimeChange(formatTime(now.hour, minute));
                     setOpen(false);

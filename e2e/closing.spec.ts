@@ -29,8 +29,7 @@ test('Administración carga su firma y ve por qué la operación abierta no se p
   const blockers = page.getByTestId('closing-blockers');
   await expect(blockers.getByRole('link', { name: w.blockerCode })).toBeVisible();
 
-  await expect(page.getByTestId('close-operation')).toBeDisabled();
-  await expect(page.getByTestId('closing-reason')).toContainText('No se puede cerrar');
+  await expect(page.getByTestId('close-operation')).toHaveCount(0);
   // Sigue abierta: no hay sello.
   await expect(page.getByTestId('closing-stamp')).toHaveCount(0);
 

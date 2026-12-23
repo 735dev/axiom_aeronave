@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   catalogsView: 'catalogs.view',
   catalogsManage: 'catalogs.manage',
   airportsManage: 'catalogs.airports.manage',
+  aircraftManage: 'catalogs.aircrafts.manage',
   auditView: 'audit.view',
   auditExport: 'audit.export',
   analyticsView: 'analytics.view',

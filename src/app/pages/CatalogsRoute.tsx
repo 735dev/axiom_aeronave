@@ -21,9 +21,10 @@ export function CatalogsRoute() {
   const { can } = useCan();
   const tipo = params.get('tipo');
   const airportsOnly = airportsOnlyCatalogs(user?.role_code, can(PERMISSIONS.catalogsManage));
-  const defaultCatalog = airportsOnly ? 'airports' : 'expense_concepts';
+  const aircraftOnly = can(PERMISSIONS.aircraftManage) && !can(PERMISSIONS.catalogsManage);
+  const defaultCatalog = aircraftOnly ? 'aircrafts' : airportsOnly ? 'airports' : 'expense_concepts';
   const internalCatalog = tipo === 'ticket_types' || tipo === 'statuses';
-  if (!tipo || (airportsOnly && tipo !== 'airports') ||
+  if (!tipo || (aircraftOnly && tipo !== 'aircrafts') || (airportsOnly && !aircraftOnly && tipo !== 'airports') ||
       (internalCatalog && !can(PERMISSIONS.ticketTypesManage)) ||
       (tipo === 'daily_rates' && !can(PERMISSIONS.catalogsManage))) {
     return <Navigate to={`/catalogos?tipo=${defaultCatalog}`} replace />;

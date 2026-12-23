@@ -7,6 +7,7 @@ import {
   caracasDayKey,
   formatStops,
   isPastOperationDay,
+  inclusiveRouteFloor,
   orderAirportsByReach,
   laterRouteMoment,
   orderStops,
@@ -50,6 +51,7 @@ import { useAppSelector } from '@/shared/store/hooks';
 import { DateTimePairField } from '@/shared/components/form/DateTimeField';
 import { Button } from '@/shared/components/ui/button';
 import { Select } from '@/shared/components/ui/select';
+import { Switch } from '@/shared/components/ui/switch';
 import { useT } from '@/shared/hooks/useT';
 import { cn } from '@/shared/utils/cn';
 
@@ -187,7 +189,11 @@ export function RouteEditor({
   const afterDestinationFloor = laterRouteMoment(destinationFloor, momentOf(destinationDate, destinationClock));
   const extraStart = groupRows('after_destination')[0];
   const extraFloor = laterRouteMoment(afterDestinationFloor, momentOf(extraStart?.startDate || afterDestinationFloor.day, extraStart?.startTime));
-  const returnFloor = lastStopMoment('after_destination', extraFloor);
+  const stayEnd = momentOf(overnightUntil || overnightFrom || overnightDate, overnightUntil ? overnightUntilTime : overnightFromTime);
+  const returnFloor = laterRouteMoment(
+    lastStopMoment('after_destination', extraFloor),
+    showOvernight ? inclusiveRouteFloor(stayEnd) : momentOf('', ''),
+  );
   const duringReturnFloor = laterRouteMoment(returnFloor, momentOf(returnDate, returnClock));
   const returnArrivalFloor = lastStopMoment('return', duringReturnFloor);
   const afterReturnFloor = laterRouteMoment(returnArrivalFloor, momentOf(returnArrivalDate, returnArrivalClock));
@@ -202,7 +208,7 @@ export function RouteEditor({
   const stopFloors = stops.map((row, index) =>
     lastStopMoment(stopPosition(row), groupFloors[stopPosition(row)], stops.slice(0, index)),
   );
-  const overnightFloor = laterRouteMoment(destinationFloor, momentOf(destinationDate, ''));
+  const overnightFloor = laterRouteMoment(destinationFloor, inclusiveRouteFloor(momentOf(destinationDate, destinationClock)));
   const overnightUntilFloor = laterRouteMoment(overnightFloor, momentOf(overnightFrom, overnightFromTime));
   const boundFloor = (floor: RouteMoment): RouteMoment =>
     earliestDay && (!floor.day || floor.day < earliestDay) ? { day: earliestDay, clock: '' } : floor;
@@ -509,12 +515,15 @@ export function RouteEditor({
       return_destination: returnDestination,
       return_airport: returnAirport,
       regime,
+      service_condition: condition,
       overnight_date: overnightDate,
       overnight_from: overnightFrom,
+      overnight_from_time: overnightFromTime,
       overnight_until: overnightUntil,
+      overnight_until_time: overnightUntilTime,
       stops: formatStops(stops),
     },
-    { requireReturn: showReturn },
+    { planningNow: actualRoute || readOnly ? undefined : new Date() },
   );
 
   function airportSelect(
@@ -612,6 +621,7 @@ export function RouteEditor({
                       busyDays={opts.busyDays}
                       busyMinutesForDay={(day) => minutesFor(day, opts.arrival)}
                       checkingAvailability={booking.loading}
+                      preventPast={!actualRoute}
                       earliestTime={opts.earliestTime}
                       minuteStep={minuteStep}
                       onDateChange={(date) => {
@@ -702,7 +712,8 @@ export function RouteEditor({
                 busyDays={takenDays}
                 busyMinutesForDay={minutesFor}
                 checkingAvailability={booking.loading}
-                earliestTime={routeEarliestClock(first.row.startDate || '', boundFloor(anchorFloor))}
+                preventPast={!actualRoute}
+                earliestTime={boundFloor(anchorFloor).clock}
                 onDateChange={(date) => updateStop(first.row, { startDate: date, startTime: date ? clockAfter(date, first.row.startTime || '', anchorFloor) : '' })}
                 onTimeChange={(time) => updateStop(first.row, { startTime: time })}
               />
@@ -711,10 +722,10 @@ export function RouteEditor({
         )}
         {group.map(({ row, index }, groupIndex) => {
           const floor = boundFloor(stopFloors[index] ?? groupFloors[position]);
-          const departureFloor = boundFloor(laterRouteMoment(floor, stopArrivalMoment(row, floor)));
           const previousAirport = group[groupIndex - 1]?.row.airport || startAirport;
           const nextAirport = group[groupIndex + 1]?.row.airport || endAirport;
           const sharesReturnDeparture = position === 'after_destination' && groupIndex === group.length - 1 && showReturn && row.airport === returnOriginCode;
+          const departureFloor = sharesReturnDeparture ? returnBound : boundFloor(laterRouteMoment(floor, stopArrivalMoment(row, floor)));
           return (
           <div key={row.draftId ?? index} className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-border border-l-2 border-l-primary/60 bg-secondary/25 p-3">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -771,7 +782,8 @@ export function RouteEditor({
                   busyDays={takenDays}
                   busyMinutesForDay={(day) => minutesFor(day, true)}
                   checkingAvailability={booking.loading}
-                  earliestTime={routeEarliestClock(row.date, floor)}
+                  preventPast={!actualRoute}
+                  earliestTime={floor.clock}
                   onDateChange={(date) => updateStop(row, {
                     date, time: date ? clockAfter(date, row.time, floor) : '',
                     ...(!sharesReturnDeparture && (!row.departureDate || row.departureDate === row.date)
@@ -792,7 +804,8 @@ export function RouteEditor({
                   busyDays={takenDays}
                   busyMinutesForDay={minutesFor}
                   checkingAvailability={booking.loading}
-                  earliestTime={routeEarliestClock(sharesReturnDeparture ? airportCode(returnDate) : row.departureDate || '', departureFloor)}
+                  preventPast={!actualRoute}
+                  earliestTime={departureFloor.clock}
                   onDateChange={(date) => {
                     const clock = sharesReturnDeparture ? airportCode(returnClock) : row.departureTime || '';
                     const time = date ? clockAfter(date, clock, departureFloor) : '';
@@ -1016,10 +1029,7 @@ export function RouteEditor({
             earliest: destinationBound.day,
             busyDays: takenDays,
             arrival: true,
-            earliestTime: routeEarliestClock(
-              typeof destinationDate === 'string' ? destinationDate : '',
-              destinationBound,
-            ),
+            earliestTime: destinationBound.clock,
             onDateChange: (date, setTime) => {
               if (!date) {
                 setTime('');
@@ -1052,6 +1062,7 @@ export function RouteEditor({
                 dateLabel: t('tickets.route.overnightFrom'),
                 timeLabel: t('tickets.route.overnightFromTime'),
                 earliest: overnightBound.day,
+                earliestTime: overnightBound.clock,
                 busyDays: takenDays,
                 disabled: overnightLocked,
               })}
@@ -1066,10 +1077,7 @@ export function RouteEditor({
                 earliest: overnightUntilBound.day,
                 busyDays: takenDays,
                 arrival: true,
-                earliestTime: routeEarliestClock(
-                  typeof overnightUntil === 'string' ? overnightUntil : '',
-                  overnightUntilBound,
-                ),
+                earliestTime: overnightUntilBound.clock,
                 disabled: overnightLocked,
               })}
             </div>
@@ -1077,14 +1085,13 @@ export function RouteEditor({
               name="exclusive_hold"
               control={control}
               render={({ field }) => (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
+                <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
+                  <span>{t('tickets.route.exclusive')}</span>
+                  <Switch
                     checked={field.value === true}
                     disabled={overnightLocked}
-                    onChange={(event) => field.onChange(event.target.checked)}
+                    onChange={field.onChange}
                   />
-                  {t('tickets.route.exclusive')}
                 </label>
               )}
             />
@@ -1119,10 +1126,7 @@ export function RouteEditor({
                   timeLabel: t('tickets.route.time'),
                   earliest: returnBound.day,
                   busyDays: takenDays,
-                  earliestTime: routeEarliestClock(
-                    typeof returnDate === 'string' ? returnDate : '',
-                    returnBound,
-                  ),
+                  earliestTime: returnBound.clock,
                   onDateChange: (date, setTime) => {
                     if (!date) {
                       setTime('');
@@ -1187,10 +1191,7 @@ export function RouteEditor({
                   earliest: arrivalBound.day,
                   busyDays: takenDays,
                   arrival: true,
-                  earliestTime: routeEarliestClock(
-                    typeof returnArrivalDate === 'string' ? returnArrivalDate : '',
-                    arrivalBound,
-                  ),
+                  earliestTime: arrivalBound.clock,
                   onDateChange: (date, setTime) => {
                     if (!date) {
                       setTime('');

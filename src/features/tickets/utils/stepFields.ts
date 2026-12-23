@@ -1,4 +1,5 @@
 import { Decision, FieldDef, StepDef } from '../types/ticket.types';
+import { confirmedGroundFuel } from './offBaseFuel';
 
 /** The tail already names this person, or the request already chose this regulation. */
 export function alreadyKnown(
@@ -226,6 +227,22 @@ export function fieldsForPlanning<T extends { key: string }>(all: readonly T[], 
   const lead = all.filter((field) => leadKeys.has(field.key) && !seen.has(field.key));
   const route = all.filter((field) => (PLANNING_ROUTE.has(field.key) || field.key === 'off_base') && !seen.has(field.key));
   return [...lead, ...route, ...kept];
+}
+
+const OFF_BASE_FIELDS = new Set([
+  'off_base', 'off_base_fuel_liters', 'off_base_fuel_entries',
+  'off_base_fuel_file', 'off_base_fuel_slip', 'off_base_catering',
+]);
+
+/** A confirmed base fueling covers preflight. Existing initial off-base records can still be completed. */
+export function fieldsForPreflight<T extends { key: string }>(
+  own: readonly T[],
+  payload: Record<string, unknown>,
+  decisions: readonly Pick<Decision, 'step_code' | 'decision'>[],
+): T[] {
+  const baseConfirmed = confirmedGroundFuel(payload, decisions) !== null;
+  const initialOffBase = payload.off_base === true && !decisions.some((item) => item.step_code === 'preflight' && item.decision === 'done');
+  return own.filter((field) => !baseConfirmed || initialOffBase || !OFF_BASE_FIELDS.has(field.key));
 }
 
 /** Legacy “real time” / free-text route fields — the route editor replaces them. */

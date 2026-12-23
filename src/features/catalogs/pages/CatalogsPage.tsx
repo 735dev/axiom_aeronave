@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Database, Lock, Plus, RefreshCw } from 'lucide-react';
 import { useCatalogDefinitions, useCatalogItems } from '../hooks/useCatalog';
 import { CatalogItemForm } from '../components/CatalogItemForm';
+import { AircraftConditionForm } from '../components/AircraftConditionForm';
+import { sheetStatus } from '../utils/aircraftSheet';
 import { DailyRateForm } from '../components/DailyRateForm';
 import { formatQuote, parseDailyRate } from '../utils/dailyRate';
 import { serviceRegimeLabel } from '../utils/serviceRegimes';
@@ -65,10 +67,13 @@ export function CatalogListPanel() {
   const [params, setParams] = useSearchParams();
   const requested = (params.get('tipo') as CatalogKey) ?? 'expense_concepts';
   const active = (FOLDED_INTO[requested] ?? requested) as CatalogKey;
-  const [links, setLinks] = useState<{ models: CatalogItem[]; brands: CatalogItem[] }>({
+  const [links, setLinks] = useState<{ models: CatalogItem[]; brands: CatalogItem[]; sheets: CatalogItem[]; statuses: CatalogItem[] }>({
     models: [],
     brands: [],
+    sheets: [],
+    statuses: [],
   });
+  const [fleetRevision, setFleetRevision] = useState(0);
   const [regimes, setRegimes] = useState<CatalogItem[]>([]);
   useEffect(() => {
     if (active !== 'service_types') return;
@@ -87,17 +92,21 @@ export function CatalogListPanel() {
     void Promise.all([
       getCatalogItems({ catalog: 'aircraft_models', limit: 100 }),
       getCatalogItems({ catalog: 'aircraft_brands', limit: 100 }),
-    ]).then(([modelsRes, brandsRes]) => {
+      getCatalogItems({ catalog: 'aircraft_sheets', limit: 100 }),
+      getCatalogItems({ catalog: 'aircraft_statuses', limit: 100 }),
+    ]).then(([modelsRes, brandsRes, sheetsRes, statusesRes]) => {
       if (!alive) return;
       setLinks({
         models: modelsRes.ok ? modelsRes.data.data : [],
         brands: brandsRes.ok ? brandsRes.data.data : [],
+        sheets: sheetsRes.ok ? sheetsRes.data.data : [],
+        statuses: statusesRes.ok ? statusesRes.data.data : [],
       });
     });
     return () => {
       alive = false;
     };
-  }, [active]);
+  }, [active, fleetRevision]);
   useEffect(() => {
     const folded = FOLDED_INTO[requested];
     if (folded) setParams({ tipo: folded }, { replace: true });
@@ -105,6 +114,9 @@ export function CatalogListPanel() {
   const items = useCatalogItems(active);
   const { can } = useCan();
   const canManageCatalog = can(PERMISSIONS.catalogsManage) || (active === 'airports' && can(PERMISSIONS.airportsManage));
+  const canManageAvailability = active === 'aircrafts' && can(PERMISSIONS.aircraftManage);
+  const availabilityOnly = canManageAvailability && !can(PERMISSIONS.catalogsManage);
+  const [conditionItem, setConditionItem] = useState<CatalogItem | null>(null);
   const [form, setForm] = useState<{ item: CatalogItem | null } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const isDailyRate = active === 'daily_rates';
@@ -117,6 +129,7 @@ export function CatalogListPanel() {
   const refresh = () => {
     void items.reload();
     void reloadDefinitions();
+    setFleetRevision((value) => value + 1);
   };
 
   const onSyncRates = async () => {
@@ -160,7 +173,7 @@ export function CatalogListPanel() {
     active === 'aircraft_statuses' && current?.name
       ? current.name.replace(/\bEstados\b/g, 'Condición').replace(/\bEstado\b/g, 'Condición')
       : current?.name;
-  const statusHeader = active === 'aircraft_statuses' ? 'catalogs.condition' : 'list.col.status';
+  const statusHeader = active === 'aircrafts' ? 'catalogs.registrationStatus' : active === 'aircraft_statuses' ? 'catalogs.condition' : 'list.col.status';
   const extraHeader =
     active === 'airports'
       ? 'catalogs.reach'
@@ -291,13 +304,25 @@ export function CatalogListPanel() {
       header: 'catalogs.runwayLength',
       cell: (item: CatalogItem) => item.runway_length_m == null ? '—' : `${item.runway_length_m} m`,
     }] : []),
+    ...(active === 'aircrafts' ? [{
+      key: 'airworthiness',
+      header: 'catalogs.fields.aircraftStatus',
+      cell: (item: CatalogItem) => {
+        const condition = sheetStatus(links.sheets.find((row) => row.code === item.code)?.extra);
+        const label = links.statuses.find((row) => row.code === condition)?.name || condition;
+        if (!label) return <span className="text-muted-foreground">—</span>;
+        return <Badge variant={['grounded', 'maintenance'].includes(condition) ? 'danger' : condition === 'operational' ? 'success' : 'default'}>{label}</Badge>;
+      },
+    }] : []),
     {
       key: 'status',
       header: statusHeader,
       cell: (item) => (
         <span className="flex flex-wrap items-center gap-2 md:justify-start">
-          <Badge variant={item.is_active ? 'success' : 'default'}>
-            {item.is_active ? t('list.filter.active') : t('list.filter.inactive')}
+          <Badge variant={active === 'aircrafts' ? (item.is_active ? 'default' : 'danger') : (item.is_active ? 'success' : 'default')}>
+            {active === 'aircrafts'
+              ? t(item.is_active ? 'catalogs.registrationActive' : 'catalogs.registrationInactive')
+              : t(item.is_active ? 'list.filter.active' : 'list.filter.inactive')}
           </Badge>
           {item.is_system && (
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -312,10 +337,11 @@ export function CatalogListPanel() {
 
   const renderActions = (item: CatalogItem) => (
     <TableActions
-      onEdit={() => setForm({ item })}
+      onEdit={availabilityOnly ? undefined : () => setForm({ item })}
       onDelete={item.is_system || !can(PERMISSIONS.catalogsManage) ? undefined : () => onDelete(item)}
     >
-      {can(PERMISSIONS.catalogsManage) && <Button size="sm" variant="ghost" type="button" onClick={() => void onToggle(item)}>
+      {availabilityOnly && <Button size="sm" variant="outline" type="button" onClick={() => setConditionItem(item)}>{t('catalogs.condition')}</Button>}
+      {(can(PERMISSIONS.catalogsManage) || canManageAvailability) && !item.is_system && <Button size="sm" variant="ghost" type="button" onClick={() => void onToggle(item)}>
         {item.is_active ? t('catalogs.disable') : t('catalogs.enable')}
       </Button>}
     </TableActions>
@@ -397,7 +423,7 @@ export function CatalogListPanel() {
           emptyMessage={
             items.search || Object.values(items.filters).some(Boolean) ? 'list.noResults' : 'common.empty'
           }
-          actions={canManageCatalog ? renderActions : undefined}
+          actions={canManageCatalog || canManageAvailability ? renderActions : undefined}
         />
       </div>
 
@@ -416,6 +442,17 @@ export function CatalogListPanel() {
         <Badge variant="info">{t('catalogs.system')}</Badge> {t('catalogs.systemHint')}
       </p>
 
+      <Dialog open={conditionItem !== null} onOpenChange={(open) => !open && setConditionItem(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{t('catalogs.condition')} · {conditionItem?.code}</DialogTitle></DialogHeader>
+          {conditionItem && <AircraftConditionForm
+            sheet={links.sheets.find((row) => row.code === conditionItem.code)}
+            statuses={links.statuses}
+            onSuccess={() => { refresh(); setConditionItem(null); }}
+            onClose={() => setConditionItem(null)}
+          />}
+        </DialogContent>
+      </Dialog>
       <Dialog open={form !== null} onOpenChange={(open) => !open && setForm(null)}>
         <DialogContent>
           <DialogHeader>

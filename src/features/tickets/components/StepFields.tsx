@@ -1,6 +1,7 @@
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef } from '../types/ticket.types';
 import { formatStepValue } from '../utils/stepFields';
+import { reportAtaDisplayValue, reportAtaFields } from '../utils/reportAta';
 import { isWhenFieldVisible } from '../utils/operationRules';
 import { acttFromMinutes, operatedMinutes } from '../utils/actt';
 import { DynamicForm } from './DynamicForm';
@@ -53,12 +54,12 @@ export function StepFields({
   if (readOnly) {
     const minutes = operatedMinutes(payload);
     const report = fields.some((field) => field.key === 'has_finding');
-    const rows = fields.flatMap((field) => {
+    const rows = reportAtaFields(fields, payload).flatMap((field) => {
       if (field.key === 'off_base_fuel_entries' || !isWhenFieldVisible(field.depends_on, payload)) return [];
       if (report && field.key === 'has_finding') return [{ key: field.key, label: field.label, text: t(payload.has_finding === true ? 'tickets.report.withFinding' : 'tickets.report.noFinding') }];
       const raw = field.key === 'operated_minutes' ? minutes
         : field.key === 'actt' ? (minutes == null ? null : acttFromMinutes(minutes))
-        : payload[field.key];
+        : reportAtaDisplayValue(field, fields, payload);
       const text = formatStepValue(field, raw);
       if (!text) return [];
       return [{ key: field.key, label: field.label, text: text === 'yes' ? t('common.yes') : text }];
@@ -79,7 +80,9 @@ export function StepFields({
   return (
     <div className="mt-3 space-y-3 border-t border-border pt-3">
       <p className="text-xs text-muted-foreground">
-        {t(actualRoute || lockAirports ? 'tickets.route.confirmAsFlown' : 'tickets.stepHint')}
+        {t(fields.some((field) => field.key === 'payment_method')
+          ? 'tickets.payment.verifyHint'
+          : actualRoute || lockAirports ? 'tickets.route.confirmAsFlown' : 'tickets.stepHint')}
       </p>
       <DynamicForm
         fields={fields}

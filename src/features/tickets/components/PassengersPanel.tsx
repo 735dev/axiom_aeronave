@@ -1,4 +1,4 @@
-import { useId, useEffect, useRef, useState } from 'react';
+import { useId, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { IdCard, Plus, Trash2, UserRound } from 'lucide-react';
 import { getPassengers } from '../api/ticketsApi';
 import { apiAxios } from '@/shared/api/api';
@@ -210,7 +210,11 @@ function ManifestMark({
   );
 }
 
-interface Props {
+export interface ManifestRegistration {
+  save: () => Promise<boolean>;
+}
+
+export interface PassengersPanelProps {
   ticketId: string;
   /** Valor inicial; la lista vigente se pide al servidor. */
   passengers?: Passenger[];
@@ -232,6 +236,8 @@ interface Props {
   readOnly?: boolean;
   /** Solo quién viajó. El alta de la persona sigue en el panel completo. */
   marksOnly?: boolean;
+  registrationRef?: Ref<ManifestRegistration>;
+  refreshKey?: string;
   /** Quien registra Planificación puede marcar el manifiesto, aunque no sea el rol Piloto. */
   onSaved: () => void;
 }
@@ -256,13 +262,16 @@ export function PassengersPanel({
   route = {},
   readOnly,
   marksOnly = false,
+  registrationRef,
+  refreshKey,
   onSaved,
-}: Props) {
+}: PassengersPanelProps) {
   const t = useT();
   const { user } = useAuth();
   const crew = user?.role_code === 'pilot' || user?.role_code === 'copilot';
   const day = ageReference(flightDate);
   const [rows, setRows] = useState<Passenger[]>(passengers);
+  const [manifestStatus, setManifestStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [directory, setDirectory] = useState<Person[]>([]);
   const [directoryReady, setDirectoryReady] = useState(false);
   const [isSaving, setSaving] = useState(false);
@@ -276,15 +285,16 @@ export function PassengersPanel({
   const edited = useRef(false);
   useEffect(() => {
     let current = true;
+    setManifestStatus('loading');
     void getPassengers(ticketId).then((res) => {
-      if (current && res.ok && !edited.current) {
-        setRows(res.data);
-      }
+      if (!current) return;
+      setManifestStatus(res.ok ? 'ready' : 'error');
+      if (res.ok && !edited.current) setRows(res.data);
     });
     return () => {
       current = false;
     };
-  }, [ticketId]);
+  }, [ticketId, refreshKey]);
 
   useEffect(() => {
     if (!clientId) {
@@ -391,7 +401,7 @@ export function PassengersPanel({
     ]);
   };
 
-  const save = async () => {
+  const save = async (registering = false): Promise<boolean> => {
     const limpio = rows.filter((r) => r.full_name.trim());
     const incomplete = limpio.some((p) => {
       const minor = isMinor(p.birth_date, day);
@@ -415,13 +425,13 @@ export function PassengersPanel({
     });
     if (incomplete || limpio.length !== rows.length) {
       notify.toast.warning(t('passengers.check'));
-      return;
+      return false;
     }
     const expired = firstPassportTripIssue(limpio, tripDates, international === true);
     if (expired) {
       const copy = passportTripCopy(expired);
       notify.toast.warning(t(copy.key, copy.vars));
-      return;
+      return false;
     }
     setSaving(true);
     const res = await putPassengers(
@@ -432,19 +442,53 @@ export function PassengersPanel({
     setSaving(false);
     if (!res.ok) {
       notify.fromApiError(res);
-      return;
+      return false;
     }
     setRows(res.data);
-    notify.toast.success(t('passengers.saved'));
-    onSaved();
+    edited.current = false;
+    if (!registering) {
+      notify.toast.success(t('passengers.saved'));
+      onSaved();
+    }
+    return true;
   };
+
+  useImperativeHandle(registrationRef, () => ({
+    async save() {
+      if (manifestStatus === 'loading') {
+        notify.toast.warning(t('common.loading'));
+        return false;
+      }
+      if (manifestStatus === 'error') {
+        const res = await getPassengers(ticketId);
+        if (!res.ok) {
+          notify.fromApiError(res);
+          return false;
+        }
+        setRows(res.data);
+        setManifestStatus('ready');
+        if (res.data.length === 0 || res.data.every((person) => person.traveled != null)) return true;
+        notify.toast.warning(t('passengers.confirmTravel'));
+        return false;
+      }
+      if (rows.some((person) => person.traveled == null)) {
+        notify.toast.warning(t('passengers.confirmTravel'));
+        return false;
+      }
+      return !edited.current || save(true);
+    },
+  }));
 
   if (marksOnly) {
     const listed = rows.filter((row) => row.full_name.trim());
     return (
       <div className="space-y-2" data-testid="planning-manifest">
         <p className="text-sm font-medium">{t('passengers.manifestMark')}</p>
-        {listed.length === 0 ? (
+        {manifestStatus !== 'ready' ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            {t(manifestStatus === 'loading' ? 'common.loading' : 'passengers.manifestLoadError')}
+          </p>
+        ) : listed.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('passengers.empty')}</p>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border">
@@ -476,7 +520,7 @@ export function PassengersPanel({
             ))}
           </ul>
         )}
-        {markEnabled && listed.length > 0 && (
+        {!registrationRef && markEnabled && listed.length > 0 && (
           <Button size="sm" disabled={isSaving} onClick={() => void save()}>
             {t('common.save')}
           </Button>

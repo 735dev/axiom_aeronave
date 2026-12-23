@@ -16,7 +16,7 @@ test('adjunto de un gasto abierto va a Blackbox y se ve con su enlace', async ({
   const link = REAL
     ? page.waitForResponse((r) => /\/attachments\/[^/]+\/download\/$/.test(r.url()))
     : null;
-  await page.getByTestId('attach-file-input').setInputFiles(RECIBO);
+  await page.getByRole('complementary').getByTestId('attach-file-input').setInputFiles(RECIBO);
   const thumb = page.locator('img[alt="recibo.jpg"]').first();
   await expect(thumb).toBeVisible();
   // El original no viaja con el ticket: se muestra desde el enlace firmado.
@@ -42,7 +42,7 @@ test('un archivo con extensión no admitida se rechaza antes de enviarse', async
   await login(page, 'super@transvalor.com');
   await page.goto(`/tickets/${w.openExpenseId}`);
   await expect(page.getByText(w.openExpenseCode).first()).toBeVisible();
-  await page.getByTestId('attach-file-input').setInputFiles({
+  await page.getByRole('complementary').getByTestId('attach-file-input').setInputFiles({
     name: 'virus.exe',
     mimeType: 'application/octet-stream',
     buffer: Buffer.from('MZ'),

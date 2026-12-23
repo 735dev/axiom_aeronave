@@ -71,7 +71,7 @@ test('un ticket torcido se recorta y aparece su miniatura', async ({ page }) => 
   await page.goto(`/tickets/${w.openExpenseId}`);
   await expect(page.getByText(w.openExpenseCode).first()).toBeVisible();
   await page
-    .getByTestId('attach-file-input')
+    .getByRole('complementary').getByTestId('attach-file-input')
     .setInputFiles({ name: 'ticket-torcido.png', mimeType: 'image/png', buffer: PHOTO });
   const thumb = page.locator('img[alt="ticket-torcido.jpg"]').first();
   await expect(thumb).toBeVisible();
@@ -95,7 +95,7 @@ test('una foto sin comprobante reconocible se envía completa y avisa', async ({
   await page.goto(`/tickets/${w.openExpenseId}`);
   await expect(page.getByText(w.openExpenseCode).first()).toBeVisible();
   const blank = makeScene({ width: 400, height: 300 });
-  await page.getByTestId('attach-file-input').setInputFiles({
+  await page.getByRole('complementary').getByTestId('attach-file-input').setInputFiles({
     name: 'sin-borde.png',
     mimeType: 'image/png',
     buffer: encodePng(blank.width, blank.height, blank.data),
@@ -108,7 +108,7 @@ test('varias capturas seguidas sin volver al menú', async ({ page }) => {
   await login(page, 'super@transvalor.com');
   await page.goto(`/tickets/${w.openExpenseId}`);
   await expect(page.getByText(w.openExpenseCode).first()).toBeVisible();
-  const camera = page.getByTestId('attach-camera-input');
+  const camera = page.getByRole('complementary').getByTestId('attach-camera-input');
   await camera.setInputFiles({ name: 'uno.png', mimeType: 'image/png', buffer: PHOTO });
   const bar = page.getByTestId('capture-chain');
   await expect(bar).toBeVisible();

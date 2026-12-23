@@ -1,7 +1,19 @@
-import { Attachment } from '../types/ticket.types';
+import { Attachment, Decision } from '../types/ticket.types';
 
 export const OFF_BASE_FUEL_ENTRIES = 'off_base_fuel_entries';
 export const OFF_BASE_FUEL_RECEIPT = 'soporte_combustible_foraneo';
+
+/** The planning quantity alone is not proof that ground support refueled. */
+export function confirmedGroundFuel(
+  payload: Record<string, unknown>,
+  decisions: readonly Pick<Decision, 'step_code' | 'decision'>[],
+): number | null {
+  const quantity = payload.fuel_quantity;
+  const liters = typeof quantity === 'number' || typeof quantity === 'string' ? Number(quantity) : 0;
+  return payload.fuel_requested === true && Number.isFinite(liters) && liters > 0 &&
+    decisions.some((item) => item.step_code === 'ground' && item.decision === 'done')
+    ? liters : null;
+}
 
 export interface OffBaseFuelEntry {
   file_id: string;
