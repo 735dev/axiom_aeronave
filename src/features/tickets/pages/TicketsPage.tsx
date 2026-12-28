@@ -6,7 +6,7 @@ import { TicketsList } from '../components/TicketsList';
 import { TicketFilters } from '../components/TicketFilters';
 import { getTickets } from '../api/ticketsApi';
 import { Ticket } from '../types/ticket.types';
-import { useCatalogOptions } from '@/features/catalogs/hooks/useCatalog';
+import { useCatalogOptions, useWarmCatalogs } from '@/features/catalogs/hooks/useCatalog';
 import { ExportButton } from '@/shared/components/list/ExportButton';
 import { CsvColumn } from '@/shared/utils/csv';
 import { fetchAllPages } from '@/shared/utils/fetchAllPages';
@@ -37,6 +37,13 @@ export function TicketsPage() {
   const viewableTypes = allTypes.filter((type) => canForType('view', type.code));
   const types = viewableTypes.filter((type) => !type.is_root);
   const creatableTypes = viewableTypes.filter((type) => canForType('create', type.code));
+
+  // El vuelo lo abre la oficina; lo que se registra sin señal es el trabajo.
+  useWarmCatalogs(
+    creatableTypes
+      .filter((type) => !type.is_root)
+      .flatMap((type) => type.fields.flatMap((field) => (field.catalog ? [field.catalog] : []))),
+  );
 
   const onCreated = async (created?: Ticket) => {
     if (!created) {

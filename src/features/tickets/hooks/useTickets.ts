@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePagination } from '@/shared/hooks/usePagination';
 import { useDebounce } from '@/shared/hooks/useDebounce';
+import { ApiResult } from '@/shared/api/types';
+import { isNetworkFailure } from '@/shared/offline/network';
 import { notify } from '@/shared/utils/notify';
 import { useReloadOnSync } from '@/shared/offline/syncEvents';
 import {
@@ -120,6 +122,36 @@ export function useTickets(fixed: TicketsQuery = {}) {
   return { ...pagination, search, setSearch, filters, setFilters, clear, query: initialParams };
 }
 
+const TYPES_CACHE_PREFIX = 'ticket-types:';
+
+function readCachedTypes(key: string): TicketType[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(TYPES_CACHE_PREFIX + key) ?? '[]');
+    return Array.isArray(parsed) ? (parsed as TicketType[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedTypes(key: string, types: TicketType[]) {
+  try {
+    localStorage.setItem(TYPES_CACHE_PREFIX + key, JSON.stringify(types));
+  } catch {
+    // Sin almacenamiento disponible: se pierde solo el respaldo sin conexión.
+  }
+}
+
+/** Guarda la última lista buena: la app que arranca sin señal todavía puede abrir un formulario. */
+export async function loadTicketTypes(key: string): Promise<ApiResult<TicketType[]>> {
+  const res = await getTicketTypes(JSON.parse(key));
+  if (res.ok) {
+    writeCachedTypes(key, res.data);
+    return res;
+  }
+  const saved = isNetworkFailure(res) ? readCachedTypes(key) : [];
+  return saved.length ? { ok: true, data: saved } : res;
+}
+
 export function useTicketTypes(params: { is_active?: boolean; is_root?: boolean } = {}) {
   const [types, setTypes] = useState<TicketType[]>([]);
   const [isLoading, setLoading] = useState(false);
@@ -127,7 +159,7 @@ export function useTicketTypes(params: { is_active?: boolean; is_root?: boolean 
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await getTicketTypes(JSON.parse(key));
+    const res = await loadTicketTypes(key);
     if (res.ok) setTypes(res.data);
     else notify.fromApiError(res);
     setLoading(false);

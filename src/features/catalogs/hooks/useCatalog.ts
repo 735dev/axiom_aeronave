@@ -124,6 +124,19 @@ export function useCatalogOptions(catalog: CatalogKey | undefined) {
   );
 }
 
+/** Deja guardadas las listas de un formulario antes de que se abra: sin señal ya no se podrían pedir. */
+export function useWarmCatalogs(catalogs: CatalogKey[]) {
+  const key = [...new Set(catalogs)].sort().join('|');
+  useEffect(() => {
+    if (!key) return;
+    for (const catalog of key.split('|') as CatalogKey[]) {
+      void fetchCatalogOptions(catalog).then((data) => {
+        if (data) writeCachedItems(catalog, data);
+      });
+    }
+  }, [key]);
+}
+
 /** Igual que las opciones, pero informa cuándo la consulta ya terminó (aunque la lista esté vacía). */
 export function useCatalogLoad(catalog: CatalogKey | undefined) {
   const [loaded, setLoaded] = useState(false);

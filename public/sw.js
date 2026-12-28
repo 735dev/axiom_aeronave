@@ -3,8 +3,8 @@
 //
 // No cachea respuestas de la API: mostrar un gasto viejo como si fuera actual
 // es peor que no mostrar nada. Solo conserva el armazón de la aplicación.
-const SHELL = 'shell-v1';
-const SHELL_FILES = ['/', '/index.html', '/favicon.svg', '/isotipo.svg'];
+const SHELL = 'shell-v2';
+const SHELL_FILES = ['/', '/index.html', '/favicon.svg', '/isotipo.svg', '/logotipo-negro.png', '/logotipo-blanco.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
@@ -25,7 +25,18 @@ self.addEventListener('fetch', (event) => {
 
   // La navegación cae al armazón cacheado cuando no hay red.
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match('/index.html')));
+    // Cada visita con red renueva el armazón: el que se guardó al instalar apunta a archivos viejos.
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            event.waitUntil(caches.open(SHELL).then((c) => c.put('/index.html', copy)));
+          }
+          return res;
+        })
+        .catch(() => caches.match('/index.html')),
+    );
     return;
   }
 
