@@ -266,6 +266,8 @@ export interface Ticket {
   /** Responsable puntual. Opcional: sin él, el ticket es de quien tenga el rol. */
   assigned_user_id?: string;
   assigned_user_name?: string;
+  /** Solo en el detalle. `false`: el responsable no puede abrir este ticket. */
+  assignee_can_view?: boolean | null;
   created_by: string;
   created_by_id?: string | null;
   created_at: string;

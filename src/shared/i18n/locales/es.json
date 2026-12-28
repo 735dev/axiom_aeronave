@@ -437,6 +437,7 @@
     "scopesShort": "tipos"
   },
   "tickets": {
+    "assigneeBlind": "El responsable no puede ver este ticket. Asígnalo a otra persona o revisa los permisos de su rol.",
     "formats": {
       "title": "Formatos",
       "air": "Operaciones aéreas",

@@ -688,6 +688,16 @@ export function TicketDetailPage() {
                 · {t('list.col.assigned')}: {ticket.assigned_user_name || ticket.assigned_role_name}
               </span>
             )}
+            {ticket.assignee_can_view === false && !ticket.status_is_final && (
+              <span
+                role="status"
+                data-testid="assignee-blind"
+                className="flex items-center gap-1 text-xs text-warning"
+              >
+                <TriangleAlert className="h-3 w-3 shrink-0" />
+                {t('tickets.assigneeBlind')}
+              </span>
+            )}
             {ticket.relations.filter((r) => !limitedFlightView || r.kind !== 'airport').map((r) => (
               <span key={r.id} className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Plane className="h-3 w-3" />

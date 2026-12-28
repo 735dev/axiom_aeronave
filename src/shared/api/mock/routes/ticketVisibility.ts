@@ -38,6 +38,19 @@ export function readableFiles(ticket: Ticket): Attachment[] {
   });
 }
 
+/** Igual que el servidor: manda la persona y, si no hay, el rol responsable. */
+function assigneeCanView(ticket: Ticket): boolean | null {
+  const codes = ['tickets.view', `tickets.view.${ticket.type_code}`];
+  if (ticket.assigned_user_id) {
+    const person = adminState.users.find((item) => item.id === ticket.assigned_user_id);
+    if (!person) return null;
+    return person.is_active && effectivePermissionsFor(person.id).some((code) => codes.includes(code));
+  }
+  const role = adminState.roles.find((item) => item.id === ticket.assigned_role_id);
+  if (!role) return null;
+  return role.is_active && role.permissions.some((code) => codes.includes(code));
+}
+
 export function ticketForViewer(ticket: Ticket, type?: TicketType): Ticket {
   const user = adminState.users.find((item) => item.id === currentAuditActor().id);
   if (!user) return ticket;
@@ -46,7 +59,10 @@ export function ticketForViewer(ticket: Ticket, type?: TicketType): Ticket {
   const files = readableFiles(ticket);
   const result = { ...ticket, files, attachments: files.length };
   if (!held.includes('closing.view_all')) result.closing = undefined;
-  if (role?.sees_full_ticket !== false) return result;
+  if (role?.sees_full_ticket !== false) {
+    result.assignee_can_view = assigneeCanView(ticket);
+    return result;
+  }
   result.children_count = 0;
   if (role.code === 'maintenance') {
     result.client_id = undefined;

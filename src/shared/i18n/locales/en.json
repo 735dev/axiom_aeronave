@@ -437,6 +437,7 @@
     "scopesShort": "types"
   },
   "tickets": {
+    "assigneeBlind": "The person responsible cannot open this ticket. Assign someone else or review their role permissions.",
     "formats": {
       "title": "Forms",
       "air": "Air operations",
