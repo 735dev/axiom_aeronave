@@ -443,7 +443,7 @@
       "ground": "Operaciones en tierra",
       "expenses": "Egresos por viaje",
       "print": "Imprimir o guardar PDF",
-      "partial": "Solo incluye los gastos que tu usuario puede ver."
+      "partial": "Solo incluye los gastos que tu usuario puede ver y no distingue lo pagado con tarjeta. La versión completa la imprime Administración."
     },
     "admin": {
       "noPendingDifferences": "No quedan diferencias por justificar.",
@@ -626,6 +626,7 @@
       "mobileProof": "Comprobante de pago móvil",
       "cashProof": "Recibido de efectivo",
       "transferProof": "Comprobante de transferencia",
+      "cardProof": "Comprobante de la tarjeta de crédito",
       "otherProof": "Comprobante del pago"
     },
     "offBaseFuel": {

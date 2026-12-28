@@ -11,7 +11,7 @@ describe('acreditación de pago', () => {
     expect(expensePaymentIssue({ concept: 'fuel' }, [support, proof])).toBe('tickets.payment.methodRequired');
   });
 
-  it.each(['mobile', 'cash', 'transfer', 'other'])('exige el adjunto de pago para %s', (method) => {
+  it.each(['mobile', 'cash', 'transfer', 'card', 'other'])('exige el adjunto de pago para %s', (method) => {
     const data = { concept: 'fuel', payment_method: method };
     expect(expensePaymentIssue(data, [support])).toBe('tickets.payment.proofRequired');
     expect(expensePaymentIssue(data, [support, proof])).toBeNull();

@@ -5,6 +5,7 @@ const LABELS: Record<string, string> = {
   mobile: 'tickets.payment.mobileProof',
   cash: 'tickets.payment.cashProof',
   transfer: 'tickets.payment.transferProof',
+  card: 'tickets.payment.cardProof',
   other: 'tickets.payment.otherProof',
 };
 

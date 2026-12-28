@@ -197,22 +197,57 @@ export function flightFormat(
   };
 }
 
-export interface ExpenseSheet {
-  rows: { code: string; concept: string; amount: number; currency: string }[];
-  /** Los bolívares primero: es la moneda del papel. Nunca se suman monedas distintas. */
-  totals: { currency: string; amount: number }[];
+export interface ExpenseLine {
+  code: string;
+  concept: string;
+  amount: number;
+  currency: string;
+  card: boolean;
 }
 
-export function expenseSheet(expenses: readonly ClosingExpenseRow[]): ExpenseSheet {
-  const rows = expenses
-    .filter((row) => row.counts)
-    .map(({ code, concept, amount, currency }) => ({ code, concept, amount, currency }));
+export interface MoneyTotal {
+  currency: string;
+  amount: number;
+}
+
+export interface ExpenseSheet {
+  rows: ExpenseLine[];
+  /** Lo pagado sin tarjeta. Los bolívares primero; nunca se suman monedas distintas. */
+  totals: MoneyTotal[];
+  /** Lo pagado con tarjeta de crédito: las columnas «TDC» del papel. */
+  cardTotals: MoneyTotal[];
+}
+
+function totalsOf(rows: readonly ExpenseLine[]): MoneyTotal[] {
   const cents = new Map<string, number>();
   for (const row of rows) {
     cents.set(row.currency, (cents.get(row.currency) ?? 0) + Math.round(row.amount * 100));
   }
-  const totals = [...cents]
+  return [...cents]
     .map(([currency, amount]) => ({ currency, amount: amount / 100 }))
     .sort((a, b) => Number(b.currency === 'VES') - Number(a.currency === 'VES'));
-  return { rows, totals };
+}
+
+/** El medio de pago vive en el ticket del gasto; el resumen del cierre no lo trae. */
+export function expenseSheet(
+  expenses: readonly ClosingExpenseRow[],
+  children: readonly Ticket[],
+): ExpenseSheet {
+  const byCard = new Set(
+    children.filter((child) => child.payload.payment_method === 'card').map((child) => child.id),
+  );
+  const rows = expenses
+    .filter((row) => row.counts)
+    .map(({ ticket_id, code, concept, amount, currency }) => ({
+      code,
+      concept,
+      amount,
+      currency,
+      card: byCard.has(ticket_id),
+    }));
+  return {
+    rows,
+    totals: totalsOf(rows.filter((row) => !row.card)),
+    cardTotals: totalsOf(rows.filter((row) => row.card)),
+  };
 }

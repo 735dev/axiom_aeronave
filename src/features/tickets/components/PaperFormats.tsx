@@ -3,6 +3,7 @@ import type { ClosingSignature, Ticket } from '../types/ticket.types';
 import {
   paperDate,
   paperHours,
+  type ExpenseLine,
   type ExpenseSheet,
   type FlightFormat,
 } from '../utils/flightFormats';
@@ -488,6 +489,12 @@ export function GroundOperationFormat({
   );
 }
 
+/** Columna del papel donde va el monto; sin columna propia, se escribe junto al concepto. */
+function column(row: ExpenseLine): 'bolivars' | 'cardBolivars' | 'cardDollars' | null {
+  if (row.currency === 'VES') return row.card ? 'cardBolivars' : 'bolivars';
+  return row.card && row.currency === 'USD' ? 'cardDollars' : null;
+}
+
 export function TripExpensesFormat({
   ticket,
   data,
@@ -499,6 +506,10 @@ export function TripExpensesFormat({
   const blankRows = Math.max(0, EXPENSE_ROWS - sheet.rows.length);
   const bolivars = sheet.totals.find((total) => total.currency === 'VES');
   const others = sheet.totals.filter((total) => total.currency !== 'VES');
+  const cardTotal = (currency: string) => {
+    const total = sheet.cardTotals.find((item) => item.currency === currency);
+    return total ? money(total.amount) : '';
+  };
   const summary = (label: string, value = '') => (
     <tr key={label}>
       <td colSpan={4} className="px-1.5 py-1 text-right">
@@ -582,13 +593,17 @@ export function TripExpensesFormat({
             <tr key={row.code}>
               <Cell span={4}>
                 {row.concept}
-                {row.currency !== 'VES' && ` (${row.currency} ${money(row.amount)})`}
+                {!column(row) && ` (${row.card ? 'TDC ' : ''}${row.currency} ${money(row.amount)})`}
               </Cell>
               <Cell span={3} className="text-right">
-                {row.currency === 'VES' ? money(row.amount) : ''}
+                {column(row) === 'bolivars' && money(row.amount)}
               </Cell>
-              <Cell span={2} />
-              <Cell span={3} />
+              <Cell span={2} className="text-right">
+                {column(row) === 'cardBolivars' && money(row.amount)}
+              </Cell>
+              <Cell span={3} className="text-right">
+                {column(row) === 'cardDollars' && money(row.amount)}
+              </Cell>
             </tr>
           ))}
           {Array.from({ length: blankRows }, (_, index) => (
@@ -599,7 +614,20 @@ export function TripExpensesFormat({
               <Cell span={3} />
             </tr>
           ))}
-          {summary('Total del Vuelo:', bolivars ? money(bolivars.amount) : '')}
+          <tr>
+            <td colSpan={4} className="px-1.5 py-1 text-right">
+              Total del Vuelo:
+            </td>
+            <Cell span={3} className="text-right">
+              {bolivars && money(bolivars.amount)}
+            </Cell>
+            <Cell span={2} className="text-right">
+              {cardTotal('VES')}
+            </Cell>
+            <Cell span={3} className="text-right">
+              {cardTotal('USD')}
+            </Cell>
+          </tr>
           {others.map((total) =>
             summary(`Total en ${total.currency}:`, `${total.currency} ${money(total.amount)}`),
           )}

@@ -443,7 +443,7 @@
       "ground": "Ground operations",
       "expenses": "Trip expenses",
       "print": "Print or save PDF",
-      "partial": "Only includes the expenses your user can see."
+      "partial": "Only includes the expenses your user can see and does not single out card payments. Administration prints the full version."
     },
     "admin": {
       "noPendingDifferences": "No differences remain to be acknowledged.",
@@ -626,6 +626,7 @@
       "mobileProof": "Mobile payment receipt",
       "cashProof": "Cash receipt",
       "transferProof": "Bank transfer receipt",
+      "cardProof": "Credit card receipt",
       "otherProof": "Payment receipt"
     },
     "offBaseFuel": {

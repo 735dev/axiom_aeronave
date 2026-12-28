@@ -517,7 +517,7 @@ export const ticketTypes: TicketType[] = [
       field('unit', 'Unidad', 'select', 6, { catalog: 'units', width: 'half', role: 'unit' }),
       field('supplier', 'Proveedor', 'select', 7, { catalog: 'suppliers', role: 'supplier' }),
       field('support', 'Comprobante', 'file', 8),
-      field("payment_method", "Medio de pago", "select", 11, {"required": false, "width": "half", "options": [{"value": "mobile", "label": "Pago móvil"}, {"value": "cash", "label": "Efectivo"}, {"value": "transfer", "label": "Transferencia"}, {"value": "other", "label": "Otro"}], "step_code": "verify", "edit_permission": "reconciliation.close"}),
+      field("payment_method", "Medio de pago", "select", 11, {"required": false, "width": "half", "options": [{"value": "mobile", "label": "Pago móvil"}, {"value": "cash", "label": "Efectivo"}, {"value": "transfer", "label": "Transferencia"}, {"value": "card", "label": "Tarjeta de crédito"}, {"value": "other", "label": "Otro"}], "step_code": "verify", "edit_permission": "reconciliation.close"}),
       field("payment_proof", "Comprobante de pago o recibido", "file", 12, {"required": false, "width": "full", "step_code": "verify", "edit_permission": "reconciliation.close"}),
       field('notes', 'Observaciones', 'textarea', 9),
     ],

@@ -423,7 +423,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
           amount: 450,
           currency: 'USD',
           expense_date: day,
-          payment_method: 'cash',
+          payment_method: 'card',
         },
       })
     ).data;
@@ -528,6 +528,9 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     // Bolívares y dólares van en totales separados.
     await expect(trip).toContainText('4.000,00');
     await expect(trip).toContainText('Total en USD:');
+    // Lo pagado con tarjeta va en su columna y no se mezcla con los otros dólares.
+    await expect(trip.getByRole('row', { name: /^Combustible 450,00$/ })).toHaveCount(1);
+    await expect(trip).toContainText('USD 800,00');
     await page.pdf({
       path: test.info().outputPath('expenses.pdf'),
       preferCSSPageSize: true,

@@ -110,18 +110,33 @@ describe('flightFormat', () => {
 
 describe('expenseSheet', () => {
   it('no suma monedas distintas ni gastos rechazados', () => {
-    const sheet = expenseSheet([
-      expense('hotel', 60585.2, 'VES'),
-      expense('combustible', 800, 'USD'),
-      expense('dosa', 39600.78, 'VES'),
-      expense('rechazado', 999, 'VES', false),
-    ]);
+    const sheet = expenseSheet(
+      [
+        expense('hotel', 60585.2, 'VES'),
+        expense('combustible', 800, 'USD'),
+        expense('dosa', 39600.78, 'VES'),
+        expense('rechazado', 999, 'VES', false),
+      ],
+      [],
+    );
     expect(sheet.rows).toHaveLength(3);
     expect(sheet.totals).toEqual([
       { currency: 'VES', amount: 100185.98 },
       { currency: 'USD', amount: 800 },
     ]);
   });
+});
+
+it('separa lo pagado con tarjeta de crédito', () => {
+  const paid = ticket({ payment_method: 'card' }, { id: 'hotel', type_code: 'expense' });
+  const cash = ticket({ payment_method: 'cash' }, { id: 'dosa', type_code: 'expense' });
+  const sheet = expenseSheet(
+    [expense('hotel', 120, 'USD'), expense('dosa', 500, 'VES')],
+    [paid, cash],
+  );
+  expect(sheet.rows.map((row) => row.card)).toEqual([true, false]);
+  expect(sheet.totals).toEqual([{ currency: 'VES', amount: 500 }]);
+  expect(sheet.cardTotals).toEqual([{ currency: 'USD', amount: 120 }]);
 });
 
 it('escribe la fecha como en el papel', () => {

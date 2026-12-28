@@ -101,7 +101,7 @@ export function FlightFormatsPage() {
     const shared = { ticket, data, captain, copilot };
     if (chosen === 'ground') return <GroundOperationFormat {...shared} names={names} />;
     if (chosen === 'expenses')
-      return <TripExpensesFormat {...shared} sheet={expenseSheet(summary.expenses)} />;
+      return <TripExpensesFormat {...shared} sheet={expenseSheet(summary.expenses, children)} />;
     return (
       <AirOperationFormat
         ticket={ticket}
