@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Invoice,
@@ -29,25 +29,40 @@ export function InvoicePanel({ ticketId, clientId, canManage, operatedLine }: Pr
   const [extra, setExtra] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const request = useRef(0);
 
   async function load() {
+    const version = ++request.current;
+    setLoading(true);
+    setLoadError(false);
     const current = await getInvoiceForTicket(ticketId);
+    if (version !== request.current) return;
     if (!current.ok) {
-      notify.fromApiError(current);
+      setLoadError(true);
+      setLoading(false);
       return;
     }
     setInvoice(current.data);
     if (!canManage || !clientId) {
       setCandidates([]);
+      setLoading(false);
       return;
     }
     const open = await getInvoiceCandidates(clientId);
+    if (version !== request.current) return;
     if (open.ok) setCandidates(open.data.filter((row) => row.id !== ticketId));
+    else setLoadError(true);
+    setLoading(false);
   }
 
   useEffect(() => {
+    setPicked([]);
+    setExtra('');
+    setNote('');
     void load();
-    // The ticket id is the scope of this panel.
+    return () => { request.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticketId, clientId, canManage]);
 
@@ -108,6 +123,13 @@ export function InvoicePanel({ ticketId, clientId, canManage, operatedLine }: Pr
       </div>
     );
   }
+
+  if (loading) return <p className="text-sm text-muted-foreground">{t('common.loading')}</p>;
+
+  if (loadError) return <div className="space-y-2" role="alert">
+    <p className="text-sm">{t('tickets.admin.loadError')}</p>
+    <Button size="sm" variant="outline" onClick={() => void load()}>{t('closing.retry')}</Button>
+  </div>;
 
   if (!invoice) {
     return (

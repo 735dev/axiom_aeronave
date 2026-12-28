@@ -21,11 +21,12 @@ interface Props {
   difference: Difference;
   /** Un período cerrado ya no admite justificar nada. */
   locked: boolean;
-  onJustify: (key: string, note: string) => Promise<void>;
+  busy?: boolean;
+  onJustify: (key: string, note: string) => Promise<boolean>;
 }
 
 /** Una diferencia con su explicación y, si falta, el campo para justificarla. */
-export function ReconciliationDifference({ difference: d, locked, onJustify }: Props) {
+export function ReconciliationDifference({ difference: d, locked, busy, onJustify }: Props) {
   const t = useT();
   const lang = useAppSelector((s) => s.lang.current);
   const [note, setNote] = useState('');
@@ -41,9 +42,9 @@ export function ReconciliationDifference({ difference: d, locked, onJustify }: P
 
   const submit = async () => {
     setSaving(true);
-    await onJustify(d.key, note.trim());
+    const saved = await onJustify(d.key, note.trim());
     setSaving(false);
-    setNote('');
+    if (saved) setNote('');
   };
 
   return (
@@ -80,7 +81,7 @@ export function ReconciliationDifference({ difference: d, locked, onJustify }: P
                 placeholder={t('reconciliation.justify.placeholder')}
                 onChange={(e) => setNote(e.target.value)}
               />
-              <Button size="sm" variant="outline" disabled={tooShort || saving} onClick={submit}>
+              <Button size="sm" variant="outline" disabled={tooShort || saving || busy} onClick={submit}>
                 {t('reconciliation.justify.save')}
               </Button>
             </div>

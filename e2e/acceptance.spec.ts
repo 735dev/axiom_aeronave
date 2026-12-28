@@ -319,6 +319,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
 
     const desk = await sessionAs(browser, s.admin);
     await desk.goto(`/tickets/${opId}`);
+    await desk.getByRole('button', { name: /Avance y cierre/ }).click();
     await expect(desk.getByTestId('closing-blockers')).toBeVisible();
     await expect(desk.getByTestId('close-operation')).toBeDisabled();
     await desk.context().close();

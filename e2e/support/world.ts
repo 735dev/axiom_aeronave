@@ -253,8 +253,7 @@ function classify(extraction: {
 
 async function openNewExpenseDialog(page: Page, operationId: string) {
   await page.goto(`/tickets/${operationId}`);
-  await page.getByRole('button', { name: 'Agregar' }).first().click();
-  await page.getByRole('button', { name: /^Gasto/ }).click();
+  await page.getByRole('button', { name: 'Registrar gasto', exact: true }).click();
 }
 
 /**
@@ -308,7 +307,7 @@ export async function attachReceiptWith(
     });
     const body = (await (await response).json()) as Parameters<typeof classify>[0];
     if (classify(body).includes(want)) return;
-    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancelar', exact: true }).click();
   }
   throw new Error(`el lector real no devolvió una lectura "${want}" en 60 fotos distintas`);
 }

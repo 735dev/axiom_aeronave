@@ -12,6 +12,8 @@ import { decideStep, updateTicket } from '../api/ticketsApi';
 import { getClosingSummary } from '../api/closingApi';
 import { AttachmentImage } from './AttachmentImage';
 import { OpenAttachment } from './OpenAttachment';
+import { TotalsPanel } from './TotalsPanel';
+import { Disclosure } from '@/shared/components/ui/disclosure';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
@@ -47,6 +49,7 @@ interface Props {
   /** Contexto de un ticket asociado al expediente. */
   relatedTicketId?: string;
   compact?: boolean;
+  revision?: number;
 }
 
 /**
@@ -55,7 +58,7 @@ interface Props {
  * responsable y, una vez cerrada, deja el sello. Todo lo calcula el servidor;
  * acá solo se muestra y se disparan las firmas y el cierre.
  */
-export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged, onAddExpense, relatedTicketId, compact = false }: Props) {
+export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged, onAddExpense, relatedTicketId, compact = false, revision = 0 }: Props) {
   const t = useT();
   const { can } = useCan();
   const { user } = useAuth();
@@ -66,6 +69,9 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
   const [loadError, setLoadError] = useState<string | null>(null);
   const request = useRef(0);
   const related = Boolean(relatedTicketId);
+  const condensed = user?.role_code === 'admin' && !compact;
+  const [showAllExpenses, setShowAllExpenses] = useState(false);
+  const [showMobileExpenses, setShowMobileExpenses] = useState(false);
 
   const load = useCallback(async () => {
     const revision = ++request.current;
@@ -79,9 +85,10 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
   // Se vuelve a pedir cuando el ticket cambia (hijos, decisiones, estado).
   useEffect(() => {
     void load();
-  }, [load, ticket.updated_at, ticket.status_code]);
+  }, [load, ticket.updated_at, ticket.status_code, revision]);
 
   useReloadOnSync(() => void load());
+  useEffect(() => { setShowAllExpenses(false); setShowMobileExpenses(false); }, [ticket.id]);
 
   if (!summary || summary.ticket_id !== ticket.id) {
     return (
@@ -170,27 +177,54 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
   };
 
   const base = summary.totals.base_currency;
+  const showEquivalent = summary.expenses.some((row) => row.currency !== base);
 
-  const expenseSupport = (row: ClosingExpenseRow) => (
-    <>
-      {summary.supports.filter((support) => support.ticket_id === row.ticket_id).map((support) => (
-        <div key={support.file_id} className="flex min-w-0 items-center gap-2" title={support.name}>
-          <span className="min-w-0 max-w-[16rem] flex-1 truncate text-xs" title={support.name}>
-            {support.name}
-          </span>
-          <OpenAttachment ticketId={support.ticket_id} fileId={support.file_id} name={support.name} />
+  const expenseSupport = (row: ClosingExpenseRow) => {
+    const supports = summary.supports.filter((support) => support.ticket_id === row.ticket_id);
+    return (
+      <>
+        {condensed && supports.length > 0 && (
+          <Link to={`/tickets/${row.ticket_id}`} className="text-xs text-primary hover:underline print:hidden">
+            {t(supports.length === 1 ? 'tickets.admin.supportOne' : 'tickets.admin.supportCount', { count: supports.length })}
+          </Link>
+        )}
+        <div className={cn(condensed && 'hidden print:block')}>
+          {supports.map((support) => (
+            <div key={support.file_id} className="flex min-w-0 items-center gap-2" title={support.name}>
+              <span className="min-w-0 max-w-[16rem] flex-1 truncate text-xs" title={support.name}>{support.name}</span>
+              <OpenAttachment ticketId={support.ticket_id} fileId={support.file_id} name={support.name} />
+            </div>
+          ))}
         </div>
-      ))}
-      {!row.has_support && (row.support_required === false ? t('tickets.expenseReceipt.optional') : t('closing.no'))}
-    </>
+        {!row.has_support && (row.support_required === false ? t('tickets.expenseReceipt.optional') : <span className="text-xs text-warning">{t('tickets.admin.noSupport')}</span>)}
+      </>
+    );
+  };
+
+  const totalsPanel = (
+    <div data-testid="closing-totals">
+      <TotalsPanel
+        totals={summary.totals}
+        condensed={condensed}
+        statusCurrencies={{
+          confirmed: summary.confirmed.by_currency,
+          pending: summary.in_progress.by_currency,
+        }}
+      />
+    </div>
   );
+  const pendingExpenseIds = new Set(summary.blockers.map((blocker) => blocker.ticket_id));
+  const expenses = condensed
+    ? [...summary.expenses].sort((a, b) => Number(pendingExpenseIds.has(b.ticket_id)) - Number(pendingExpenseIds.has(a.ticket_id)))
+    : summary.expenses;
+  const limitExpenses = condensed && !showAllExpenses && expenses.length > 4;
 
   return (
     <Card data-testid="closing-panel" className="print:border-0 print:shadow-none">
-      <CardHeader className="flex-row items-center justify-between space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="label-strip flex flex-wrap items-center gap-2">
           <FileCheck2 className="h-4 w-4" />
-          {t('closing.overview')}
+          {condensed ? t('tickets.admin.expenseTitle', { count: summary.expenses.length }) : t('closing.overview')}
           {related && (
             <>
               <Link to={`/tickets/${ticket.id}`} className="data text-primary hover:underline">
@@ -200,26 +234,37 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
             </>
           )}
         </CardTitle>
-        {!related && (
-          <Button type="button" size="sm" variant="ghost" className="print:hidden" onClick={() => window.print()}>
-            <Printer className="h-4 w-4" />
-            {t('closing.print')}
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {condensed && onAddExpense && <Button size="sm" onClick={onAddExpense}>{t('tickets.expenseReceipt.registerExpense')}</Button>}
+          {!related && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" />
+              {t('closing.print')}
+            </Button>
+          )}
+        </div>
       </CardHeader>
-      <CardContent className="space-y-6">
+      <CardContent className={cn('space-y-6', condensed && 'space-y-4')}>
         {!compact && <section className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="label-strip">{t('closing.expenses')} ({summary.expenses.length})</h3>
-            {onAddExpense && <Button size="sm" onClick={onAddExpense}>{t('tickets.expenseReceipt.registerExpense')}</Button>}
-          </div>
+          {!condensed && (
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="label-strip">{t('closing.expenses')} ({summary.expenses.length})</h3>
+              {onAddExpense && <Button size="sm" onClick={onAddExpense}>{t('tickets.expenseReceipt.registerExpense')}</Button>}
+            </div>
+          )}
+          {condensed && totalsPanel}
           {summary.expenses.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('closing.noExpenses')}</p>
           ) : (
             <>
-              <ul className="space-y-2 md:hidden">
-                {summary.expenses.map((row) => (
-                  <li key={row.ticket_id} className={cn('space-y-2 rounded-lg border border-border p-3', !row.counts && 'text-muted-foreground', row.ticket_id === relatedTicketId && 'bg-primary/10')}>
+              {condensed && (
+                <Button variant="outline" size="sm" className="w-full md:hidden print:hidden" aria-expanded={showMobileExpenses} onClick={() => setShowMobileExpenses((value) => !value)}>
+                  {t(showMobileExpenses ? 'tickets.admin.hideMobileExpenses' : 'tickets.admin.showMobileExpenses', { count: summary.expenses.length })}
+                </Button>
+              )}
+              <ul className={cn('space-y-2 md:hidden', condensed && !showMobileExpenses && 'hidden')}>
+                {expenses.map((row, index) => (
+                  <li key={row.ticket_id} className={cn('space-y-2 rounded-lg border border-border p-3', !row.counts && 'text-muted-foreground', row.ticket_id === relatedTicketId && 'bg-primary/10', limitExpenses && index >= 4 && row.ticket_id !== relatedTicketId && 'hidden print:block')}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <Link to={`/tickets/${row.ticket_id}`} aria-current={row.ticket_id === relatedTicketId ? 'page' : undefined} className="data text-sm font-medium text-primary hover:underline">{row.code}</Link>
@@ -235,21 +280,21 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
                   </li>
                 ))}
               </ul>
-              <div className="hidden overflow-x-auto rounded-lg border border-border md:block">
+              <div className="hidden overflow-x-auto rounded-lg border border-border md:block print:block">
                 <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 font-medium">{t('closing.col.code')}</th>
                     <th className="px-3 py-2 font-medium">{t('closing.col.concept')}</th>
                     <th className="px-3 py-2 text-right font-medium">{t('closing.col.amount')}</th>
-                    <th className="px-3 py-2 text-right font-medium">{base}</th>
+                    {showEquivalent && <th className="px-3 py-2 text-right font-medium">{base}</th>}
                     <th className="px-3 py-2 font-medium">{t('closing.col.status')}</th>
                     <th className="px-3 py-2 font-medium">{t('closing.col.support')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {summary.expenses.map((row) => (
-                    <tr key={row.ticket_id} className={cn(!row.counts && 'text-muted-foreground', row.ticket_id === relatedTicketId && 'bg-primary/10')}>
+                  {expenses.map((row, index) => (
+                    <tr key={row.ticket_id} className={cn(!row.counts && 'text-muted-foreground', row.ticket_id === relatedTicketId && 'bg-primary/10', limitExpenses && index >= 4 && row.ticket_id !== relatedTicketId && 'hidden print:table-row')}>
                       <td className="data whitespace-nowrap px-3 py-2">
                         <Link to={`/tickets/${row.ticket_id}`} aria-current={row.ticket_id === relatedTicketId ? 'page' : undefined} className="hover:underline">
                           {row.code}
@@ -259,7 +304,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
                       <td className="data whitespace-nowrap px-3 py-2 text-right">
                         {money(row.amount, row.currency)}
                       </td>
-                      <td className="data whitespace-nowrap px-3 py-2 text-right">{money(row.amount_base, base)}</td>
+                      {showEquivalent && <td className="data whitespace-nowrap px-3 py-2 text-right">{row.currency !== base ? money(row.amount_base, base) : '—'}</td>}
                       <td className="px-3 py-2">{row.status}</td>
                       <td className="px-3 py-2">
                         {expenseSupport(row)}
@@ -271,26 +316,18 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
               </div>
             </>
           )}
-          <div className="grid gap-3 sm:grid-cols-2" data-testid="closing-totals">
-            {(
-              [
-                ['confirmed', summary.confirmed],
-                ['inProgress', summary.in_progress],
-              ] as const
-            ).map(([key, block]) => (
-              <div key={key} className="rounded-lg border border-border bg-muted/60 p-3">
-                <p className="label-strip">{t(`closing.${key}`)}</p>
-                <p className="data mt-1 text-lg font-semibold">{money(block.base, base)}</p>
-                <p className="data text-xs text-muted-foreground">
-                  {block.by_currency.length === 0
-                    ? '—'
-                    : block.by_currency.map((c) => money(c.amount, c.currency)).join(' + ')}
-                </p>
-              </div>
-            ))}
-          </div>
+          {condensed && summary.expenses.length > 4 && (
+            <Button size="sm" variant="ghost" className={cn('w-full print:hidden', !showMobileExpenses && 'hidden md:flex')} aria-expanded={showAllExpenses} onClick={() => setShowAllExpenses((value) => !value)}>
+              {t(showAllExpenses ? 'tickets.admin.showFewerExpenses' : 'tickets.admin.showAllExpenses', { count: summary.expenses.length })}
+            </Button>
+          )}
+          {!condensed && totalsPanel}
         </section>}
 
+        <Disclosure
+          enabled={condensed}
+          title={summary.closed ? t('tickets.admin.closureDetails') : t('tickets.admin.closurePending', { count: hard.length + progress.pending.length })}
+        >
         <div className={cn('grid items-start gap-6', !compact && 'lg:grid-cols-2')}>
           <section className="min-w-0 space-y-3">
             <h3 className="label-strip">{t('closing.progress')}</h3>
@@ -541,6 +578,8 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
             )}
           </section>
         )}
+
+        </Disclosure>
 
         {showClose && (
           <div className="space-y-2 border-t border-border pt-4 print:hidden">

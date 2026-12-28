@@ -1,3 +1,4 @@
+import { useAuth } from '@/shared/hooks/useAuth';
 import { useMenu } from '@/shared/hooks/useMenu';
 
 /** Ranuras de la barra inferior. La última la ocupa "Más" si sobran módulos. */
@@ -11,7 +12,13 @@ const SLOTS = 5;
  * coincidir con la barra real.
  */
 export function useMobileNav() {
-  const { entries } = useMenu();
+  const { entries: menuEntries } = useMenu();
+  const { user } = useAuth();
+  const priority = ['/tickets', '/validacion', '/conciliacion', '/analitica'];
+  const entries = user?.role_code === 'admin'
+    ? [...priority.flatMap((route) => menuEntries.filter((entry) => entry.to === route)),
+        ...menuEntries.filter((entry) => !priority.includes(entry.to))]
+    : menuEntries;
   const overflows = entries.length > SLOTS;
 
   return {

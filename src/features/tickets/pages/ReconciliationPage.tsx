@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import {
@@ -14,6 +14,7 @@ import { ExportButton } from '@/shared/components/list/ExportButton';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
 import { Card } from '@/shared/components/ui/card';
+import { Disclosure } from '@/shared/components/ui/disclosure';
 import { DateTimeField } from '@/shared/components/form/DateTimeField';
 import { Label } from '@/shared/components/ui/label';
 import { Button } from '@/shared/components/ui/button';
@@ -53,10 +54,18 @@ export function ReconciliationPage() {
   const lang = useAppSelector((s) => s.lang.current);
   const [draft, setDraft] = useState(currentPeriod);
   const [period, setPeriod] = useState(draft);
-  const [report, setReport] = useState<ReconciliationReport | null>(null);
+  const [loadedReport, setReport] = useState<ReconciliationReport | null>(null);
   const [isLoading, setLoading] = useState(true);
   const [isBusy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [showAllDifferences, setShowAllDifferences] = useState(false);
+  const request = useRef(0);
+  const report = loadedReport?.period === period ? loadedReport : null;
   const [periods, setPeriods] = useState<ClosedPeriod[]>([]);
+  const pendingDifferences = report?.differences.filter((difference) => !difference.acknowledgement) ?? [];
+  const justifiedDifferences = report?.differences.filter((difference) => difference.acknowledgement) ?? [];
+
+  useEffect(() => { setShowAllDifferences(false); }, [period]);
 
   const loadPeriods = useCallback(async () => {
     const res = await getClosedPeriods();
@@ -68,15 +77,20 @@ export function ReconciliationPage() {
   }, [loadPeriods]);
 
   const load = useCallback(async () => {
+    const version = ++request.current;
     setLoading(true);
+    setReport(null);
+    setLoadError(false);
     const res = await getReconciliation(period);
+    if (version !== request.current) return;
     if (res.ok) setReport(res.data);
-    else notify.fromApiError(res);
+    else setLoadError(true);
     setLoading(false);
   }, [period]);
 
   useEffect(() => {
     void load();
+    return () => { request.current += 1; };
   }, [load]);
 
   const rowsList = useClientList<ReconciliationRow>({
@@ -115,11 +129,16 @@ export function ReconciliationPage() {
   );
 
   const justify = async (key: string, note: string) => {
+    setBusy(true);
     const res = await acknowledgeDifference(period, key, note);
+    setBusy(false);
     if (res.ok) {
       setReport(res.data);
       notify.toast.success(t('reconciliation.justify.saved'));
-    } else notify.fromApiError(res);
+      return true;
+    }
+    notify.fromApiError(res);
+    return false;
   };
 
   const close = () => {
@@ -219,7 +238,7 @@ export function ReconciliationPage() {
             <DateTimeField kind="month" value={draft} onChange={setDraft} />
           </div>
           <div className="flex items-end">
-            <Button size="sm" disabled={!draft} onClick={() => setPeriod(draft)}>
+            <Button size="sm" disabled={!draft || isBusy || isLoading} onClick={() => setPeriod(draft)}>
               {t('reconciliation.apply')}
             </Button>
           </div>
@@ -233,6 +252,7 @@ export function ReconciliationPage() {
             {periods.map((p) => (
               <button
                 key={p.period}
+                disabled={isBusy || isLoading}
                 type="button"
                 className="data rounded-md border border-border px-2 py-1 text-xs hover:bg-muted"
                 onClick={() => {
@@ -249,7 +269,12 @@ export function ReconciliationPage() {
 
       {isLoading && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
 
-      {closed && (
+      {loadError && <Card className="space-y-3 p-4" role="alert">
+        <p>{t('tickets.admin.loadError')}</p>
+        <Button variant="outline" onClick={() => void load()}>{t('closing.retry')}</Button>
+      </Card>}
+
+      {!isLoading && closed && (
         <Card className="space-y-1 border-success p-4">
           <p className="flex items-center gap-2 text-sm font-semibold">
             <Lock className="h-4 w-4 text-success" />
@@ -298,27 +323,50 @@ export function ReconciliationPage() {
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
               <p className="label-strip">{t('reconciliation.differencesTitle')}</p>
-              {report.open_differences > 0 && (
-                <Badge variant="danger">
-                  {t('reconciliation.openCount', { count: report.open_differences })}
-                </Badge>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {report.open_differences > 0 && (
+                  <Badge variant="danger">{t('reconciliation.openCount', { count: report.open_differences })}</Badge>
+                )}
+                {!closed && (
+                  <Can permission={PERMISSIONS.reconciliationClose}>
+                    <Button size="sm" disabled={isBusy || report.open_differences > 0} onClick={close}>
+                      {t('reconciliation.close.action')}
+                    </Button>
+                  </Can>
+                )}
+              </div>
             </div>
-            {report.differences.length === 0 ? (
+            {!closed && report.open_differences > 0 && (
+              <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+                {t('reconciliation.close.blocked', { count: report.open_differences })}
+              </p>
+            )}
+            {pendingDifferences.length === 0 ? (
               <p className="px-4 py-3 text-sm text-muted-foreground">
-                {t('reconciliation.noDifferences')}
+                {t(justifiedDifferences.length ? 'tickets.admin.noPendingDifferences' : 'reconciliation.noDifferences')}
               </p>
             ) : (
               <ul className="divide-y divide-border">
-                {report.differences.map((d) => (
-                  <ReconciliationDifference
-                    key={d.key}
-                    difference={d}
-                    locked={Boolean(closed)}
-                    onJustify={justify}
-                  />
+                {(showAllDifferences ? pendingDifferences : pendingDifferences.slice(0, 5)).map((difference) => (
+                  <ReconciliationDifference key={difference.key} difference={difference} locked={Boolean(closed)} busy={isBusy} onJustify={justify} />
                 ))}
               </ul>
+            )}
+            {pendingDifferences.length > 5 && (
+              <Button variant="ghost" size="sm" className="m-2" aria-expanded={showAllDifferences} onClick={() => setShowAllDifferences((value) => !value)}>
+                {t(showAllDifferences ? 'tickets.admin.fewerDifferences' : 'tickets.admin.allDifferences', { count: pendingDifferences.length })}
+              </Button>
+            )}
+            {justifiedDifferences.length > 0 && (
+              <div className="p-3">
+                <Disclosure title={t('tickets.admin.justifiedDifferences', { count: justifiedDifferences.length })}>
+                  <ul className="divide-y divide-border">
+                    {justifiedDifferences.map((difference) => (
+                      <ReconciliationDifference key={difference.key} difference={difference} locked={true} busy={isBusy} onJustify={justify} />
+                    ))}
+                  </ul>
+                </Disclosure>
+              </div>
             )}
           </Card>
 
@@ -341,24 +389,8 @@ export function ReconciliationPage() {
                     onDone={recordExport}
                   />
                 )}
-                {!closed && (
-                  <Can permission={PERMISSIONS.reconciliationClose}>
-                    <Button
-                      size="sm"
-                      disabled={isBusy || report.open_differences > 0}
-                      onClick={close}
-                    >
-                      {t('reconciliation.close.action')}
-                    </Button>
-                  </Can>
-                )}
               </div>
             </div>
-            {!closed && report.open_differences > 0 && (
-              <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
-                {t('reconciliation.close.blocked', { count: report.open_differences })}
-              </p>
-            )}
             <div className="border-b border-border px-4 py-3">
               <ListToolbar
                 search={rowsList.search}

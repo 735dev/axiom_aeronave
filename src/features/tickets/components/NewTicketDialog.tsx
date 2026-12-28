@@ -15,7 +15,7 @@ import { PERMISSIONS } from '@/shared/auth/permissions';
 import { PendingFiles } from './PendingFiles';
 import { scansReceipts, toAttachmentInput } from '../utils/prepareFile';
 import { DynamicForm } from './DynamicForm';
-import { Extraction, TicketType } from '../types/ticket.types';
+import { Extraction, Ticket, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { firstPassportTripIssue, passportTripCopy, passportTripIssue } from '../passengers/passportExpiry';
 import { carriesPeople, fboServicesBesideName, omitSystemFields, serviceCodes } from '../utils/operationRules';
@@ -45,7 +45,7 @@ interface Props {
   initialTypeCode?: string;
   initialPayload?: Record<string, unknown>;
   onOpenChange: (open: boolean) => void;
-  onCreated: () => void;
+  onCreated: (ticket?: Ticket) => void;
 }
 
 export function NewTicketDialog({
@@ -299,7 +299,7 @@ export function NewTicketDialog({
         );
         if (!saved.ok) {
           notify.fromApiError(saved);
-          onCreated();
+          onCreated(res.data);
           close();
           return;
         }
@@ -307,7 +307,7 @@ export function NewTicketDialog({
         if (!filesOk) notify.toast.warning(t('persons.fileKept'));
       }
       notify.toast.success(t('tickets.createdOk'));
-      onCreated();
+      onCreated(res.data);
       close();
       return;
     }

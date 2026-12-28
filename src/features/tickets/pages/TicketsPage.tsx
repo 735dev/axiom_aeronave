@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useTickets, useTicketTypes } from '../hooks/useTickets';
 import { TicketsList } from '../components/TicketsList';
 import { TicketFilters } from '../components/TicketFilters';
@@ -16,20 +17,50 @@ import { Button } from '@/shared/components/ui/button';
 import { useCan } from '@/shared/hooks/useCan';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
+import { useAuth } from '@/shared/hooks/useAuth';
 import { useTypeAccess } from '@/shared/auth/typeAccess';
 
 export function TicketsPage() {
   const t = useT();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const admin = user?.role_code === 'admin';
   const [creating, setCreating] = useState(false);
 
-  // La lista es el trabajo (TK-). La operación se ve como contexto de cada ticket.
+  // Los expedientes raíz del vuelo se consultan desde sus tickets asociados.
   const tickets = useTickets({ is_root: false });
   const { types: allTypes } = useTicketTypes({ is_active: true });
   const aircraftOptions = useCatalogOptions('aircrafts');
+  const expenseConcepts = useCatalogOptions('expense_concepts');
   const { canForType } = useTypeAccess();
   const { canScoped } = useCan();
-  const types = allTypes.filter((type) => canForType('view', type.code));
-  const creatableTypes = types.filter((x) => canForType('create', x.code));
+  const viewableTypes = allTypes.filter((type) => canForType('view', type.code));
+  const types = viewableTypes.filter((type) => !type.is_root);
+  const creatableTypes = viewableTypes.filter((type) => canForType('create', type.code));
+
+  const onCreated = async (created?: Ticket) => {
+    if (!created) {
+      void tickets.reload();
+      return;
+    }
+    if (created.type_is_root) {
+      const reports = await getTickets({ parent_id: created.id, type_code: 'technical_report', limit: 1 });
+      const report = reports.ok ? reports.data.data[0] : undefined;
+      if (report) {
+        navigate(`/tickets/${report.id}`);
+        return;
+      }
+    }
+    navigate(`/tickets/${created.id}`);
+  };
+
+  // Al recuperar un enlace antiguo, quitamos el filtro del expediente raíz.
+  useEffect(() => {
+    if (tickets.filters.type_code === 'operation' ||
+        allTypes.some((type) => type.is_root && type.code === tickets.filters.type_code)) {
+      tickets.setFilters({ ...tickets.filters, type_code: undefined, status_code: undefined });
+    }
+  }, [allTypes, tickets.filters, tickets.setFilters]);
 
   const exportColumns: CsvColumn<Ticket>[] = [
     { header: t('list.col.code'), value: (x) => x.code },
@@ -51,7 +82,7 @@ export function TicketsPage() {
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold">{t('tickets.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('tickets.subtitle')}</p>
+          {!admin && <p className="text-sm text-muted-foreground">{t('tickets.subtitle')}</p>}
         </div>
         {canScoped(PERMISSIONS.ticketsCreate) && creatableTypes.length > 0 && (
           <Button onClick={() => setCreating(true)}>
@@ -61,8 +92,20 @@ export function TicketsPage() {
         )}
       </header>
 
+      {admin && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={!Object.values(tickets.filters).some((value) => value !== undefined) && !tickets.search ? 'default' : 'outline'} onClick={tickets.clear}>
+            {t('tickets.admin.allTickets')}
+          </Button>
+          <Button size="sm" variant={tickets.filters.type_code === 'expense' && tickets.filters.open === true ? 'default' : 'outline'} onClick={() => { tickets.setSearch(''); tickets.setFilters({ type_code: 'expense', open: true }); }}>
+            {t('tickets.admin.pendingExpenses')}
+          </Button>
+        </div>
+      )}
+
       <TicketFilters
-        types={types.filter((x) => !x.is_root)}
+        types={types}
+        simplified={admin}
         search={tickets.search}
         filters={tickets.filters}
         onSearch={tickets.setSearch}
@@ -79,7 +122,7 @@ export function TicketsPage() {
         }
       />
 
-      <TicketsList items={tickets.items} isLoading={tickets.isLoading} />
+      <TicketsList items={tickets.items} isLoading={tickets.isLoading} financial={admin} expenseConcepts={expenseConcepts} />
 
       <PaginatedComplete
         page={tickets.page}
@@ -94,7 +137,7 @@ export function TicketsPage() {
         open={creating}
         types={creatableTypes}
         onOpenChange={setCreating}
-        onCreated={() => void tickets.reload()}
+        onCreated={(created) => void onCreated(created)}
       />
     </section>
   );

@@ -146,6 +146,17 @@ function dispatchMockRequest(req: MockRequest): MockResponse {
   if (method === 'post' && path === '/auth/login/') return handleLogin(body);
   if (method === 'post' && path === '/auth/logout/') return { status: 204, data: null };
 
+  if (actorAccount) {
+    const held = effectivePermissionsFor(actorAccount.id);
+    const needsReview = path === '/attachments/pending/' ||
+      /^\/tickets\/[^/]+\/(attachments|extractions)\/[^/]+\/validate\/$/.test(path);
+    const needsAnalytics = path === '/tickets/totals/' || path === '/tickets/activity/';
+    if ((needsReview && !held.includes('review.validate')) ||
+        (needsAnalytics && !held.includes('analytics.view'))) {
+      return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    }
+  }
+
   const profile = routeProfile(method, path, body);
   if (profile) return profile;
 
@@ -155,6 +166,12 @@ function dispatchMockRequest(req: MockRequest): MockResponse {
   const admin = routeAdmin(method, path, query, body);
   if (admin) return admin;
 
+  if (actorAccount && path.startsWith('/reconciliation/')) {
+    const permissions = effectivePermissionsFor(actorAccount.id);
+    if (!permissions.includes('reconciliation.view') && !permissions.includes('reconciliation.close')) {
+      return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    }
+  }
   const reconciliation = routeReconciliation(method, path, query, body);
   if (reconciliation) return reconciliation;
 

@@ -24,6 +24,8 @@ import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
 import { nationalityLabel } from '@/shared/data/nationalities';
 import { notify } from '@/shared/utils/notify';
+import { fetchAllPages } from '@/shared/utils/fetchAllPages';
+import { getTickets } from '@/features/tickets/api/ticketsApi';
 
 const EMPTY: PersonPayload = {
   client_id: '',
@@ -50,7 +52,11 @@ export function PersonsPage() {
   const [search, setSearch] = useState('');
   const q = useDebounce(search, 300);
   const filters = useListFilters();
-  const [clients, setClients] = useState<Client[]>([]);
+  const canBrowseClients = can(PERMISSIONS.clientsView);
+  const canManagePersons = can(PERMISSIONS.personsManage);
+  const [clients, setClients] = useState<Array<Pick<Client, 'id' | 'code' | 'full_name'>>>([]);
+  const [clientsLoading, setClientsLoading] = useState(true);
+  const [editClientName, setEditClientName] = useState('');
   const query = useMemo<PersonQuery>(
     () => ({
       q,
@@ -73,21 +79,46 @@ export function PersonsPage() {
   const storedFiles = useRef<PersonDocument[]>([]);
 
   useEffect(() => {
-    void getClients({ is_active: true, limit: 100 }).then((res) => {
-      if (res.ok) setClients(res.data.data);
-    });
-  }, []);
+    let active = true;
+    setClientsLoading(true);
+    setClients([]);
+    async function loadClientReferences() {
+      if (canBrowseClients) {
+        const res = await getClients({ is_active: true, limit: 100 });
+        if (active && res.ok) setClients(res.data.data);
+      } else if (canManagePersons) {
+        // La tripulación puede asociar una persona al cliente de un vuelo abierto.
+        const res = await fetchAllPages(getTickets, { type_code: 'operation', open: true });
+        if (active && res.ok) {
+          const references = new Map<string, Pick<Client, 'id' | 'code' | 'full_name'>>();
+          for (const ticket of res.data.rows) {
+            if (ticket.client_id && ticket.client_name) {
+              references.set(ticket.client_id, {
+                id: ticket.client_id,
+                code: ticket.client_code ?? '',
+                full_name: ticket.client_name,
+              });
+            }
+          }
+          setClients([...references.values()].sort((a, b) => a.full_name.localeCompare(b.full_name)));
+        }
+      }
+      if (active) setClientsLoading(false);
+    }
+    void loadClientReferences();
+    return () => { active = false; };
+  }, [canBrowseClients, canManagePersons]);
 
   const filterDefs = useMemo<FilterDef[]>(
-    () => [
+    () => canBrowseClients ? [
       {
         key: 'client_id',
         label: t('persons.client'),
         type: 'select',
         options: clients.map((c) => ({ value: c.id, label: c.full_name })),
       },
-    ],
-    [t, clients],
+    ] : [],
+    [t, clients, canBrowseClients],
   );
 
   const columns: Column<Person>[] = [
@@ -170,13 +201,15 @@ export function PersonsPage() {
 
   const openNew = () => {
     setEditingId(null);
+    setEditClientName('');
     pendingFiles.current = { extras: [] };
     storedFiles.current = [];
-    setDraft({ ...EMPTY, client_id: clients[0]?.id ?? '' });
+    setDraft({ ...EMPTY, client_id: canBrowseClients || clients.length === 1 ? clients[0]?.id ?? '' : '' });
   };
 
   const openEdit = (row: Person) => {
     setEditingId(row.id);
+    setEditClientName([row.client_code, row.client_name].filter(Boolean).join(' · '));
     pendingFiles.current = { extras: [] };
     storedFiles.current = row.documents ?? [];
     setDraft({
@@ -293,10 +326,13 @@ export function PersonsPage() {
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold">{t('persons.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('persons.lead')}</p>
+          <p className="text-sm text-muted-foreground">{t(canBrowseClients ? 'persons.lead' : 'persons.crewLead')}</p>
+          {!canBrowseClients && canManagePersons && !clientsLoading && clients.length === 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">{t('persons.crewNoClient')}</p>
+          )}
         </div>
         <Can permission={PERMISSIONS.personsManage}>
-          <Button onClick={openNew} disabled={clients.length === 0}>
+          <Button onClick={openNew} disabled={clientsLoading || clients.length === 0}>
             <Plus className="h-4 w-4" />
             {t('persons.new')}
           </Button>
@@ -339,20 +375,19 @@ export function PersonsPage() {
           {draft && (
             <>
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-              <LabeledField label={t('persons.client')}>
-                <Select
-                  aria-label={t('persons.client')}
+              <LabeledField label={t(!canBrowseClients && !editingId ? 'persons.flightClient' : 'persons.client')}>
+                {editingId ? <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">{editClientName}</p> : <Select
+                  aria-label={t(!canBrowseClients && !editingId ? 'persons.flightClient' : 'persons.client')}
                   value={draft.client_id}
-                  disabled={Boolean(editingId)}
                   onChange={(e) => setDraft({ ...draft, client_id: e.target.value })}
                 >
                   <option value="">{t('common.selectRequired')}</option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.code} · {c.full_name}
+                      {c.code ? `${c.code} · ` : ''}{c.full_name}
                     </option>
                   ))}
-                </Select>
+                </Select>}
               </LabeledField>
               <PersonFields
                 value={draft}

@@ -143,7 +143,7 @@ function closePeriod(body: Record<string, unknown>): MockResponse {
 
 /** El archivo lo arma el cliente; el servidor solo deja constancia de quién se llevó qué. */
 function recordExport(body: Record<string, unknown>): MockResponse {
-  if (!can('analytics.view')) return forbidden();
+  if (!can('reconciliation.view') && !can('reconciliation.close')) return forbidden();
   const period = periodOf(body);
   if (!period) return invalid('El período debe tener el formato AAAA-MM.', 'periodo');
   const report = buildReport(period);
@@ -166,13 +166,13 @@ export function routeReconciliation(
 ): MockResponse | null {
   if (!path.startsWith('/reconciliation/')) return null;
   if (method === 'get' && path === '/reconciliation/') {
-    if (!can('analytics.view')) return forbidden();
+    if (!can('reconciliation.view') && !can('reconciliation.close')) return forbidden();
     const period = periodOf(query);
     if (!period) return invalid('El período debe tener el formato AAAA-MM.', 'periodo');
     return { status: 200, data: buildReport(period) };
   }
   if (method === 'get' && path === '/reconciliation/periods/') {
-    if (!can('analytics.view')) return forbidden();
+    if (!can('reconciliation.view') && !can('reconciliation.close')) return forbidden();
     const closed = [...reconciliationState.closed.values()].sort((a, b) =>
       b.period.localeCompare(a.period),
     );

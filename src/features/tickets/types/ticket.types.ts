@@ -250,6 +250,7 @@ export interface Ticket {
   type_code: string;
   type_name: string;
   type_is_root: boolean;
+  accounting_date?: string;
   title: string;
   status_code: string;
   status_name: string;

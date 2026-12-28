@@ -649,10 +649,11 @@ export const ticketTypes: TicketType[] = [
     is_active: true,
     tickets_count: 0,
     fields: [
-      field('scope', 'Alcance', 'select', 1, { catalog: 'operation_scopes', required: true, width: 'half' }),
-      field('submitted_at', 'Fecha de solicitud', 'date', 2, { width: 'half' }),
-      field('navaid_paid', '¿Radioayuda pagada?', 'checkbox', 3, { width: 'half' }),
+      field('scope', 'Alcance', 'select', 1, { catalog: 'operation_scopes', required: true, width: 'half', edit_permission: 'operations.crew' }),
+      field('submitted_at', 'Fecha de solicitud', 'date', 2, { width: 'half', step_code: 'request' }),
+      field('navaid_paid', '¿Radioayuda pagada?', 'checkbox', 3, { width: 'half', step_code: 'payment', edit_permission: 'reconciliation.close' }),
       field('approval', 'Respuesta del INAC', 'file', 4, {
+        step_code: 'approval',
         help: 'Hace falta un adjunto para poder registrar el permiso.',
       }),
     ],
@@ -798,6 +799,7 @@ export const tickets: Ticket[] = [
     assigned_role_id: 'r-3',
     assigned_role_name: 'Piloto',
     created_by: 'Cap. Rodríguez',
+    created_by_id: 'u-2',
     created_at: iso(0, 8),
     updated_at: iso(0, 12),
     closed_at: iso(0, 12),
@@ -852,6 +854,7 @@ export const tickets: Ticket[] = [
     assigned_role_id: 'r-6',
     assigned_role_name: 'Administración',
     created_by: 'Cap. Rodríguez',
+    created_by_id: 'u-2',
     created_at: iso(0, 10),
     updated_at: iso(0, 13),
     closed_at: iso(0, 13),
@@ -905,6 +908,7 @@ export const tickets: Ticket[] = [
     assigned_role_id: 'r-4',
     assigned_role_name: 'Mantenimiento',
     created_by: 'Cap. Rodríguez',
+    created_by_id: 'u-2',
     created_at: iso(0, 17),
     updated_at: iso(0, 18),
     payload: {

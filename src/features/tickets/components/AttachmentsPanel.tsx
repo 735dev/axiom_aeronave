@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '@/shared/hooks/useCan';
+import { PERMISSIONS } from '@/shared/auth/permissions';
 import { Camera, Check, Paperclip, ScanLine, TriangleAlert } from 'lucide-react';
 import { uploadAttachment } from '../api/ticketsApi';
 import { AttachmentImage } from './AttachmentImage';
@@ -154,7 +155,7 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
           {files.map((file) => (
             <li
               key={file.id}
-              className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-2"
+              className="grid grid-cols-[auto,minmax(0,1fr)] items-center gap-3 rounded-lg border border-border p-2"
             >
               {file.mime.startsWith('image/') ? (
                 <AttachmentImage
@@ -169,37 +170,39 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
                   <Paperclip className="h-5 w-5 text-muted-foreground" />
                 </span>
               )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm">{file.name}</p>
+              <div className="min-w-0">
+                <p className="truncate text-sm" title={file.name}>{file.name}</p>
                 <p className="data text-xs text-muted-foreground">
                   {file.uploaded_by} · {formatDateTime(file.uploaded_at)}
                 </p>
               </div>
-              {file.extraction?.status === 'extracted' && (
-                <Badge variant="warning">
-                  <ScanLine className="h-3 w-3" />
-                  {t('attachments.pendingReview')}
-                </Badge>
-              )}
-              {file.extraction?.status === 'extracted' && !readOnly && can('tickets.edit') && (
-                <Button size="sm" variant="outline" asChild>
-                  <Link to={`/validacion?ticket_id=${ticketId}&file_id=${file.id}`}>{t('review.approve')}</Link>
-                </Button>
-              )}
-              {file.extraction?.status === 'validated' && (
-                <Badge variant="success">
-                  <Check className="h-3 w-3" />
-                  {t('attachments.validated')}
-                </Badge>
-              )}
-              {file.extraction?.status === 'unreadable' && (
-                <Badge variant="danger">
-                  <TriangleAlert className="h-3 w-3" />
-                  {t('attachments.unreadable')}
-                </Badge>
-              )}
-              <OpenAttachment ticketId={ticketId} fileId={file.id} name={file.name} />
-              {renderFileExtra && <div className="w-full">{renderFileExtra(file)}</div>}
+              <div className="col-span-2 flex flex-wrap items-center gap-2">
+                {file.extraction?.status === 'extracted' && (
+                  <Badge variant="warning">
+                    <ScanLine className="h-3 w-3" />
+                    {t('attachments.pendingReview')}
+                  </Badge>
+                )}
+                {file.extraction?.status === 'extracted' && !readOnly && can(PERMISSIONS.reviewValidate) && (
+                  <Button size="sm" variant="outline" asChild>
+                    <Link to={`/validacion?ticket_id=${ticketId}&file_id=${file.id}`}>{t('review.approve')}</Link>
+                  </Button>
+                )}
+                {file.extraction?.status === 'validated' && (
+                  <Badge variant="success">
+                    <Check className="h-3 w-3" />
+                    {t('attachments.validated')}
+                  </Badge>
+                )}
+                {file.extraction?.status === 'unreadable' && (
+                  <Badge variant="danger">
+                    <TriangleAlert className="h-3 w-3" />
+                    {t('attachments.unreadable')}
+                  </Badge>
+                )}
+                <OpenAttachment ticketId={ticketId} fileId={file.id} name={file.name} />
+              </div>
+              {renderFileExtra && <div className="col-span-2">{renderFileExtra(file)}</div>}
             </li>
           ))}
         </ul>

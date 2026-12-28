@@ -1,3 +1,4 @@
+import { canReadTicket, ticketForViewer } from './ticketVisibility';
 import {
   ClosingBlocker,
   ClosingExpenseRow,
@@ -241,7 +242,7 @@ export function buildClosingStamp(
 }
 
 function summarize(root: Ticket, all: Ticket[], typeOf: TypeOf): ClosingSummary {
-  const members = inExpediente(root, all);
+  const members = inExpediente(root, all).filter(canReadTicket).map((ticket) => ticketForViewer(ticket, typeOf(ticket.type_code)));
   const children = members.slice(1);
   const rootType = typeOf(root.type_code);
   const blockers = closingBlockers(root, all, typeOf);
@@ -307,7 +308,7 @@ function summarize(root: Ticket, all: Ticket[], typeOf: TypeOf): ClosingSummary 
     ticket_id: root.id,
     ticket_code: root.code,
     closed: root.status_is_final,
-    stamp: root.closing ?? null,
+    stamp: seesAll ? root.closing ?? null : null,
     progress,
     expenses,
     totals: computeTotals(children, typeOf),

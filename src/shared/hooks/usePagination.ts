@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SetStateAction } from 'react';
 import { env } from '@/shared/config/env';
 import { ApiResult, Paginated } from '@/shared/api/types';
@@ -27,6 +27,7 @@ export function usePagination<T, Q extends object>({
     links: { next: null, previous: null },
   });
   const [isLoading, setLoading] = useState(false);
+  const request = useRef(0);
 
   useEffect(() => {
     setParams(initialParams);
@@ -35,8 +36,10 @@ export function usePagination<T, Q extends object>({
 
   const load = useCallback(async () => {
     if (!enabled) return;
+    const version = ++request.current;
     setLoading(true);
     const res = await fetcher({ ...params, page, limit });
+    if (version !== request.current) return;
     if (res.ok) {
       setItems(res.data.data);
       setMeta({ total: res.data.total, links: res.data.links });
@@ -48,6 +51,7 @@ export function usePagination<T, Q extends object>({
 
   useEffect(() => {
     void load();
+    return () => { request.current += 1; };
   }, [load]);
 
   // Lo que la cola envió al volver la red debe aparecer sin recargar.

@@ -1,5 +1,5 @@
 import { AttachmentImage } from '../components/AttachmentImage';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Check, FileWarning } from 'lucide-react';
 import { getPendingReviews, PendingReview, validateAttachment } from '../api/ticketsApi';
@@ -31,6 +31,8 @@ export function ReviewPage() {
   const fileId = params.get('file_id');
   const [items, setItems] = useState<PendingReview[]>([]);
   const [isLoading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const request = useRef(0);
   const [current, setCurrent] = useState(0);
   const [values, setValues] = useState<Record<string, string>>({});
   const [isSaving, setSaving] = useState(false);
@@ -62,17 +64,29 @@ export function ReviewPage() {
   ];
 
   const load = useCallback(async () => {
+    const version = ++request.current;
     setLoading(true);
-    const res = await getPendingReviews({ limit: 50, ticket_id: ticketId });
-    if (res.ok) {
-      setItems(res.data.data);
-      setCurrent(Math.max(0, res.data.data.findIndex((item) => item.file.id === fileId)));
-    } else notify.fromApiError(res);
+    setLoadError(false);
+    const rows: PendingReview[] = [];
+    for (let page = 1; ; page++) {
+      const res = await getPendingReviews({ page, limit: 50, ticket_id: ticketId });
+      if (version !== request.current) return;
+      if (!res.ok) {
+        setLoadError(true);
+        setLoading(false);
+        return;
+      }
+      rows.push(...res.data.data);
+      if (!res.data.links.next || !res.data.data.length) break;
+    }
+    setItems(rows);
+    setCurrent(Math.max(0, rows.findIndex((item) => item.file.id === fileId)));
     setLoading(false);
   }, [ticketId, fileId]);
 
   useEffect(() => {
     void load();
+    return () => { request.current += 1; };
   }, [load]);
 
   const review = queue[current];
@@ -117,6 +131,13 @@ export function ReviewPage() {
 
   if (isLoading) {
     return <p className="p-6 text-sm text-muted-foreground">{t('common.loading')}</p>;
+  }
+
+  if (loadError) {
+    return <Card className="m-4 space-y-3 p-4" role="alert">
+      <p>{t('tickets.admin.loadError')}</p>
+      <Button variant="outline" onClick={() => void load()}>{t('closing.retry')}</Button>
+    </Card>;
   }
 
   return (
@@ -187,6 +208,7 @@ export function ReviewPage() {
               <span className="label-strip">{review.type_name}</span>
             </div>
             <p className="text-sm text-muted-foreground">{review.ticket_title}</p>
+            <p className="text-xs text-muted-foreground">{current + 1} / {queue.length}</p>
 
             <div className="overflow-hidden rounded-lg border border-border bg-white">
               <AttachmentImage
@@ -268,7 +290,7 @@ export function ReviewPage() {
                 {t('review.approve')}
               </Button>
               {queue.length > 1 && (
-                <Button variant="outline" onClick={() => setCurrent((c) => (c + 1) % queue.length)}>
+                <Button disabled={isSaving} variant="outline" onClick={() => setCurrent((c) => (c + 1) % queue.length)}>
                   {t('review.skip')}
                 </Button>
               )}

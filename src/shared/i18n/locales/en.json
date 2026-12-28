@@ -437,6 +437,35 @@
     "scopesShort": "types"
   },
   "tickets": {
+    "admin": {
+      "noPendingDifferences": "No differences remain to be acknowledged.",
+      "fewerDifferences": "See fewer differences",
+      "allDifferences": "See all {count} pending differences",
+      "justifiedDifferences": "Acknowledged differences ({count})",
+      "showMobileExpenses": "View expenses ({count})",
+      "hideMobileExpenses": "Hide expenses",
+      "supportOne": "1 attachment",
+      "expenseTitle": "Ticket expenses ({count})",
+      "supportCount": "{count} attachments",
+      "expenseBreakdown": "Breakdown by currency and concept",
+      "closureDetails": "Progress, signatures and closure",
+      "closurePending": "Progress and closure · {count} pending",
+      "showAllExpenses": "See all {count} expenses",
+      "showFewerExpenses": "See fewer expenses",
+      "filters": "Filters",
+      "flightDetails": "Flight details, people and calendar",
+      "otherActions": "Other expense actions",
+      "editExpense": "Edit expense details",
+      "expenseStatusHint": "Verify the expense in the Administration step. You can reject or cancel it here.",
+      "allTickets": "All tickets",
+      "pendingExpenses": "Open expenses",
+      "registeredBy": "Registered by",
+      "responsible": "Assignee / author",
+      "relatedSummary": "Related flight summary",
+      "receiptBeforePayment": "Validate the receipt before verifying the expense.",
+      "noSupport": "No supporting document",
+      "loadError": "Could not load data."
+    },
     "savedValueSuffix": "(previous value)",
     "stops": {
       "arrival": "Stop arrival",
@@ -572,7 +601,7 @@
     },
     "title": "Tickets",
     "subtitle": "All the work in the system, filtered by what is yours",
-    "search": "Search by code, title or operation",
+    "search": "Search by code, title or flight",
     "new": "New ticket",
     "create": "Create",
     "createdOk": "Ticket created",
@@ -671,7 +700,7 @@
       "help": "Operated minutes and ACTT are the same duration: whole minutes and tenths of an hour (each 0.1 = 6 min; 120 min = 2.0). They come from the route departure and arrival. Maintenance tracks ACTT; billing also sees the minutes.",
       "line": "{minutes} minutes · ACTT {actt}"
     },
-    "operationInfo": "Operation information",
+    "operationInfo": "Flight details",
     "seeMore": "See more",
     "seeLess": "See less",
     "steps": "Steps and decisions",
@@ -1317,6 +1346,9 @@
     }
   },
   "persons": {
+    "flightClient": "Flight client",
+    "crewLead": "View and update people who may travel.",
+    "crewNoClient": "To register a person, an open flight with an associated client is required.",
     "title": "People",
     "lead": "People of each client. An international flight requires the passport number and its expiry.",
     "new": "New person",
@@ -1382,7 +1414,7 @@
   },
   "closing": {
     "retry": "Retry",
-    "overview": "Operation overview",
+    "overview": "Flight summary",
     "title": "Signed closing",
     "print": "Print",
     "progress": "Progress by owner",
@@ -1558,7 +1590,7 @@
   },
   "invoices": {
     "title": "Invoice",
-    "needClient": "Assign the client before grouping an invoice.",
+    "needClient": "The ticket must have an assigned client before creating the invoice.",
     "empty": "This operation is not on an invoice yet.",
     "number": "Number",
     "note": "Note",

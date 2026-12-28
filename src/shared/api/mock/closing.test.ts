@@ -265,7 +265,8 @@ describe('resumen de cierre: gastos y totales', () => {
       201,
     );
     const mine = closing(s, op.id).data.totals;
-    const other = s.get('/tickets/totals/', { parent_id: op.id }).data;
+    expect(s.get('/tickets/totals/', { parent_id: op.id }).status).toBe(403);
+    const other = manager().get('/tickets/totals/', { parent_id: op.id }).data;
     expect(mine).toEqual(other);
     expect(mine.by_currency.map((c: any) => c.currency).sort()).toEqual(['USD', 'VES']);
   });
@@ -557,7 +558,8 @@ describe('cierre firmado', () => {
       expect(sign(u, op.id, step).status).toBe(200);
     });
     expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
-    const sigs = closing(owner, op.id).data.stamp.signatures as any[];
+    expect(closing(owner, op.id).data.stamp).toBeNull();
+    const sigs = closing(manager(), op.id).data.stamp.signatures as any[];
     expect(sigs.map((x) => x.user_name)).toEqual([
       'Cap. Luis Rodríguez',
       'Ramón Prieto',
@@ -578,7 +580,8 @@ describe('cierre firmado', () => {
     signAll(s, op.id);
     const before = closing(s, op.id).data;
     expect(manager().patch(`/tickets/${op.id}/`, { status_code: 'closed' }).status).toBe(200);
-    const stamp = s.get(`/tickets/${op.id}/`).data.closing;
+    expect(s.get(`/tickets/${op.id}/`).data.closing).toBeUndefined();
+    const stamp = manager().get(`/tickets/${op.id}/`).data.closing;
     expect(stamp).toMatchObject({
       // El sello nombra a quien firmó de último, no a quien cierra.
       signed_by: 'Gerencia General',
@@ -642,10 +645,11 @@ describe('sello inmutable', () => {
 
   it('no se puede reescribir el sello por el cuerpo del PATCH', () => {
     const { s, op } = closed();
-    const stamp = s.get(`/tickets/${op.id}/`).data.closing;
+    expect(s.get(`/tickets/${op.id}/`).data.closing).toBeUndefined();
+    const stamp = manager().get(`/tickets/${op.id}/`).data.closing;
     const r = manager().patch(`/tickets/${op.id}/`, { closing: { ...stamp, signed_by: 'Otro' } });
     expect(r.status).toBe(409);
-    expect(s.get(`/tickets/${op.id}/`).data.closing.signed_by).toBe('Gerencia General');
+    expect(manager().get(`/tickets/${op.id}/`).data.closing.signed_by).toBe('Gerencia General');
   });
 
   it('volver a firmar tras el cierre responde 409 y el intento queda como denied', () => {
@@ -657,7 +661,7 @@ describe('sello inmutable', () => {
   it('cambiar la firma del perfil después no altera lo ya sellado', () => {
     const { s, op } = closed();
     s.patch('/auth/me/signature/', { signature_url: JPG });
-    expect(s.get(`/tickets/${op.id}/`).data.closing.signature_url).toBe(PNG);
+    expect(manager().get(`/tickets/${op.id}/`).data.closing.signature_url).toBe(PNG);
   });
 
   it('el soporte no se puede agregar a un expediente sellado', () => {

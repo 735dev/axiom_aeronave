@@ -347,7 +347,8 @@ describe('conciliación: cierre de período', () => {
     const ops = loginAs(USERS.operations);
     const { period } = freshMonth();
     expect(ops.post('/reconciliation/close/', { period }).status).toBe(403);
-    expect(report(ops, period).close).toBeNull();
+    expect(ops.get('/reconciliation/', { period }).status).toBe(403);
+    expect(report(loginAs(USERS.superuser), period).close).toBeNull();
   });
 
   it('sin permiso de analítica ni siquiera se consulta', () => {

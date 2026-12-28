@@ -76,7 +76,7 @@ export function AppRoutes() {
 
         <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
           <Route path="/" element={<Navigate to="/tickets" replace />} />
-          <Route path="/avisos" element={<NotificationsPage />} />
+          <Route path="/avisos" element={<RequirePermission permission={PERMISSIONS.notificationsView}><NotificationsPage /></RequirePermission>} />
           <Route path="/perfil" element={<ProfilePage />} />
           <Route
             path="/tickets"
@@ -186,7 +186,7 @@ export function AppRoutes() {
           <Route
             path="/conciliacion"
             element={
-              <RequirePermission permission={PERMISSIONS.analyticsView}>
+              <RequirePermission permission={PERMISSIONS.reconciliationView}>
                 <ReconciliationPage />
               </RequirePermission>
             }

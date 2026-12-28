@@ -19,6 +19,18 @@ function lowConfidenceFile(s: S) {
 const all = (file: any) => file.extraction.fields.map((f: any) => ({ key: f.key, value: f.value }));
 
 describe('consola de validación: baja confianza obligatoria', () => {
+  it('el piloto carga el comprobante y Administración lo valida', () => {
+    const pilot = loginAs(USERS.pilot);
+    const { exp, file, low } = lowConfidenceFile(pilot);
+    const path = `/tickets/${exp.id}/attachments/${file.id}/validate/`;
+    const review = { fields: all(file), confirmed: low.map((field: any) => field.key) };
+    expect(pilot.get('/attachments/pending/').status).toBe(403);
+    expect(pilot.post(path, review).status).toBe(403);
+    const administration = loginAs(USERS.admin);
+    expect(administration.get('/attachments/pending/').status).toBe(200);
+    expect(administration.post(path, review).status).toBe(200);
+  });
+
   it('aprobar a ciegas un dato dudoso se rechaza y nombra el campo', () => {
     const s = loginAs(USERS.admin);
     const { exp, file, low } = lowConfidenceFile(s);

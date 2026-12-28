@@ -35,6 +35,7 @@ const TYPE_ACTIONS: Array<[string, string]> = [
   ['tickets.view', 'Ver'],
   ['tickets.create', 'Crear'],
   ['tickets.edit', 'Editar'],
+  ['tickets.status', 'Cambiar estado'],
 ];
 
 /** Al nacer un tipo de ticket nacen sus permisos: tickets.<accion>.<tipo>. */
@@ -81,7 +82,7 @@ export function effectivePermissionsFor(userId: string): string[] {
   const fromRole = permissionsFor(user.role_id);
   const granted = user.granted_permissions ?? [];
   const revoked = user.revoked_permissions ?? [];
-  return Array.from(new Set([...fromRole, ...granted])).filter((c) => !revoked.includes(c));
+  return Array.from(new Set([...fromRole, ...granted])).filter((c) => !revoked.some((base) => c === base || c.startsWith(`${base}.`)));
 }
 
 export function paginate<T>(items: T[], query: URLSearchParams): MockResponse {
@@ -505,11 +506,16 @@ export function routeAdmin(
   const callerId = currentAuditActor().id;
   const caller = adminState.users.find((user) => user.id === callerId);
   const roleCode = adminState.roles.find((role) => role.id === caller?.role_id)?.code;
-  const airportsOnly = airportsOnlyCatalogs(roleCode, effectivePermissionsFor(callerId).includes('catalogs.manage'));
+  const heldCatalogPermissions = effectivePermissionsFor(callerId);
+  const airportsOnly = airportsOnlyCatalogs(roleCode, heldCatalogPermissions.includes('catalogs.manage'));
+  const aircraftOnly = heldCatalogPermissions.includes('catalogs.aircrafts.manage') && !heldCatalogPermissions.includes('catalogs.manage');
+  const canBrowseCatalogs = !caller || heldCatalogPermissions.includes('catalogs.view') || heldCatalogPermissions.includes('catalogs.manage');
+  const aircraftCatalogs = ['aircrafts', 'aircraft_brands', 'aircraft_models', 'aircraft_sheets', 'aircraft_statuses'];
   if (method === 'get' && path === '/catalogs/') {
+    if (!canBrowseCatalogs) return { status: 403, data: { title: 'errors.forbiddenTitle' } };
     return {
       status: 200,
-      data: CATALOG_DEFINITIONS.filter((definition) => !airportsOnly || definition.key === 'airports').map((d) => ({
+      data: CATALOG_DEFINITIONS.filter((definition) => (!airportsOnly || definition.key === 'airports') && (!aircraftOnly || definition.key === 'aircrafts')).map((d) => ({
         ...d,
         items_count: adminState.catalog.filter((c) => c.catalog === d.key).length,
       })),
@@ -531,7 +537,11 @@ export function routeAdmin(
     if (airportsOnly && requested && requested !== 'airports' && !onlyActive) {
       return { status: 403, data: { title: 'errors.forbiddenTitle' } };
     }
-    const catalog = airportsOnly ? requested || 'airports' : requested;
+    if ((!canBrowseCatalogs && (!requested || !onlyActive)) ||
+        (aircraftOnly && requested && !aircraftCatalogs.includes(requested) && !onlyActive)) {
+      return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    }
+    const catalog = airportsOnly ? requested || 'airports' : aircraftOnly ? requested || 'aircrafts' : requested;
     let items = adminState.catalog.filter((c) => !catalog || c.catalog === catalog);
     if (onlyActive) items = items.filter((c) => c.is_active);
     items = [...items].sort((a, b) => a.sort_order - b.sort_order);
@@ -547,7 +557,7 @@ export function routeAdmin(
   if (catalogDetail) {
     const id = catalogDetail[1] ?? '';
     if (method === 'get') {
-      const item = adminState.catalog.find((row) => row.id === id && (!airportsOnly || row.catalog === 'airports'));
+      const item = adminState.catalog.find((row) => row.id === id && (!airportsOnly || row.catalog === 'airports') && (!aircraftOnly || row.catalog === 'aircrafts') && (canBrowseCatalogs || row.is_active));
       return item ? { status: 200, data: item } : { status: 404, data: { title: 'errors.notFound' } };
     }
     if (method === 'patch' || method === 'put') {

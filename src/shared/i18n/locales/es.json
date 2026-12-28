@@ -437,6 +437,35 @@
     "scopesShort": "tipos"
   },
   "tickets": {
+    "admin": {
+      "noPendingDifferences": "No quedan diferencias por justificar.",
+      "fewerDifferences": "Ver menos diferencias",
+      "allDifferences": "Ver las {count} diferencias pendientes",
+      "justifiedDifferences": "Diferencias justificadas ({count})",
+      "showMobileExpenses": "Ver gastos ({count})",
+      "hideMobileExpenses": "Ocultar gastos",
+      "supportOne": "1 adjunto",
+      "expenseTitle": "Gastos del ticket ({count})",
+      "supportCount": "{count} adjuntos",
+      "expenseBreakdown": "Desglose por moneda y concepto",
+      "closureDetails": "Avance, firmas y cierre",
+      "closurePending": "Avance y cierre · {count} pendientes",
+      "showAllExpenses": "Ver los {count} gastos",
+      "showFewerExpenses": "Ver menos gastos",
+      "filters": "Filtros",
+      "flightDetails": "Datos del vuelo, personas y calendario",
+      "otherActions": "Otras acciones del gasto",
+      "editExpense": "Editar datos del gasto",
+      "expenseStatusHint": "Verifica el gasto en el paso de Administración. Puedes rechazarlo o anularlo desde aquí.",
+      "allTickets": "Todos los tickets",
+      "pendingExpenses": "Gastos abiertos",
+      "registeredBy": "Registrado por",
+      "responsible": "Responsable / autor",
+      "relatedSummary": "Resumen del vuelo asociado",
+      "receiptBeforePayment": "Valida el comprobante antes de verificar el gasto.",
+      "noSupport": "Sin soporte",
+      "loadError": "No se pudieron cargar los datos."
+    },
     "savedValueSuffix": "(valor anterior)",
     "stops": {
       "arrival": "Llegada a la parada",
@@ -572,7 +601,7 @@
     },
     "title": "Tickets",
     "subtitle": "Todo el trabajo del sistema, filtrado por lo que te toca",
-    "search": "Buscar por código, título u operación",
+    "search": "Buscar por código, título o vuelo",
     "new": "Nuevo ticket",
     "create": "Crear",
     "createdOk": "Ticket creado",
@@ -671,7 +700,7 @@
       "help": "Minutos operados y ACTT son la misma duración: minutos en entero y décimas de hora (cada 0,1 = 6 min; 120 min = 2,0). Salen de la salida y la llegada de la ruta. Mantenimiento lleva el ACTT; facturación ve también los minutos.",
       "line": "{minutes} minutos · ACTT {actt}"
     },
-    "operationInfo": "Información de la operación",
+    "operationInfo": "Datos del vuelo",
     "seeMore": "Ver más",
     "seeLess": "Ver menos",
     "steps": "Pasos y decisiones",
@@ -1317,6 +1346,9 @@
     }
   },
   "persons": {
+    "flightClient": "Cliente del vuelo",
+    "crewLead": "Consulta y actualiza las personas que pueden viajar.",
+    "crewNoClient": "Para registrar una persona, debe haber un vuelo abierto con cliente asociado.",
     "title": "Personas",
     "lead": "Personas de cada cliente. En un vuelo internacional el pasaporte y su vencimiento son obligatorios.",
     "new": "Nueva persona",
@@ -1382,7 +1414,7 @@
   },
   "closing": {
     "retry": "Reintentar",
-    "overview": "Resumen de la operación",
+    "overview": "Resumen del vuelo",
     "title": "Cierre firmado",
     "print": "Imprimir",
     "progress": "Avance por responsable",
@@ -1558,7 +1590,7 @@
   },
   "invoices": {
     "title": "Factura",
-    "needClient": "Asigna el cliente antes de agrupar la factura.",
+    "needClient": "El ticket debe tener un cliente asignado para crear la factura.",
     "empty": "Esta operación todavía no está en una factura.",
     "number": "Número",
     "note": "Nota",

@@ -34,6 +34,8 @@ interface Props<T> {
   rowClassName?: (row: T) => string | undefined;
   /** Contenido bajo la fila (detalle expandido, por ejemplo). */
   renderExpanded?: (row: T) => ReactNode;
+  /** Contenido móvil específico cuando toda la tarjeta lleva a su detalle. */
+  renderMobileCard?: (row: T) => ReactNode;
   /** Con cero filas conserva la tabla y sus columnas. Si no, muestra solo el aviso. */
   showHeaderWhenEmpty?: boolean;
 }
@@ -57,6 +59,7 @@ export function DataTable<T>({
   onRowClick,
   rowClassName,
   renderExpanded,
+  renderMobileCard,
   showHeaderWhenEmpty = false,
 }: Props<T>) {
   const t = useT();
@@ -102,7 +105,7 @@ export function DataTable<T>({
             >
               {wrap(
                 row,
-                <div className="space-y-2">
+                renderMobileCard ? renderMobileCard(row) : <div className="space-y-2">
                   {primary && <div className="text-sm font-medium">{primary.cell(row)}</div>}
                   <dl className="space-y-1.5">
                     {rest.map((c) => (
@@ -115,7 +118,7 @@ export function DataTable<T>({
                 </div>,
                 '',
               )}
-              {actions && <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">{actions(row)}</div>}
+              {actions && !renderMobileCard && <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">{actions(row)}</div>}
               {renderExpanded?.(row)}
             </div>
           </li>

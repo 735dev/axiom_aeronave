@@ -12,13 +12,21 @@ interface Props {
   isLoading: boolean;
   /** Listado dentro de un expediente: no repite a qué operación pertenece cada ticket. */
   compact?: boolean;
+  financial?: boolean;
+  expenseConcepts?: Array<{ value: string; label: string }>;
 }
 
 const isOverdue = (ticket: Ticket) =>
   Boolean(ticket.due_at && !ticket.status_is_final && new Date(ticket.due_at) < new Date());
 
-export function TicketsList({ items, isLoading, compact }: Props) {
+export function TicketsList({ items, isLoading, compact, financial, expenseConcepts = [] }: Props) {
   const t = useT();
+  const expenseConcept = (ticket: Ticket) => financial && ticket.type_code === 'expense'
+    ? expenseConcepts.find((option) => option.value === ticket.payload.concept)?.label
+    : undefined;
+  const amountText = (ticket: Ticket) => ticket.type_code === 'expense' && ticket.money
+    ? `${new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(ticket.money.amount)} ${ticket.money.currency}`
+    : undefined;
 
   const columns: Column<Ticket>[] = [
     {
@@ -30,20 +38,26 @@ export function TicketsList({ items, isLoading, compact }: Props) {
     {
       key: 'title',
       header: 'list.col.title',
-      cell: (ticket) => (
-        <div className="min-w-0">
-          <p>{ticket.title}</p>
-          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span className="font-medium">{ticket.type_name}</span>
-            {!compact && ticket.parent_code && (
-              <span className="flex items-center gap-1">
-                <Plane className="h-3 w-3" />
-                {ticket.parent_code}
-              </span>
+      cell: (ticket) => {
+        const concept = expenseConcept(ticket);
+        return (
+          <div className="min-w-0">
+            <p>{concept || ticket.title}</p>
+            {concept && ticket.title !== concept && !ticket.title.startsWith(`${ticket.type_name} · `) && (
+              <p className="text-xs text-muted-foreground">{ticket.title}</p>
             )}
-          </p>
-        </div>
-      ),
+            <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+              <span className="font-medium">{ticket.type_name}</span>
+              {!compact && ticket.parent_code && (
+                <span className="flex items-center gap-1">
+                  <Plane className="h-3 w-3" />
+                  {ticket.parent_code}
+                </span>
+              )}
+            </p>
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -57,12 +71,24 @@ export function TicketsList({ items, isLoading, compact }: Props) {
         );
       },
     },
+    ...(financial ? [{
+      key: 'amount',
+      header: 'list.col.amount',
+      align: 'right' as const,
+      cell: (ticket: Ticket) => ticket.type_code === 'expense' && ticket.money ? (
+        <span className="data whitespace-nowrap text-sm font-medium">
+          {amountText(ticket)}
+        </span>
+      ) : '—',
+    }] : []),
     {
       key: 'assigned',
-      header: 'list.col.assigned',
+      header: financial ? 'tickets.admin.responsible' : 'list.col.assigned',
       cell: (ticket) => (
         <span className="text-muted-foreground">
-          {ticket.assigned_user_name ?? ticket.assigned_role_name ?? '—'}
+          {financial && ticket.type_code === 'expense' ? (
+            <><span className="block text-xs">{t('tickets.admin.registeredBy')}</span>{ticket.created_by}</>
+          ) : ticket.assigned_user_name ?? ticket.assigned_role_name ?? '—'}
         </span>
       ),
     },
@@ -110,12 +136,31 @@ export function TicketsList({ items, isLoading, compact }: Props) {
 
   return (
     <DataTable
-      columns={columns}
+      columns={financial ? columns.filter((column) => column.key !== 'activity' && column.key !== 'updated') : columns}
       rows={items}
       rowKey={(ticket) => ticket.id}
       isLoading={isLoading}
       emptyMessage="tickets.empty"
       rowHref={(ticket) => `/tickets/${ticket.id}`}
+      renderMobileCard={financial ? (ticket) => {
+        const status = shownStatus(ticket, t);
+        return (
+          <div className="space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <span className="data text-xs text-muted-foreground">{ticket.code}</span>
+              <Badge variant={status.color} title={status.hint}>{status.name}</Badge>
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <p className="min-w-0 text-sm font-medium">{expenseConcept(ticket) || ticket.title}</p>
+              {amountText(ticket) && <p className="data shrink-0 text-sm font-semibold">{amountText(ticket)}</p>}
+            </div>
+            <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+              {ticket.type_code === 'expense' ? ticket.created_by : ticket.assigned_user_name ?? ticket.assigned_role_name}
+              {ticket.parent_code && <span className="data">{ticket.parent_code}</span>}
+            </p>
+          </div>
+        );
+      } : undefined}
       rowClassName={(ticket) => (isOverdue(ticket) ? 'border-l-2 border-l-destructive' : undefined)}
       actions={(ticket) => <TableActions detailTo={`/tickets/${ticket.id}`} />}
     />

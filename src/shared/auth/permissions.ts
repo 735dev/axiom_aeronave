@@ -24,10 +24,9 @@ export const PERMISSIONS = {
   auditView: 'audit.view',
   auditExport: 'audit.export',
   analyticsView: 'analytics.view',
-  // El catálogo de permisos es cerrado y vive en el servidor: validar lecturas es editar tickets
-  // (`GET /attachments/pending/` exige `tickets.edit`) y las reglas se administran con los tipos.
-  reviewValidate: 'tickets.edit',
+  reviewValidate: 'review.validate',
   rulesManage: 'ticket_types.manage',
+  reconciliationView: 'reconciliation.view',
   reconciliationClose: 'reconciliation.close',
   operationsRequest: 'operations.request',
   operationsSeal: 'operations.seal',

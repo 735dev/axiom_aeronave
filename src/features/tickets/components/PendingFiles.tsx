@@ -73,9 +73,12 @@ export function PendingFiles({ files, onChange, disabled, scan, titleKey }: Prop
                   />
                 </button>
               ) : (
-                <span className="flex h-16 w-16 items-center justify-center rounded-md border border-border bg-muted">
-                  <Paperclip className="h-5 w-5 text-muted-foreground" />
-                </span>
+                <div className="w-24 space-y-1">
+                  <span className="flex h-16 w-full items-center justify-center rounded-md border border-border bg-muted">
+                    <Paperclip className="h-5 w-5 text-muted-foreground" />
+                  </span>
+                  <p className="truncate text-xs text-muted-foreground" title={file.name}>{file.name}</p>
+                </div>
               )}
               <button
                 type="button"

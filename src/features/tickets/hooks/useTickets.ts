@@ -144,6 +144,7 @@ export function useTicketDetail(id: string | undefined) {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [children, setChildren] = useState<Ticket[]>([]);
   const [isLoading, setLoading] = useState(false);
+  const [failedId, setFailedId] = useState<string>();
   const request = useRef(0);
 
   const load = useCallback(async () => {
@@ -155,6 +156,7 @@ export function useTicketDetail(id: string | undefined) {
       return;
     }
     setLoading(true);
+    setFailedId(undefined);
     const res = await getTicket(id);
     if (revision !== request.current) return;
     if (res.ok) {
@@ -176,6 +178,9 @@ export function useTicketDetail(id: string | undefined) {
       setTicket(res.data);
       setChildren(members);
     } else {
+      setTicket(null);
+      setChildren([]);
+      setFailedId(id);
       notify.fromApiError(res);
     }
     setLoading(false);
@@ -188,7 +193,7 @@ export function useTicketDetail(id: string | undefined) {
   useReloadOnSync(() => void load(), Boolean(id));
 
   const current = ticket?.id === id ? ticket : null;
-  return { ticket: current, children: current ? children : [], isLoading, reload: load };
+  return { ticket: current, children: current ? children : [], isLoading, loadFailed: Boolean(id && failedId === id), reload: load };
 }
 
 /**

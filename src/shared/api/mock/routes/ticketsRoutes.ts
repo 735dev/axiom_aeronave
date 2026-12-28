@@ -1,3 +1,4 @@
+import { crewOwnsField } from '@/features/tickets/utils/stepFields';
 import { Attachment, Decision, Ticket, TicketType } from '@/features/tickets/types/ticket.types';
 import {
   archiveFileName,
@@ -19,6 +20,7 @@ import {
 import { normalizeFields, normalizeStatuses, normalizeSteps, slug } from './ticketSchema';
 import { aircraftIncoherence, alignAircraftLink } from './aircraftCoherence';
 import { currentAuditActor, diffValues, recordAudit } from '../auditDb';
+import { canReadTicket, readableFiles, ticketForViewer } from './ticketVisibility';
 import { routePassengerSearch } from '../passengers';
 import { resolveMoney } from '../money';
 import { computeTotals } from '../totals';
@@ -352,7 +354,8 @@ function createTicket(body: Record<string, unknown>): MockResponse {
     assigned_role_name: role?.name,
     assigned_user_id: assignee?.id,
     assigned_user_name: assignee?.full_name,
-    created_by: String(body.created_by ?? 'Usuario actual'),
+    created_by: currentAuditActor().name,
+    created_by_id: currentAuditActor().id,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     due_at: body.due_at ? String(body.due_at) : undefined,
@@ -407,6 +410,7 @@ function authorize(id: string, body: Record<string, unknown>): MockResponse {
   if (!effectivePermissionsFor(actor.id).includes('tickets.decide_any')) {
     return { status: 403, data: { title: 'errors.forbiddenTitle' } };
   }
+  if (!canReadTicket(ticket)) return notFound();
   const locked = lockedResponse(ticket, 'autorizar');
   if (locked) return locked;
   if (!(ticket.rule_hits ?? []).some((h) => h.action === 'require_authorization')) {
@@ -437,9 +441,21 @@ function updateTicket(id: string, body: Record<string, unknown>): MockResponse {
   if (!type) return notFound();
   const caller = adminState.users.find((user) => user.id === currentAuditActor().id);
   const callerRole = adminState.roles.find((role) => role.id === caller?.role_id)?.code;
-  if (caller && !['superuser', 'executive', 'admin'].includes(callerRole ?? '') &&
+  const adminDutiesOnly = callerRole === 'admin' && ['operation', 'technical_report', 'inac_permit'].includes(ticket.type_code);
+  if (caller && (adminDutiesOnly || !['superuser', 'executive', 'admin'].includes(callerRole ?? '')) &&
       Object.keys(body).some((key) => key !== 'payload' && key !== 'comment')) {
     return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+  }
+  if (caller && adminDutiesOnly && body.payload) {
+    const held = effectivePermissionsFor(caller.id);
+    const changed = Object.entries(body.payload as Record<string, unknown>)
+      .filter(([key, value]) => JSON.stringify(ticket.payload[key]) !== JSON.stringify(value));
+    const mayEdit = held.includes('tickets.edit') || held.includes(`tickets.edit.${ticket.type_code}`);
+    const foreign = changed.some(([key]) => {
+      const field = type.fields.find((item) => item.key === key);
+      return !field || !crewOwnsField(field, type.steps, { role_id: caller.role_id, role_code: callerRole }, (permission) => held.includes(permission));
+    });
+    if (!mayEdit || foreign) return { status: 403, data: { title: 'errors.forbiddenTitle' } };
   }
   const locked = lockedResponse(ticket, 'modificar');
   if (locked) return locked;
@@ -482,6 +498,10 @@ function updateTicket(id: string, body: Record<string, unknown>): MockResponse {
   if (rescheduled) body = { ...body, status_code: 'planned' };
 
   if (body.status_code !== undefined) {
+    const held = effectivePermissionsFor(currentAuditActor().id);
+    if (caller && !["tickets.status", `tickets.status.${ticket.type_code}`, "tickets.correct", `tickets.correct.${ticket.type_code}`].some((code) => held.includes(code))) {
+      return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    }
     const nextStatus = String(body.status_code);
     const target = type.statuses.find((s) => s.code === nextStatus);
     if (!target) return validation('Ese estado no existe para este tipo.');
@@ -932,7 +952,7 @@ function filterTickets(query: URLSearchParams): Ticket[] {
   const to = query.get('to');
   const aircraft = query.get('aircraft');
 
-  let items = ticketState.tickets;
+  let items = ticketState.tickets.filter(canReadTicket);
   if (q) {
     items = items.filter(
       (t) =>
@@ -1031,6 +1051,9 @@ export function routeTickets(
   body: Record<string, unknown>,
 ): MockResponse | null {
   if (path.startsWith('/tickets/')) expireOverdue();
+  const targetId = /^\/tickets\/([^/]+)\//.exec(path)?.[1];
+  const target = ticketState.tickets.find((ticket) => ticket.id === targetId);
+  if (target && !path.endsWith('/authorize/') && !canReadTicket(target)) return notFound();
   if (method === 'get' && path === '/ticket-types/') {
     const onlyActive = query.get('is_active') === 'true';
     const root = query.get('is_root');
@@ -1062,7 +1085,7 @@ export function routeTickets(
         ? { ...ticket, parent_status_code: parent.status_code, parent_status_name: parent.status_name }
         : ticket;
     });
-    return paginate(rows, query);
+    return paginate(rows.map((ticket) => ticketForViewer(ticket, typeOf(ticket.type_code))), query);
   }
   if (method === 'get' && path === '/tickets/totals/') {
     return { status: 200, data: computeTotals(filterTickets(query), typeOf) };
@@ -1101,7 +1124,10 @@ export function routeTickets(
   if (passengerPath) {
     const ticket = ticketState.tickets.find((t) => t.id === passengerPath[1]);
     if (!ticket) return notFound();
+    if (knownCaller && !effectivePermissionsFor(actorId).includes('passengers.view')) return { status: 403, data: { title: 'errors.forbiddenTitle' } };
     if (method === 'get') return { status: 200, data: ticket.passengers ?? [] };
+    const personRole = adminState.roles.find((role) => role.id === adminState.users.find((u) => u.id === actorId)?.role_id);
+    if (personRole?.code === 'admin') return { status: 403, data: { title: 'errors.forbiddenTitle' } };
     // PUT es el verbo del contrato real (reemplazo completo); POST se conserva por compatibilidad.
     if (method === 'post' || method === 'put') {
       const raw = body.passengers;
@@ -1178,11 +1204,12 @@ export function routeTickets(
 
   const attachPath = /^\/tickets\/([^/]+)\/attachments\/$/.exec(path);
   if (method === 'post' && attachPath) return addAttachment(attachPath[1] ?? '', body);
+  if (method === 'get' && attachPath) return target ? { status: 200, data: readableFiles(target) } : notFound();
 
   const downloadPath = /^\/tickets\/([^/]+)\/attachments\/([^/]+)\/download\/$/.exec(path);
   if (method === 'get' && downloadPath) {
     const owner = ticketState.tickets.find((t) => t.id === downloadPath[1]);
-    const file = owner?.files.find((f) => f.id === downloadPath[2]);
+    const file = owner && readableFiles(owner).find((f) => f.id === downloadPath[2]);
     const link = file ? signedLink(file.storage.document_id) : undefined;
     return link ? { status: 200, data: link } : notFound();
   }
@@ -1194,8 +1221,8 @@ export function routeTickets(
 
   // Cola de validación: comprobantes leídos que todavía nadie confirmó.
   if (method === 'get' && path === '/attachments/pending/') {
-    const pending = ticketState.tickets.flatMap((t) =>
-      t.files
+    const pending = ticketState.tickets.filter(canReadTicket).flatMap((t) =>
+      readableFiles(t)
         .filter((f) => f.extraction?.status === 'extracted')
         .map((f) => ({
           ticket_id: t.id,
@@ -1270,7 +1297,7 @@ export function routeTickets(
     const id = ticketDetail[1] ?? '';
     if (method === 'get') {
       const ticket = ticketState.tickets.find((t) => t.id === id);
-      return ticket ? { status: 200, data: ticket } : notFound();
+      return ticket ? { status: 200, data: ticketForViewer(ticket, typeOf(ticket.type_code)) } : notFound();
     }
     if (method === 'patch' || method === 'put') return updateTicket(id, body);
   }

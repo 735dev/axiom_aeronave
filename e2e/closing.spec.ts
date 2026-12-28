@@ -9,6 +9,25 @@ test.beforeAll(async () => {
   w = await createWorld();
 });
 
+test('el listado muestra tickets de trabajo y permite consultar el vuelo asociado', async ({ page }) => {
+  await login(page, 'super@transvalor.com');
+  const table = page.getByRole('table');
+  await expect(table).toBeVisible();
+  const codes = await table.locator('tbody tr td:first-child').allTextContents();
+  expect(codes.length).toBeGreaterThan(0);
+  expect(codes.every((code) => code.trim().startsWith('TK-'))).toBe(true);
+  await expect(page.getByRole('button', { name: 'Operación aérea', exact: true })).toHaveCount(0);
+
+  await page.goto('/tickets?tipo=operation');
+  await expect(page).toHaveURL(/\/tickets$/);
+  await page.getByRole('searchbox').fill(w.openExpenseCode);
+  await table.getByText(w.openExpenseCode, { exact: true }).click();
+  const flight = page.locator(`main a[href="/tickets/${w.operationId}"]`).filter({ visible: true }).first();
+  await expect(flight).toBeVisible();
+  await flight.click();
+  await expect(page).toHaveURL(new RegExp(`/tickets/${w.operationId}$`));
+});
+
 test('Administración carga su firma y ve por qué la operación abierta no se puede cerrar', async ({
   page,
 }) => {
@@ -24,6 +43,8 @@ test('Administración carga su firma y ve por qué la operación abierta no se p
   await page.goto(`/tickets/${w.operationId}`);
   const panel = page.getByTestId('closing-panel');
   await expect(panel).toBeVisible();
+  await expect(panel.getByTestId('closing-progress-row').first()).toBeHidden();
+  await panel.getByRole('button', { name: /Avance y cierre/ }).click();
   await expect(panel.getByTestId('closing-progress-row').first()).toBeVisible();
 
   const blockers = page.getByTestId('closing-blockers');
