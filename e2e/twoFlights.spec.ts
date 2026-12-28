@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { Api, login, REAL } from './support/world';
+import { Api, login, pickOnWheel, REAL } from './support/world';
 
 test.skip(!REAL, 'La disponibilidad del avión la decide el servidor');
 
@@ -31,9 +31,12 @@ async function moment(page: Page, index: number, day: number, hour: string) {
     .first()
     .click();
   const [h, m] = hour.split(':') as [string, string];
-  await panel.getByRole('listbox', { name: 'Hora' }).getByRole('option', { name: h, exact: true }).click();
-  await panel.getByRole('listbox', { name: 'Minuto' }).getByRole('option', { name: m, exact: true }).click();
+  await pickOnWheel(panel, 'Hora', h);
+  await pickOnWheel(panel, 'Minuto', m);
   await panel.getByRole('button', { name: 'Listo', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Fecha y hora', exact: true }).nth(index),
+  ).toContainText(hour);
 }
 
 async function newFlight(page: Page, client: string, conditions: string[]) {

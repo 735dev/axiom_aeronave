@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent, type WheelEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent, type WheelEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { useAppSelector } from '@/shared/store/hooks';
@@ -659,6 +659,9 @@ const WHEEL_PAD = 2;
 const WHEEL_STEP = 24;
 /** A delta this large is one mouse-wheel notch: one row. */
 const WHEEL_NOTCH = 50;
+/** Pixels a finger may drift and still be a tap. */
+const TAP_SLOP = 10;
+const HOURS = Array.from({ length: 24 }, (_, index) => index);
 
 function WheelColumn({
   values,
@@ -781,6 +784,23 @@ function WheelColumn({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  /** Row under the finger when it went down. It wins even if the list moves before it lifts. */
+  const pressed = useRef<{ item: number; x: number; y: number } | null>(null);
+
+  const choose = (item: number) => {
+    const el = ref.current;
+    const idx = values.indexOf(item);
+    if (!el || idx < 0 || disabledValues?.has(item)) return;
+    if (timer.current) window.clearTimeout(timer.current);
+    aimed.current = idx;
+    skipSync.current = true;
+    el.scrollTo({ top: idx * WHEEL_ITEM, behavior: 'smooth' });
+    emit(item);
+    window.setTimeout(() => {
+      skipSync.current = false;
+    }, 180);
+  };
+
   const endDrag = () => {
     dragging.current = false;
     if (timer.current) window.clearTimeout(timer.current);
@@ -811,8 +831,17 @@ function WheelColumn({
           moved.current = false;
           aimed.current = null;
         }}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerUp={(event) => {
+          endDrag();
+          const tap = pressed.current;
+          pressed.current = null;
+          if (!tap || moved.current) return;
+          if (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= TAP_SLOP) choose(tap.item);
+        }}
+        onPointerCancel={() => {
+          pressed.current = null;
+          endDrag();
+        }}
         onTouchStart={() => {
           dragging.current = true;
           moved.current = false;
@@ -842,20 +871,12 @@ function WheelColumn({
               role="option"
               aria-selected={selected}
               aria-disabled={blocked || undefined}
-              onClick={() => {
-                if (blocked || moved.current) return;
-                const idx = values.indexOf(item);
-                const el = ref.current;
-                if (el && idx >= 0) {
-                  if (timer.current) window.clearTimeout(timer.current);
-                  aimed.current = idx;
-                  skipSync.current = true;
-                  el.scrollTo({ top: idx * WHEEL_ITEM, behavior: 'smooth' });
-                  emit(item);
-                  window.setTimeout(() => {
-                    skipSync.current = false;
-                  }, 180);
-                }
+              onPointerDown={(event) => {
+                pressed.current = { item, x: event.clientX, y: event.clientY };
+              }}
+              onClick={(event) => {
+                // Lector de pantalla o teclado: sin puntero no hubo `pointerup`.
+                if (event.detail === 0) choose(item);
               }}
               className={cn(
                 'flex w-full snap-center items-center justify-center text-xl tabular-nums tracking-wide select-none',
@@ -900,8 +921,10 @@ function TimePanel({
     const offset = hour * 60 + minute;
     return checkingAvailability || (floor !== null && offset <= floor) || Boolean(busyMinutes?.has(offset));
   };
-  const minutes = minuteChoices(minuteStep, selection % 60);
-  const hours = Array.from({ length: 24 }, (_, index) => index);
+  // Listas estables: una nueva en cada render devolvería la rueda a su sitio en pleno gesto.
+  const minuteNow = selection % 60;
+  const minutes = useMemo(() => minuteChoices(minuteStep, minuteNow), [minuteStep, minuteNow]);
+  const hours = HOURS;
   const available = hours.flatMap((hour) => minutes.filter((minute) => !blockedAt(hour, minute)).map((minute) => hour * 60 + minute));
   // When the previous time is occupied, start at the next free minute. An entirely
   // occupied day keeps the controls disabled without committing an arbitrary time.

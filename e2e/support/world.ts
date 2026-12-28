@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Locator } from '@playwright/test';
 import { deflateSync } from 'zlib';
 
 /**
@@ -280,7 +280,7 @@ function classify(extraction: {
   return out;
 }
 
-async function openNewExpenseDialog(page: Page, operationId: string) {
+export async function openNewExpenseDialog(page: Page, operationId: string) {
   await page.goto(`/tickets/${operationId}`);
   await page.getByRole('button', { name: 'Registrar gasto', exact: true }).click();
 }
@@ -339,6 +339,22 @@ export async function attachReceiptWith(
     await page.getByRole('dialog').getByRole('button', { name: 'Cancelar', exact: true }).click();
   }
   throw new Error(`el lector real no devolvió una lectura "${want}" en 60 fotos distintas`);
+}
+
+/** Toca una fila de la rueda de hora como una persona: la acerca, espera que pare y la toca. */
+export async function pickOnWheel(scope: Locator, list: string, value: string) {
+  const row = scope
+    .getByRole('listbox', { name: list })
+    .getByRole('option', { name: value, exact: true });
+  await row.scrollIntoViewIfNeeded();
+  let last = NaN;
+  await expect(async () => {
+    const y = (await row.boundingBox())?.y ?? NaN;
+    const still = y === last;
+    last = y;
+    expect(still).toBe(true);
+  }).toPass({ intervals: [150] });
+  await row.click();
 }
 
 /** Elige en una lista de la consola de validación por el nombre que ve la persona. */
