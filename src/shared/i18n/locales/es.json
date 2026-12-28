@@ -163,6 +163,18 @@
     }
   },
   "auth": {
+    "password": {
+      "title": "Cambiar contraseña",
+      "current": "Contraseña actual",
+      "new": "Contraseña nueva",
+      "repeat": "Repite la contraseña nueva",
+      "submit": "Guardar contraseña",
+      "done": "Contraseña actualizada",
+      "mismatch": "Las contraseñas no coinciden.",
+      "pendingTitle": "Crea tu contraseña",
+      "pendingHint": "Entraste con una contraseña temporal. Cámbiala para continuar.",
+      "leave": "Salir"
+    },
     "login": {
       "title": "Control de Operaciones Aéreas",
       "subtitle": "Ingresa con tu usuario asignado",
@@ -437,6 +449,15 @@
     "scopesShort": "tipos"
   },
   "tickets": {
+    "reassign": {
+      "action": "Reasignar",
+      "title": "Cambiar responsable",
+      "hint": "Solo aparecen las personas que pueden abrir este ticket.",
+      "person": "Persona responsable",
+      "role": "Sin persona: queda el rol",
+      "nobody": "Sin responsable",
+      "done": "Responsable actualizado"
+    },
     "assigneeBlind": "El responsable no puede ver este ticket. Asígnalo a otra persona o revisa los permisos de su rol.",
     "formats": {
       "title": "Formatos",

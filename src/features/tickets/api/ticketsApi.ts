@@ -56,6 +56,8 @@ export interface UpdateTicketPayload {
   status_code?: string;
   payload?: Record<string, unknown>;
   assigned_role_id?: string;
+  /** `null` lo deja en manos del rol responsable. */
+  assigned_user_id?: string | null;
   comment?: string;
   client_id?: string | null;
 }
@@ -131,6 +133,23 @@ export async function updateTicket(
     const body = res.data;
     if (isSuccessfully(res.status, body, 'id')) return { ok: true, data: body };
     return handleMessageAxios(body);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
+export interface Assignee {
+  id: string;
+  full_name: string;
+  role_name: string;
+}
+
+/** Personas activas que pueden abrir el ticket. */
+export async function getAssignees(ticketId: string): Promise<ApiResult<Assignee[]>> {
+  try {
+    const res = await apiAxios.get({ url: `/tickets/${ticketId}/assignees/` });
+    if (isSuccessfully(res.status)) return { ok: true, data: res.data };
+    return handleMessageAxios(res.data);
   } catch (e) {
     return handleErrorAxios(e as never);
   }

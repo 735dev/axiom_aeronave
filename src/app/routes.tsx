@@ -27,6 +27,9 @@ const TicketDetailPage = lazy(() =>
 const CatalogsRoute = lazy(() =>
   import('@/app/pages/CatalogsRoute').then((m) => ({ default: m.CatalogsRoute })),
 );
+const NewPasswordPage = lazy(() =>
+  import('@/features/auth/pages/NewPasswordPage').then((m) => ({ default: m.NewPasswordPage })),
+);
 const ProfilePage = lazy(() =>
   import('@/features/auth/pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
 );
@@ -78,6 +81,7 @@ export function AppRoutes() {
     <Suspense fallback={null}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/clave" element={<NewPasswordPage />} />
 
         <Route
           path="/tickets/:id/formatos"

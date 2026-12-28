@@ -1120,6 +1120,23 @@ export function routeTickets(
   );
   if (paxSearch) return paxSearch;
 
+  const assigneesPath = /^\/tickets\/([^/]+)\/assignees\/$/.exec(path);
+  if (method === 'get' && assigneesPath) {
+    const ticket = ticketState.tickets.find((t) => t.id === assigneesPath[1]);
+    if (!ticket) return notFound();
+    const allows = (userId: string, base: string) =>
+      effectivePermissionsFor(userId).some(
+        (code) => code === base || code === `${base}.${ticket.type_code}`,
+      );
+    if (knownCaller && !allows(actorId, 'tickets.correct'))
+      return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    const people = adminState.users.filter((u) => u.is_active && allows(u.id, 'tickets.view'));
+    return {
+      status: 200,
+      data: people.map(({ id, full_name, role_name }) => ({ id, full_name, role_name })),
+    };
+  }
+
   const passengerPath = /^\/tickets\/([^/]+)\/passengers\/$/.exec(path);
   if (passengerPath) {
     const ticket = ticketState.tickets.find((t) => t.id === passengerPath[1]);

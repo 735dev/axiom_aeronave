@@ -144,6 +144,11 @@ function dispatchMockRequest(req: MockRequest): MockResponse {
 
   if (method === 'get' && path === '/auth/me/') return handleSession(req.token);
   if (method === 'post' && path === '/auth/login/') return handleLogin(body);
+  // La demostración no guarda claves: acepta el cambio y conserva la sesión.
+  if (method === 'post' && path === '/auth/password/')
+    return req.token
+      ? { status: 200, data: { token: req.token } }
+      : { status: 401, data: { title: 'errors.unauthorizedTitle' } };
   if (method === 'post' && path === '/auth/logout/') return { status: 204, data: null };
 
   if (actorAccount) {

@@ -14,6 +14,7 @@ import { OpenAttachment } from '../components/OpenAttachment';
 import { scansReceipts } from '../utils/prepareFile';
 import { PassengersPanel } from '../components/PassengersPanel';
 import { ClientSelect } from '../components/ClientSelect';
+import { ReassignDialog } from '../components/ReassignDialog';
 import { InvoicePanel } from '@/features/invoices/components/InvoicePanel';
 import { ReminderButton } from '@/features/calendar/components/ReminderButton';
 import { RouteSummary } from '../components/RouteSummary';
@@ -698,6 +699,7 @@ export function TicketDetailPage() {
                 {t('tickets.assigneeBlind')}
               </span>
             )}
+            {mayCorrect && <ReassignDialog ticket={ticket} onSaved={() => void reload()} />}
             {ticket.relations.filter((r) => !limitedFlightView || r.kind !== 'airport').map((r) => (
               <span key={r.id} className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Plane className="h-3 w-3" />

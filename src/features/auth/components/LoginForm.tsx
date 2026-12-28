@@ -16,7 +16,7 @@ export function LoginForm() {
   const { signIn: persistSession } = useAuth();
   const methods = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: 'piloto@transvalor.com', password: 'demo1234' },
+    defaultValues: { email: '', password: '' },
   });
 
   const onSubmit = async (input: LoginInput) => {

@@ -5,7 +5,9 @@ import { useCan } from '@/shared/hooks/useCan';
 
 export function RequireAuth({ children }: { children?: ReactNode }) {
   const isAuth = useAppSelector((s) => s.auth.isAuthenticated);
+  const pending = useAppSelector((s) => s.auth.user?.must_change_password);
   if (!isAuth) return <Navigate to="/login" replace />;
+  if (pending) return <Navigate to="/clave" replace />;
   return <>{children ?? <Outlet />}</>;
 }
 

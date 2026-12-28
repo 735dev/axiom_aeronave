@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test';
+import { Api } from './support/world';
+
+test('quien entra con una clave temporal la cambia antes de ver nada', async ({ page }) => {
+  test.skip(process.env.E2E_REAL !== '1', 'La clave temporal la emite el servidor');
+  const su = await Api.as('super@transvalor.com');
+  const roles = (await su.get('/roles/?limit=50')).data.data as { id: string; code: string }[];
+  const email = `clave-${Date.now()}@transvalor.com`;
+  const created = await su.post('/users/', {
+    email,
+    full_name: 'Copiloto de prueba',
+    role_id: roles.find((role) => role.code === 'copilot')!.id,
+  });
+  const issued = await su.post(`/users/${created.data.id}/reset-password/`);
+  const temporary = issued.data.temporary_password as string;
+
+  const enter = async (password: string) => {
+    await page.goto('/login');
+    await expect(page.locator('input[name="password"]')).toHaveValue('');
+    await page.locator('input[name="email"]').fill(email);
+    await page.locator('input[name="password"]').fill(password);
+    await page.getByRole('button', { name: 'Entrar' }).click();
+  };
+
+  await enter(temporary);
+  await page.waitForURL('**/clave');
+  await page.goto('/tickets');
+  await page.waitForURL('**/clave');
+  await page.screenshot({ path: test.info().outputPath('clave.png') });
+
+  const fresh = 'una-clave-nueva-2026';
+  await page.locator('input[name="current_password"]').fill(temporary);
+  await page.locator('input[name="new_password"]').fill(fresh);
+  await page.locator('input[name="repeat_password"]').fill('otra-cosa-distinta');
+  await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+  await expect(page.getByText('Las contraseñas no coinciden.')).toBeVisible();
+  await page.locator('input[name="repeat_password"]').fill(fresh);
+  await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+  await page.waitForURL('**/tickets');
+  await expect(page.getByRole('link', { name: 'Tickets' }).first()).toBeVisible();
+
+  await page.evaluate(() => localStorage.clear());
+  await enter(fresh);
+  await page.waitForURL('**/tickets');
+});

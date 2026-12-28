@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui
 import { Badge } from '@/shared/components/ui/badge';
 import { useT } from '@/shared/hooks/useT';
 import { useAuth } from '@/shared/hooks/useAuth';
+import { PasswordForm } from '../components/PasswordForm';
 import { SignatureCard } from '../components/SignatureCard';
 
 export function ProfilePage() {
@@ -60,6 +61,17 @@ export function ProfilePage() {
       </Card>
 
       <SignatureCard />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm uppercase tracking-wide text-muted-foreground">
+            {t('auth.password.title')}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="max-w-sm">
+          <PasswordForm />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

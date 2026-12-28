@@ -163,6 +163,18 @@
     }
   },
   "auth": {
+    "password": {
+      "title": "Change password",
+      "current": "Current password",
+      "new": "New password",
+      "repeat": "Repeat the new password",
+      "submit": "Save password",
+      "done": "Password updated",
+      "mismatch": "The passwords do not match.",
+      "pendingTitle": "Create your password",
+      "pendingHint": "You signed in with a temporary password. Change it to continue.",
+      "leave": "Sign out"
+    },
     "login": {
       "title": "Flight Operations Control",
       "subtitle": "Sign in with your assigned user",
@@ -437,6 +449,15 @@
     "scopesShort": "types"
   },
   "tickets": {
+    "reassign": {
+      "action": "Reassign",
+      "title": "Change the person responsible",
+      "hint": "Only people who can open this ticket are listed.",
+      "person": "Person responsible",
+      "role": "No person: it stays with the role",
+      "nobody": "Nobody",
+      "done": "Person responsible updated"
+    },
     "assigneeBlind": "The person responsible cannot open this ticket. Assign someone else or review their role permissions.",
     "formats": {
       "title": "Forms",
