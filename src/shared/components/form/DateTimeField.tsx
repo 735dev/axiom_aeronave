@@ -679,6 +679,8 @@ function WheelColumn({
   const skipSync = useRef(false);
   const timer = useRef<number | null>(null);
   const lastEmitted = useRef(value);
+  /** Row chosen by tap or wheel. Until the scroll gets there, its position says nothing. */
+  const aimed = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -699,7 +701,9 @@ function WheelColumn({
   const settle = () => {
     const el = ref.current;
     if (!el || dragging.current) return;
-    let idx = Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / WHEEL_ITEM)));
+    let idx =
+      aimed.current ??
+      Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / WHEEL_ITEM)));
     let next = values[idx];
     if (next === undefined) return;
     if (disabledValues?.has(next)) {
@@ -714,6 +718,8 @@ function WheelColumn({
     skipSync.current = true;
     if (Math.abs(el.scrollTop - target) > 1) {
       el.scrollTo({ top: target, behavior: 'smooth' });
+    } else {
+      aimed.current = null;
     }
     emit(next);
     window.setTimeout(() => {
@@ -763,7 +769,7 @@ function WheelColumn({
       }
       const target = list[next];
       if (next === idx || target === undefined) return;
-      moved.current = true;
+      aimed.current = next;
       skipSync.current = true;
       el.scrollTo({ top: next * WHEEL_ITEM, behavior: 'smooth' });
       send(target);
@@ -803,17 +809,18 @@ function WheelColumn({
         onPointerDown={() => {
           dragging.current = true;
           moved.current = false;
+          aimed.current = null;
         }}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onTouchStart={() => {
           dragging.current = true;
           moved.current = false;
+          aimed.current = null;
         }}
         onTouchEnd={endDrag}
         onTouchCancel={endDrag}
         onScroll={() => {
-          moved.current = true;
           if (dragging.current) return;
           if (timer.current) window.clearTimeout(timer.current);
           timer.current = window.setTimeout(settle, 80);
@@ -840,6 +847,8 @@ function WheelColumn({
                 const idx = values.indexOf(item);
                 const el = ref.current;
                 if (el && idx >= 0) {
+                  if (timer.current) window.clearTimeout(timer.current);
+                  aimed.current = idx;
                   skipSync.current = true;
                   el.scrollTo({ top: idx * WHEEL_ITEM, behavior: 'smooth' });
                   emit(item);
