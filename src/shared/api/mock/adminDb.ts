@@ -307,7 +307,7 @@ export const roles: Role[] = [
     id: 'r-6',
     code: 'admin',
     name: 'Administración',
-    description: 'Cierra la operación cuando el trabajo y las firmas están listos.',
+    description: 'Valida comprobantes, verifica y rinde los gastos, factura y concilia el mes.',
     is_system: false,
     is_active: true,
     permissions: [
