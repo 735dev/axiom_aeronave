@@ -30,7 +30,7 @@ export function BackLink({ fallback, label, className }: BackLinkProps) {
       type="button"
       onClick={goBack}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full py-1 pr-3 text-sm font-medium text-muted-foreground transition-colors duration-200 ease-apple hover:text-foreground',
+        'tap inline-flex items-center gap-1.5 rounded-full py-1 pr-3 text-sm font-medium text-muted-foreground transition-colors duration-200 ease-apple hover:text-foreground',
         className,
       )}
     >

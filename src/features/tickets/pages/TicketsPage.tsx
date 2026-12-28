@@ -14,6 +14,7 @@ import { formatDate } from '@/shared/utils/formatters';
 import { NewTicketDialog } from '../components/NewTicketDialog';
 import { PaginatedComplete } from '@/shared/components/pagination/PaginatedComplete';
 import { Button } from '@/shared/components/ui/button';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useCan } from '@/shared/hooks/useCan';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { useT } from '@/shared/hooks/useT';
@@ -25,6 +26,7 @@ export function TicketsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const admin = user?.role_code === 'admin';
+  const isDesktop = useMediaQuery('(min-width: 768px)');
   const [creating, setCreating] = useState(false);
 
   // Los expedientes raíz del vuelo se consultan desde sus tickets asociados.
@@ -112,7 +114,7 @@ export function TicketsPage() {
 
       <TicketFilters
         types={types}
-        simplified={admin}
+        simplified={admin || !isDesktop}
         search={tickets.search}
         filters={tickets.filters}
         onSearch={tickets.setSearch}

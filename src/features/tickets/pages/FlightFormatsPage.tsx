@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { Printer } from 'lucide-react';
+import { Maximize2, Minimize2, Printer } from 'lucide-react';
 import { getClosingSummary } from '../api/closingApi';
 import { getPassengers } from '../api/ticketsApi';
 import {
@@ -23,6 +23,9 @@ import { useT } from '@/shared/hooks/useT';
 
 const FORMATS = ['air', 'ground', 'expenses'] as const;
 type Format = (typeof FORMATS)[number];
+
+/** Ancho de la hoja carta en píxeles CSS. */
+const SHEET_WIDTH = 816;
 
 function useLabel(catalog: CatalogKey): (value: unknown) => string {
   const options = useCatalogOptions(catalog);
@@ -50,6 +53,19 @@ export function FlightFormatsPage() {
   const fboService = useLabel('fbo_services');
   const seesPeople = can(PERMISSIONS.passengersView);
   const [people, setPeople] = useState<Passenger[] | null>(null);
+
+  const desk = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(1);
+  const [enlarged, setEnlarged] = useState(false);
+
+  // En el teléfono la hoja se reduce hasta caber entera; al imprimir conserva su tamaño.
+  useEffect(() => {
+    const element = desk.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setFit(Math.min(1, element.clientWidth / SHEET_WIDTH)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -114,7 +130,7 @@ export function FlightFormatsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-muted/40 print:bg-white">
+    <div ref={desk} className="min-h-screen bg-muted/40 print:bg-white">
       <style>{'@page { size: letter; margin: 10mm; }'}</style>
       <div className="mx-auto flex max-w-[8.5in] flex-wrap items-center gap-2 p-4 print:hidden">
         <BackLink fallback={`/tickets/${id}`} />
@@ -135,6 +151,12 @@ export function FlightFormatsPage() {
           <Printer className="h-4 w-4" />
           {t('tickets.formats.print')}
         </Button>
+        {fit < 1 && (
+          <Button size="sm" variant="outline" onClick={() => setEnlarged((value) => !value)}>
+            {enlarged ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            {t(enlarged ? 'tickets.formats.fit' : 'tickets.formats.enlarge')}
+          </Button>
+        )}
         {chosen === 'expenses' && user?.sees_full_ticket === false && (
           <p className="w-full text-sm text-muted-foreground">{t('tickets.formats.partial')}</p>
         )}
@@ -147,7 +169,10 @@ export function FlightFormatsPage() {
         <p className="p-6 text-center text-sm text-muted-foreground">{t('common.loading')}</p>
       ) : (
         <div className="overflow-x-auto pb-6 print:overflow-visible print:p-0">
-          <div className="mx-auto w-[8.5in] bg-white p-[10mm] font-sans text-[10px] leading-snug text-black shadow print:w-full print:p-0 print:shadow-none [print-color-adjust:exact]">
+          <div
+            style={{ '--sheet-zoom': enlarged ? 1 : fit } as CSSProperties}
+            className="mx-auto w-[8.5in] [zoom:var(--sheet-zoom)] print:[zoom:1] bg-white p-[10mm] font-sans text-[10px] leading-snug text-black shadow print:w-full print:p-0 print:shadow-none [print-color-adjust:exact]"
+          >
             {paper()}
           </div>
         </div>

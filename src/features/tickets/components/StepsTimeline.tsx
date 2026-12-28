@@ -610,7 +610,7 @@ export function StepsTimeline({
             {active?.requires_signature ? (
               <div className="space-y-3 text-sm">
                 <p>{t('tickets.report.signatureHelp')}</p>
-                {signatureAvailable === false && <p className="text-warning">{t('closing.reasonNoSignature')} <Link to="/perfil" className="text-primary underline">{t('closing.goToProfile')}</Link></p>}
+                {signatureAvailable === false && <p className="text-warning">{t('closing.reasonNoSignature')} <Link to="/perfil" className="tap text-primary underline">{t('closing.goToProfile')}</Link></p>}
               </div>
             ) : (
               <>

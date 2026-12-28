@@ -42,7 +42,7 @@ interface Props {
   busyDays?: ReadonlySet<string>;
   /** Occupied minutes since midnight on the related day (0–1439). */
   busyMinutes?: ReadonlySet<number>;
-  /** `YYYY-MM-DD`. Days before this are hidden and cannot be chosen. */
+  /** `YYYY-MM-DD`. Days before this are shown in gray and cannot be chosen. */
   earliest?: string;
   /** `HH:MM`. Times at or before this stay disabled. */
   earliestTime?: string;
@@ -272,7 +272,7 @@ function TextButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={cn('text-xs font-medium text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40', className)}
+      className={cn('-mx-2 min-h-11 px-2 text-sm font-medium text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40', className)}
     >
       {children}
     </button>
@@ -442,7 +442,9 @@ function DayPanel({
         <div className="grid grid-cols-3 gap-1">
           {monthLabels(locale).map((label, monthIndex) =>
             monthIsPast(cursor.year, monthIndex) ? (
-              <span key={label} className="h-11" />
+              <span key={label} className="flex h-11 items-center justify-center text-xs capitalize text-muted-foreground/50">
+                {label}
+              </span>
             ) : (
               <button
                 key={label}
@@ -488,15 +490,19 @@ function DayPanel({
           const key = formatIsoDate(date);
           const isSelected = selectedVisible ? sameDay(date, selectedVisible) : false;
           const busy = busyDays?.has(key) ?? false;
-          if (earliest && key < earliest) return <span key={key} className="h-8" />;
+          const past = Boolean(earliest && key < earliest);
           return (
             <button
               key={key}
               type="button"
+              disabled={past}
               onClick={() => onPick(date)}
               title={busy ? occupied : undefined}
               aria-label={busy ? `${date.getDate()}, ${occupied}` : undefined}
-              className={cellClass(isSelected, !inMonth, busy)}
+              className={cn(
+                cellClass(isSelected, !inMonth, busy && !past),
+                past && 'cursor-not-allowed text-muted-foreground/50 hover:bg-transparent',
+              )}
             >
               {date.getDate()}
             </button>

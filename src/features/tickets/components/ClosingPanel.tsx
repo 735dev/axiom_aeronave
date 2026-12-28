@@ -227,7 +227,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
           {condensed ? t('tickets.admin.expenseTitle', { count: summary.expenses.length }) : t('closing.overview')}
           {related && (
             <>
-              <Link to={`/tickets/${ticket.id}`} className="data text-primary hover:underline">
+              <Link to={`/tickets/${ticket.id}`} className="tap data text-primary hover:underline">
                 {ticket.code}
               </Link>
               <Badge variant={ticket.status_color}>{ticket.status_name}</Badge>
@@ -275,7 +275,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
                   <li key={row.ticket_id} className={cn('space-y-2 rounded-lg border border-border p-3', !row.counts && 'text-muted-foreground', row.ticket_id === relatedTicketId && 'bg-primary/10', limitExpenses && index >= 4 && row.ticket_id !== relatedTicketId && 'hidden print:block')}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <Link to={`/tickets/${row.ticket_id}`} aria-current={row.ticket_id === relatedTicketId ? 'page' : undefined} className="data text-sm font-medium text-primary hover:underline">{row.code}</Link>
+                        <Link to={`/tickets/${row.ticket_id}`} aria-current={row.ticket_id === relatedTicketId ? 'page' : undefined} className="tap data text-sm font-medium text-primary hover:underline">{row.code}</Link>
                         <p className="text-sm">{row.concept}</p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -527,7 +527,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
                         {state === 'mine' && !sg.has_signature && (
                           <p className="text-xs text-warning">
                             {t('closing.reasonNoSignature')}{' '}
-                            <Link to="/perfil" className="text-primary hover:underline">
+                            <Link to="/perfil" className="tap text-primary hover:underline">
                               {t('closing.goToProfile')}
                             </Link>
                           </p>
@@ -574,7 +574,7 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
                       {b.ticket_id !== ticket.id && (
                         <Link
                           to={`/tickets/${b.ticket_id}`}
-                          className="data text-primary hover:underline"
+                          className="tap data text-primary hover:underline"
                         >
                           {b.ticket_code}
                         </Link>

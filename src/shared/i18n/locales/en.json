@@ -472,6 +472,8 @@
     "assigneeBlind": "The person responsible cannot open this ticket. Assign someone else or review their role permissions.",
     "formats": {
       "title": "Forms",
+      "enlarge": "Enlarge",
+      "fit": "Fit to width",
       "air": "Air operations",
       "ground": "Ground operations",
       "expenses": "Trip expenses",

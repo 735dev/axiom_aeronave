@@ -19,14 +19,45 @@ interface Props {
 const isOverdue = (ticket: Ticket) =>
   Boolean(ticket.due_at && !ticket.status_is_final && new Date(ticket.due_at) < new Date());
 
+const hasActivity = (ticket: Ticket) =>
+  ticket.children_count > 0 || ticket.attachments > 0 || ticket.comments.length > 0 || isOverdue(ticket);
+
 export function TicketsList({ items, isLoading, compact, financial, expenseConcepts = [] }: Props) {
   const t = useT();
-  const expenseConcept = (ticket: Ticket) => financial && ticket.type_code === 'expense'
+  const expenseConcept = (ticket: Ticket) => ticket.type_code === 'expense'
     ? expenseConcepts.find((option) => option.value === ticket.payload.concept)?.label
     : undefined;
   const amountText = (ticket: Ticket) => ticket.type_code === 'expense' && ticket.money
     ? `${new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(ticket.money.amount)} ${ticket.money.currency}`
     : undefined;
+
+  const activity = (ticket: Ticket) => (
+    <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:justify-start">
+      {ticket.children_count > 0 && (
+        <span>
+          {ticket.children_count} {t('tickets.childrenShort')}
+        </span>
+      )}
+      {ticket.attachments > 0 && (
+        <span className="flex items-center gap-1">
+          <Paperclip className="h-3 w-3" />
+          {ticket.attachments}
+        </span>
+      )}
+      {ticket.comments.length > 0 && (
+        <span className="flex items-center gap-1">
+          <MessageSquare className="h-3 w-3" />
+          {ticket.comments.length}
+        </span>
+      )}
+      {isOverdue(ticket) && (
+        <span className="flex items-center gap-1 text-red-600 dark:text-red-400">
+          <AlertTriangle className="h-3 w-3" />
+          {t('tickets.overdue')}
+        </span>
+      )}
+    </span>
+  );
 
   const columns: Column<Ticket>[] = [
     {
@@ -95,33 +126,7 @@ export function TicketsList({ items, isLoading, compact, financial, expenseConce
     {
       key: 'activity',
       header: 'list.col.activity',
-      cell: (ticket) => (
-        <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:justify-start">
-          {ticket.children_count > 0 && (
-            <span>
-              {ticket.children_count} {t('tickets.childrenShort')}
-            </span>
-          )}
-          {ticket.attachments > 0 && (
-            <span className="flex items-center gap-1">
-              <Paperclip className="h-3 w-3" />
-              {ticket.attachments}
-            </span>
-          )}
-          {ticket.comments.length > 0 && (
-            <span className="flex items-center gap-1">
-              <MessageSquare className="h-3 w-3" />
-              {ticket.comments.length}
-            </span>
-          )}
-          {isOverdue(ticket) && (
-            <span className="flex items-center gap-1 text-red-600 dark:text-red-400">
-              <AlertTriangle className="h-3 w-3" />
-              {t('tickets.overdue')}
-            </span>
-          )}
-        </span>
-      ),
+      cell: activity,
     },
     {
       key: 'updated',
@@ -142,7 +147,7 @@ export function TicketsList({ items, isLoading, compact, financial, expenseConce
       isLoading={isLoading}
       emptyMessage="tickets.empty"
       rowHref={(ticket) => `/tickets/${ticket.id}`}
-      renderMobileCard={financial ? (ticket) => {
+      renderMobileCard={(ticket) => {
         const status = shownStatus(ticket, t);
         return (
           <div className="space-y-2">
@@ -155,12 +160,14 @@ export function TicketsList({ items, isLoading, compact, financial, expenseConce
               {amountText(ticket) && <p className="data shrink-0 text-sm font-semibold">{amountText(ticket)}</p>}
             </div>
             <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+              {!expenseConcept(ticket) && !ticket.title.startsWith(ticket.type_name) && <span className="font-medium">{ticket.type_name}</span>}
               {ticket.type_code === 'expense' ? ticket.created_by : ticket.assigned_user_name ?? ticket.assigned_role_name}
-              {ticket.parent_code && <span className="data">{ticket.parent_code}</span>}
+              {!compact && ticket.parent_code && <span className="data">{ticket.parent_code}</span>}
             </p>
+            {!financial && hasActivity(ticket) && activity(ticket)}
           </div>
         );
-      } : undefined}
+      }}
       rowClassName={(ticket) => (isOverdue(ticket) ? 'border-l-2 border-l-destructive' : undefined)}
       actions={(ticket) => <TableActions detailTo={`/tickets/${ticket.id}`} />}
     />

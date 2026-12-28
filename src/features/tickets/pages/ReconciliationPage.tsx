@@ -196,7 +196,7 @@ export function ReconciliationPage() {
       header: 'listData.csv.code',
       primary: true,
       cell: (r) => (
-        <Link to={`/tickets/${r.ticket_id}`} className="data text-sm text-primary hover:underline">
+        <Link to={`/tickets/${r.ticket_id}`} className="tap data text-sm text-primary hover:underline">
           {r.code}
         </Link>
       ),

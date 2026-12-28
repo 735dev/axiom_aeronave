@@ -88,7 +88,7 @@ export function TicketDetailPage() {
   const seesAll = user?.sees_full_ticket !== false;
   const canActForOthers = can(PERMISSIONS.ticketsDecideAny);
   const { ticket, children, loadFailed, reload: reloadTicket } = useTicketDetail(id);
-  const { options: expenseConcepts } = useCatalogLoad(ticket?.type_code === 'expense' ? 'expense_concepts' : undefined);
+  const { options: expenseConcepts } = useCatalogLoad(ticket?.type_code === 'expense' || ticket?.type_is_root ? 'expense_concepts' : undefined);
   const { options: suppliers } = useCatalogLoad(ticket?.type_code === 'expense' ? 'suppliers' : undefined);
   const { ticket: parentOperation, children: parentChildren, reload: reloadParent } = useTicketDetail(ticket?.parent_id);
   const { events: auditEvents, reload: reloadAudit } = useTicketHistory(id);
@@ -1038,7 +1038,7 @@ export function TicketDetailPage() {
                 )}
               </CardHeader>
               <CardContent className={adminFlight ? 'p-0' : undefined}>
-                <TicketsList items={associatedChildren} isLoading={false} compact />
+                <TicketsList items={associatedChildren} isLoading={false} compact expenseConcepts={expenseConcepts} />
               </CardContent>
             </Card>
             </Disclosure>

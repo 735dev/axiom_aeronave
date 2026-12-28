@@ -41,7 +41,7 @@ export const DialogContent = forwardRef<
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 z-20 opacity-70 hover:opacity-100">
+      <DialogPrimitive.Close className="tap absolute right-4 top-4 z-20 opacity-70 hover:opacity-100">
         <X className="h-4 w-4" />
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>

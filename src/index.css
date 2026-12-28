@@ -100,6 +100,19 @@
     background: hsl(var(--primary) / 0.18);
   }
 
+  /* Enlace corto dentro de un texto: con el dedo responde en un área mayor, sin mover el diseño. */
+  @media (pointer: coarse) {
+    .tap {
+      position: relative;
+    }
+
+    .tap::after {
+      content: '';
+      position: absolute;
+      inset: -8px -10px;
+    }
+  }
+
   /*
    * Barras finas, sin flechas, del tono de la interfaz, en tablas,
    * diálogos y listas. En Chromium las propiedades estándar recolorean

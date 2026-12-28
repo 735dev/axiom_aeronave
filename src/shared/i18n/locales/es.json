@@ -472,6 +472,8 @@
     "assigneeBlind": "El responsable no puede ver este ticket. Asígnalo a otra persona o revisa los permisos de su rol.",
     "formats": {
       "title": "Formatos",
+      "enlarge": "Ampliar",
+      "fit": "Ajustar al ancho",
       "air": "Operaciones aéreas",
       "ground": "Operaciones en tierra",
       "expenses": "Egresos por viaje",

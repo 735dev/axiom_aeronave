@@ -54,7 +54,7 @@ export function ReconciliationDifference({ difference: d, locked, busy, onJustif
           {t(`reconciliation.severity.${d.severity}`)}
         </Badge>
         <span className="text-sm font-semibold">{t(`reconciliation.kind.${d.kind}`)}</span>
-        <Link to={`/tickets/${d.ticket_id}`} className="data text-sm text-primary hover:underline">
+        <Link to={`/tickets/${d.ticket_id}`} className="tap data text-sm text-primary hover:underline">
           {d.ticket_code}
         </Link>
         {d.operation_code && (
