@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import { Api, REAL, attachReceiptWith, receiptPng, signaturePng } from './support/world';
@@ -16,6 +16,8 @@ test.describe.configure({ mode: 'serial' });
 test.setTimeout(240_000);
 
 const RECIBO = fs.readFileSync(path.join(process.cwd(), 'e2e', 'recibo.png'));
+const PDF = Buffer.from('%PDF-1.4\n% Soporte de prueba\n');
+const PDF_PAID = Buffer.from('%PDF-1.4\n% Recibido de prueba\n');
 const PHONE = { width: 390, height: 844 };
 
 async function sessionAs(
@@ -36,15 +38,42 @@ async function sessionAs(
   return page;
 }
 
-/** Primer mes (desde 2012) sin cierre, gastos ni tickets (una corrida abortada deja restos): cada corrida concilia el suyo. */
+/** Último mes ya terminado sin cierre ni movimientos: cada corrida concilia el suyo. */
 async function freeMonth(api: Api): Promise<string> {
-  for (let i = 0; i < 240; i += 1) {
-    const period = `${2012 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+  const now = new Date();
+  for (let i = 1; i < 60; i += 1) {
+    const month = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const period = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
     const report = (await api.get(`/reconciliation/?period=${period}`)).data;
-    const used = (await api.get(`/tickets/?from=${period}-01&to=${period}-28&limit=1`)).data.total;
-    if (!report.close && report.rows.length === 0 && used === 0) return period;
+    if (!report.close && report.rows.length === 0) return period;
   }
   throw new Error('no queda un mes libre para conciliar');
+}
+
+/** Elige una opción de los selectores propios (el valor viaja en un input oculto). */
+async function pick(scope: Page | Locator, page: Page, field: string, label: RegExp) {
+  await scope.locator(`input[name="${field}"] + button`).click();
+  await page.getByRole('option', { name: label }).click();
+}
+
+/** Elige `period` (AAAA-MM) en el selector de mes de Conciliación y lo consulta. */
+async function openPeriod(page: Page, period: string) {
+  const [year, month] = period.split('-').map(Number) as [number, number];
+  await page.goto('/conciliacion');
+  await page.getByRole('main').locator('button[aria-haspopup="dialog"]').first().click();
+  const panel = page.getByRole('dialog');
+  for (
+    let i = 0;
+    i < 10 && (await panel.getByText(String(year), { exact: true }).count()) === 0;
+    i += 1
+  ) {
+    await panel.getByRole('button', { name: 'Anterior' }).click();
+  }
+  await panel
+    .locator('.grid button')
+    .nth(month - 1)
+    .click();
+  await page.getByRole('button', { name: 'Consultar' }).click();
 }
 
 /** La cola de validación es global: se vacía lo ajeno (corridas previas) para dejar solo lo propio. */
@@ -94,6 +123,7 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
   const pilot = await Api.as(s.pilot);
   const maint = await Api.as(s.maint);
   const ground = await Api.as(s.ground);
+  const avsec = await Api.as(s.avsec);
   const admin = await Api.as(s.admin);
 
   const period = await freeMonth(su);
@@ -103,97 +133,139 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
   let expenseId = '';
   let expenseCode = '';
   let reportId = '';
+  let inacId = '';
 
-  // 1. Gerencia General abre la operación y el piloto ve su misión en el teléfono.
-  await test.step('1. crea la operación y el piloto ve su misión en el teléfono', async () => {
+  await test.step('1. Gerencia abre el vuelo y el piloto ve su ticket en el teléfono', async () => {
     const page = await sessionAs(browser, s.general);
-    await page
-      .getByRole('button', { name: /Nuevo|Nueva/ })
-      .first()
-      .click();
+    await page.getByRole('button', { name: 'Nuevo ticket', exact: true }).click();
     await page.getByRole('button', { name: /^Operación aérea/ }).click();
-    await page.locator('input[name="date"]').fill(day);
-    await page.locator('select[name="aircraft"]').selectOption('YV2323');
-    await page.locator('select[name="origin"]').selectOption('CCS');
-    await page.locator('select[name="destination"]').selectOption('PZO');
-    await page.locator('input[name="exchange_rate"]').fill('40');
-    await page.getByRole('button', { name: 'Crear' }).click();
-    await expect(page.getByRole('button', { name: 'Crear' })).toHaveCount(0);
-
-    const created = (await su.get(`/tickets/?is_root=true&from=${day}&to=${day}`)).data.data as {
-      id: string;
-      code: string;
-      created_by: string;
-    }[];
-    expect(created).toHaveLength(1);
-    opId = created[0]!.id;
-    opCode = created[0]!.code;
+    await pick(page, page, 'aircraft', /YV2323/);
+    const condition = page.locator('input[name="service_condition"] + button');
+    if (await condition.count()) await condition.click();
+    await page.getByText('Solo dejar', { exact: true }).click();
+    await page.getByRole('button', { name: 'Origen', exact: true }).click();
+    await page.getByRole('option', { name: /^SVMI/ }).click();
+    await page.getByRole('button', { name: 'Destino', exact: true }).click();
+    await page.getByRole('option', { name: /^PZO/ }).click();
+    await page.getByRole('button', { name: 'Crear', exact: true }).click();
+    // Al crear se llega al ticket de trabajo de la tripulación, hijo del vuelo.
+    await expect(page).toHaveURL(/\/tickets\/[^/]+$/);
+    reportId = page.url().split('/').pop()!;
     await page.context().close();
 
-    const phone = await sessionAs(browser, s.pilot, PHONE);
-    await phone.goto('/tickets?vista=mine');
-    await expect(phone.getByText(opCode).first()).toBeVisible();
-    await phone.context().close();
+    const report = (await su.get(`/tickets/${reportId}/`)).data;
+    expect(report.type_code).toBe('technical_report');
+    opId = report.parent_id;
+    const op = (await su.get(`/tickets/${opId}/`)).data;
+    opCode = op.code;
+    expect(op.type_code).toBe('operation');
 
-    reportId = (
-      (await su.get(`/tickets/?parent_id=${opId}&type_code=technical_report`)).data.data as {
-        id: string;
-      }[]
-    )[0]!.id;
+    const phone = await sessionAs(browser, s.pilot, PHONE);
+    await phone.getByText(report.code, { exact: true }).first().click();
+    await expect(phone).toHaveURL(new RegExp(`/tickets/${reportId}$`));
+    await phone.context().close();
   });
 
-  // 2 y 3. El piloto fotografía el combustible; el sistema lee el comprobante y propone el renglón.
-  let pilotPage!: Page;
-  await test.step('2-3. el piloto fotografía el comprobante y el sistema propone el renglón', async () => {
-    pilotPage = await sessionAs(browser, s.pilot, PHONE);
-    await attachReceiptWith(pilotPage, opId, 'legible', RECIBO, { as: pilotPage });
-    await expect(pilotPage.getByTestId('read-amount')).toBeVisible();
-    await expect(pilotPage.getByTestId('read-supplier')).toBeVisible();
-    await expect(pilotPage.locator('input[name="amount"]')).not.toHaveValue('');
-    // Es un gasto de combustible dentro del mes que se va a conciliar.
-    await pilotPage.locator('select[name="concept"]').selectOption('fuel');
-    await pilotPage.locator('input[name="expense_date"]').fill(day);
-    const confirm = pilotPage.getByRole('button', { name: 'Está bien' });
-    while ((await confirm.count()) > 0) await confirm.first().click();
-    await pilotPage.getByRole('button', { name: 'Crear' }).click();
-    await expect(pilotPage.getByRole('button', { name: 'Crear' })).toHaveCount(0);
+  await test.step('2. el manifiesto de pasajeros queda ligado al vuelo', async () => {
+    const passenger = {
+      full_name: 'María José Pérez',
+      document: 'V-12345678',
+      document_type: 'cedula',
+      nationality: 'VE',
+      birth_date: '1990-03-14',
+    };
+    await general.put(`/tickets/${opId}/passengers/`, { passengers: [passenger] });
+    const doc = await general.upload(opId, receiptPng(31), 'cedula.png', 'passenger_document');
+    await general.put(`/tickets/${opId}/passengers/`, {
+      passengers: [
+        {
+          ...passenger,
+          documents: [
+            { kind: 'cedula', number: passenger.document, attachment_id: doc.files.at(-1).id },
+          ],
+        },
+      ],
+    });
+    expect((await su.get(`/tickets/${opId}/passengers/`)).data).toHaveLength(1);
 
-    const kids = (await su.get(`/tickets/?parent_id=${opId}&type_code=expense`)).data.data as {
-      id: string;
-      code: string;
-      files: unknown[];
-    }[];
+    const lookup = await sessionAs(browser, s.super);
+    await lookup.goto('/pasajeros');
+    await lookup.getByTestId('passenger-search-input').fill('maria jose');
+    await lookup.getByRole('button', { name: 'Detalle', exact: true }).first().click();
+    await expect(lookup.getByText(opCode).first()).toBeVisible();
+    await lookup.context().close();
+
+    // Mantenimiento no llega a los datos de las personas, ni por la pantalla ni por la API.
+    const hidden = await sessionAs(browser, s.maint);
+    await hidden.goto('/pasajeros');
+    await expect(hidden).toHaveURL(/\/tickets/);
+    await hidden.context().close();
+    expect((await maint.call('GET', `/tickets/${opId}/passengers/`, undefined, false)).status).toBe(
+      403,
+    );
+  });
+
+  await test.step('3. planificación, combustible en tierra y prevuelo, cada quien lo suyo', async () => {
+    await general.patch(`/tickets/${opId}/`, {
+      payload: { fbo_processed: true, fbo_name: 'caracas_flight_service' },
+    });
+    await pilot.patch(`/tickets/${opId}/`, {
+      payload: { planned_fuel: 450, crew_inspection: true, dosa_noted: true },
+    });
+    await decideAll(pilot, opId, ['planning']);
+    await ground.patch(`/tickets/${opId}/`, {
+      payload: { fuel_requested: true, fuel_quantity: 450 },
+    });
+    // Un rol no decide el paso de otro.
+    const foreign = await ground.call(
+      'POST',
+      `/tickets/${opId}/decisions/`,
+      { step_code: 'preflight', decision: 'done' },
+      false,
+    );
+    expect(foreign.status).toBe(403);
+    await ground.upload(opId, receiptPng(41), 'combustible.png', 'fuel_slip_file');
+    await decideAll(ground, opId, ['ground']);
+    await decideAll(pilot, opId, ['preflight']);
+    await decideAll(avsec, opId, ['avsec']);
+  });
+
+  await test.step('4. el piloto fotografía un comprobante y el sistema propone el gasto', async () => {
+    const page = await sessionAs(browser, s.pilot, PHONE);
+    await attachReceiptWith(page, reportId, 'legible', RECIBO, { as: page });
+    await expect(page.getByTestId('read-amount')).toBeVisible();
+    await expect(page.locator('input[name="amount"]')).not.toHaveValue('');
+    const confirm = page.getByRole('button', { name: 'Está bien' });
+    while ((await confirm.count()) > 0) await confirm.first().click();
+    await pick(page.getByRole('dialog'), page, 'concept', /^Combustible$/);
+    await page.getByRole('button', { name: 'Crear', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.context().close();
+
+    const kids = (await su.get(`/tickets/?parent_id=${opId}&type_code=expense`)).data.data;
     expect(kids).toHaveLength(1);
-    expenseId = kids[0]!.id;
-    expenseCode = kids[0]!.code;
+    expenseId = kids[0].id;
+    expenseCode = kids[0].code;
     const full = (await su.get(`/tickets/${expenseId}/`)).data;
     expect(full.files).toHaveLength(1);
     expect(full.files[0].extraction.status).toBe('extracted');
-    await pilotPage.context().close();
   });
 
-  // 4. Administración abre la consola de validación, corrige un campo y aprueba.
-  await test.step('4. administración corrige un campo del comprobante y aprueba', async () => {
+  await test.step('5. Administración corrige la lectura y aprueba el comprobante', async () => {
     await drainOthers(admin, expenseId);
     const page = await sessionAs(browser, s.admin);
-    await page.getByRole('link', { name: 'Validación' }).click();
-    // La cola es de todo el sistema: se llega al comprobante de esta operación.
+    await page.getByRole('link', { name: 'Validación', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Validación de comprobantes' })).toBeVisible();
-    await expect(page.getByText('en espera')).toBeVisible();
-    const here = page.getByRole('main').getByRole('link', { name: expenseCode, exact: true });
-    for (let i = 0; i < 40 && (await here.count()) === 0; i += 1) {
-      await page.getByRole('button', { name: /Omitir/ }).click();
-    }
-    await expect(here).toBeVisible();
-    // Se corrige monto y moneda: queda por encima de lo autorizado (500 USD).
+    // Queda por encima de lo autorizado (500 USD) y dentro del mes que se va a conciliar.
     await page.getByTestId('review-amount').fill('800');
     await page.getByTestId('review-currency').fill('USD');
-    // La fecha leída manda sobre la tecleada: se corrige al mes que se va a conciliar.
     await page.getByTestId('review-expense_date').fill(day);
+    const concept = page.getByTestId('review-concept');
+    if (await concept.count()) await concept.fill('fuel');
     for (const seen of await page.locator('[data-testid^="seen-"]:not(:checked)').all()) {
       await seen.check();
     }
-    await page.getByRole('button', { name: /Aprobar/ }).click();
+    await page.getByRole('button', { name: 'Aprobar y cargar' }).click();
     await expect(page.getByText('Comprobante validado').first()).toBeVisible();
     await page.context().close();
 
@@ -203,25 +275,21 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     expect(after.files[0].extraction.corrections.map((c: { key: string }) => c.key)).toContain(
       'amount',
     );
-    expect(after.money.amount).toBe(800);
-    expect(after.money.currency).toBe('USD');
+    expect(after.money).toMatchObject({ amount: 800, currency: 'USD' });
     expect(after.accounting_date).toBe(day);
   });
 
-  // 5. El motor de reglas marca el gasto y exige aprobación de la dirección.
-  await test.step('5. la regla marca el gasto y la dirección lo autoriza', async () => {
-    const flagged = (await su.get(`/tickets/${expenseId}/`)).data;
-    expect(flagged.rule_hits.map((h: { action: string }) => h.action)).toContain(
-      'require_authorization',
-    );
-    // Sin visto bueno no cuenta como gasto confirmado.
-    const blocked = await admin.call(
-      'PATCH',
-      `/tickets/${expenseId}/`,
-      { status_code: 'verified' },
-      false,
-    );
-    expect(blocked.status).toBe(422);
+  await test.step('6. la regla marca el gasto, la dirección lo autoriza y se verifica', async () => {
+    await admin.patch(`/tickets/${expenseId}/`, { payload: { payment_method: 'cash' } });
+    await admin.upload(expenseId, receiptPng(51), 'recibido.png', 'payment_proof');
+    const verify = () =>
+      admin.call(
+        'POST',
+        `/tickets/${expenseId}/decisions/`,
+        { step_code: 'verify', decision: 'done' },
+        false,
+      );
+    expect((await verify()).status).toBe(422);
 
     const page = await sessionAs(browser, s.general);
     await page.goto(`/tickets/${expenseId}`);
@@ -231,175 +299,147 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     await expect(page.getByTestId('authorization-stamp')).toBeVisible();
     await page.context().close();
 
-    const ok = await admin.call(
-      'PATCH',
-      `/tickets/${expenseId}/`,
-      { status_code: 'verified' },
-      false,
-    );
-    expect(ok.status).toBe(200);
+    const verified = await verify();
+    expect(verified.status, JSON.stringify(verified.data)).toBe(201);
+    expect(verified.data.status_code).toBe('verified');
   });
 
-  // 6. El piloto registra el vuelo en el reporte técnico y adjunta la foto; mantenimiento responde.
-  await test.step('6. reporte de la tripulación, evidencia y respuesta de mantenimiento', async () => {
-    const page = await sessionAs(browser, s.pilot, PHONE);
-    await page.goto(`/tickets/${reportId}`);
-    const reportStep = page.locator('li').filter({ hasText: 'Reporte de la tripulación' });
-    await reportStep.getByRole('button', { name: 'Registrar' }).click();
-    await reportStep.locator('input[name="actual_departure"]').fill('08:00');
-    await reportStep.locator('input[name="actual_arrival"]').fill('09:30');
-    await reportStep.getByRole('checkbox', { name: '¿Presentó novedad?' }).check();
-    await reportStep.locator('textarea[name="description"]').fill('Motor');
-    await reportStep.getByRole('button', { name: 'Registrar' }).click();
-    await expect(page.getByText('Motor')).toBeVisible();
-
-    await page.goto(`/tickets/${reportId}`);
-    await page.getByTestId('attach-file-input').setInputFiles({
-      name: 'evidencia.png',
-      mimeType: 'image/png',
-      buffer: receiptPng(77),
-    });
-    await expect(page.locator('img[alt="evidencia.jpg"]').first()).toBeVisible();
-    await page.context().close();
-
-    const report = (await su.get(`/tickets/${reportId}/`)).data;
-    expect(report.payload.actual_departure).toBe('08:00');
-    expect(report.payload.has_finding).toBe(true);
-    expect(report.files.map((f: { document_type: string }) => f.document_type)).toContain(
-      'evidencia_tecnica',
-    );
-
-    const mx = await sessionAs(browser, s.maint);
-    await mx.goto(`/tickets/${reportId}`);
-    await mx.getByRole('button', { name: 'Registrar' }).first().click();
-    await mx
-      .getByRole('dialog')
-      .locator('textarea')
-      .fill('Diagnóstico: filtro de combustible obstruido');
-    await mx.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click();
-    await expect(mx.getByText('Diagnóstico: filtro de combustible obstruido')).toBeVisible();
-    await mx.context().close();
-    // Mantenimiento trae `tickets.edit.technical_report`: escribe él mismo la acción correctiva.
-    const written = await maint.call(
-      'PATCH',
-      `/tickets/${reportId}/`,
-      { payload: { corrective_action: 'Se reemplazó el filtro de combustible' } },
-      false,
-    );
-    expect(written.status).toBe(200);
-    const answered = (await su.get(`/tickets/${reportId}/`)).data;
-    expect(answered.payload.corrective_action).toContain('filtro');
-    expect(answered.decisions.length).toBeGreaterThan(0);
-  });
-
-  // 7. El INAC sigue pendiente: el sistema avisa y no deja cerrar.
-  let inacId = '';
   await test.step('7. el permiso INAC pendiente avisa y bloquea el cierre', async () => {
-    const page = await sessionAs(browser, s.pilot);
-    await page.goto(`/tickets/${opId}`);
-    await page
-      .getByRole('button', { name: /Agregar/ })
-      .first()
-      .click();
-    await page.getByRole('button', { name: /^Permiso de vuelo/ }).click();
-    await page.getByRole('dialog').locator('select[name="scope"]').selectOption('domestic');
-    await page.getByRole('button', { name: 'Crear' }).click();
-    await expect(page.getByRole('button', { name: 'Crear' })).toHaveCount(0);
-
     inacId = (
-      (await su.get(`/tickets/?parent_id=${opId}&type_code=inac_permit`)).data.data as {
-        id: string;
-      }[]
-    )[0]!.id;
-
+      await pilot.post('/tickets/', {
+        type_code: 'inac_permit',
+        parent_id: opId,
+        payload: { scope: 'domestic' },
+      })
+    ).data.id;
+    const page = await sessionAs(browser, s.pilot);
     await page.goto('/avisos');
     await expect(page.getByText('Permiso INAC pendiente').first()).toBeVisible();
-
     await page.context().close();
 
-    const desk = await sessionAs(browser, s.admin);
+    const desk = await sessionAs(browser, s.general);
     await desk.goto(`/tickets/${opId}`);
-    await desk.getByRole('button', { name: /Avance y cierre/ }).click();
     await expect(desk.getByTestId('closing-blockers')).toBeVisible();
     await expect(desk.getByTestId('close-operation')).toBeDisabled();
     await desk.context().close();
 
     // El servidor no tiene otra puerta: el cambio de estado también se rechaza.
-    const refused = await admin.call('PATCH', `/tickets/${opId}/`, { status_code: 'closed' }, false);
+    const refused = await general.call(
+      'PATCH',
+      `/tickets/${opId}/`,
+      { status_code: 'closed' },
+      false,
+    );
     expect(refused.status).toBe(422);
-    const still = (await su.get(`/tickets/${opId}/`)).data;
-    expect(still.status_code).not.toBe('closed');
+
+    // Se tramita: solicitud del piloto, pago de Administración y aprobación cargada al vuelo.
+    await general.upload(opId, receiptPng(61), 'permiso-inac.png', 'inac_permit_file');
+    await decideAll(pilot, inacId, ['request']);
+    await decideAll(admin, inacId, ['payment']);
+    await decideAll(pilot, inacId, ['approval']);
+    await general.patch(`/tickets/${inacId}/`, { status_code: 'approved' });
   });
 
-  // 8. El manifiesto de pasajeros queda ligado a la operación.
-  await test.step('8. el manifiesto de pasajeros queda ligado a la operación', async () => {
-    const page = await sessionAs(browser, s.pilot);
-    await page.goto(`/tickets/${opId}`);
-    await page.getByRole('button', { name: /Agregar persona/ }).click();
-    await page.getByPlaceholder('Nombre y apellido').last().fill('María José Pérez');
-    await page.getByPlaceholder('Documento').last().fill('V-12.345.678');
-    // El botón del manifiesto es el primero; el último es el de los datos de la operación.
-    await page.getByRole('button', { name: 'Guardar' }).first().click();
-    await expect(page.getByText('Manifiesto actualizado')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Pasajeros' })).toBeVisible();
+  await test.step('8. la tripulación reporta una novedad y Mantenimiento la resuelve', async () => {
+    await pilot.patch(`/tickets/${opId}/`, {
+      payload: { actual_departure: '08:00', actual_arrival: '09:30' },
+    });
+    const people = (await pilot.get(`/tickets/${opId}/passengers/`)).data as object[];
+    await pilot.put(`/tickets/${opId}/passengers/`, {
+      passengers: people.map((person) => ({ ...person, traveled: true })),
+    });
+    await decideAll(pilot, opId, ['requirements']);
+    await pilot.patch(`/tickets/${reportId}/`, {
+      payload: { has_finding: true, description: 'Vibración en el motor derecho' },
+    });
+    await pilot.upload(reportId, receiptPng(77), 'evidencia.png', 'photo');
+    await decideAll(pilot, reportId, ['report']);
+
+    const page = await sessionAs(browser, s.maint);
+    await page.goto(`/tickets/${reportId}`);
+    await expect(page.getByText('Vibración en el motor derecho').first()).toBeVisible();
     await page.context().close();
 
-    const hidden = await sessionAs(browser, s.maint);
-    await hidden.goto('/pasajeros');
-    await expect(hidden).toHaveURL(/\/tickets/);
-    await hidden.context().close();
-
-    const manifest = (await su.get(`/tickets/${opId}/passengers/`)).data;
-    expect(manifest).toHaveLength(1);
-
-    const lookup = await sessionAs(browser, s.super);
-    await lookup.goto('/pasajeros');
-    await lookup.getByTestId('passenger-search-input').fill('maria jose');
-    await expect(lookup.getByText(opCode).first()).toBeVisible();
-    await lookup.context().close();
+    await maint.patch(`/tickets/${reportId}/`, {
+      payload: { corrective_action: 'Se reemplazó el filtro de combustible' },
+    });
+    await decideAll(maint, reportId, ['diagnosis']);
+    await decideAll(avsec, reportId, ['movement']);
+    await decideAll(general, reportId, ['commercial']);
+    await decideAll(avsec, reportId, ['return']);
+    await decideAll(maint, reportId, ['verification']);
+    await maint.patch(`/tickets/${reportId}/`, {
+      payload: { airworthiness_condition: 'airworthy' },
+    });
+    await decideAll(maint, reportId, ['airworthiness']);
+    const solved = (await su.get(`/tickets/${reportId}/`)).data;
+    expect(solved.status_code).toBe('solved');
+    expect(solved.payload.corrective_action).toContain('filtro');
+    await maint.patch(`/tickets/${opId}/`, { payload: { aircraft_availability: 'available' } });
+    await decideAll(maint, opId, ['technical']);
   });
 
-  // 9. Total en ambas monedas, soportes y cierre firmado.
-  await test.step('9. totales en ambas monedas, soportes y cierre firmado', async () => {
-    // Un segundo gasto en bolívares, con su comprobante validado.
+  await test.step('9. totales en ambas monedas, cuatro firmas y cierre de Gerencia', async () => {
+    // Un segundo gasto en bolívares, con soporte en PDF.
     const ves = (
-      await pilot.post('/tickets/', {
+      await admin.post('/tickets/', {
         type_code: 'expense',
-        title: 'Peaje en bolívares',
+        title: 'DOSA en bolívares',
         parent_id: opId,
-        payload: { concept: 'other', amount: 4000, currency: 'VES', expense_date: day },
+        payload: {
+          concept: 'dosa',
+          amount: 4000,
+          currency: 'VES',
+          expense_date: day,
+          payment_method: 'cash',
+        },
       })
     ).data;
-    const up = await pilot.upload(ves.id, receiptPng(5), 'peaje.png', 'support');
-    const extraction = up.files[0].extraction;
-    await admin.post(`/tickets/${ves.id}/attachments/${up.files[0].id}/validate/`, {
-      fields: [
-        { key: 'amount', value: '4000' },
-        { key: 'currency', value: 'VES' },
-        { key: 'expense_date', value: day },
-        { key: 'concept', value: 'other' },
-      ],
-      confirmed: extraction.fields.map((f: { key: string }) => f.key),
-    });
-    await admin.patch(`/tickets/${ves.id}/`, { status_code: 'verified' });
+    await admin.upload(ves.id, PDF, 'dosa.pdf', 'support', undefined, 'application/pdf');
+    await admin.upload(
+      ves.id,
+      PDF_PAID,
+      'recibido.pdf',
+      'payment_proof',
+      undefined,
+      'application/pdf',
+    );
+    await decideAll(admin, ves.id, ['verify']);
 
-    // Lo que falta del flujo: pasos de la operación y de sus hijos.
-    await decideAll(su, reportId, [
-      'report',
-      'diagnosis',
-      'movement',
-      'commercial',
-      'return',
-      'verification',
-      'airworthiness',
-    ]);
-    await su.patch(`/tickets/${reportId}/`, { status_code: 'solved' });
-    await decideAll(su, inacId, ['request', 'payment', 'approval']);
-    await su.patch(`/tickets/${inacId}/`, { status_code: 'approved' });
-    await decideAll(pilot, opId, ['planning', 'requirements', 'technical']);
-    await decideAll(ground, opId, ['ground']);
+    // El comprobante de combustible del vuelo respalda su propio gasto.
+    const slip = (
+      (await admin.get(`/tickets/${opId}/`)).data.files as {
+        id: string;
+        name: string;
+      }[]
+    ).find((file) => file.name.startsWith('combustible'))!;
+    const fuel = (
+      await admin.post('/tickets/', {
+        type_code: 'expense',
+        title: 'Combustible en base',
+        parent_id: opId,
+        payload: {
+          concept: 'fuel',
+          amount: 450,
+          currency: 'USD',
+          expense_date: day,
+          payment_method: 'cash',
+        },
+      })
+    ).data;
+    await admin.post(`/tickets/${fuel.id}/attachments/from-operation/`, { file_id: slip.id });
+    await admin.upload(
+      fuel.id,
+      PDF_PAID,
+      'pago.pdf',
+      'payment_proof',
+      undefined,
+      'application/pdf',
+    );
+    await decideAll(admin, fuel.id, ['verify']);
+    await admin.patch(`/tickets/${opId}/`, { payload: { expenses_rendered: true } });
+    await decideAll(admin, opId, ['administration']);
 
-    // Cada firmante carga su rúbrica en su perfil y firma su paso; el cierre exige las cuatro.
     const signature = `data:image/png;base64,${signaturePng().toString('base64')}`;
     const signers = new Map<string, Api>();
     for (const { step, email } of SIGNING) {
@@ -407,49 +447,46 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
       await api.patch('/auth/me/signature/', { signature_url: signature });
       signers.set(step, api);
     }
-    // Quien sella (Administración) también tiene su rúbrica.
-    await admin.patch('/auth/me/signature/', { signature_url: signature });
 
-    const page = await sessionAs(browser, s.admin);
-    await page.goto(`/tickets/${opId}`);
-    const totals = page.getByTestId('closing-totals');
+    const desk = await sessionAs(browser, s.admin);
+    await desk.goto(`/tickets/${opId}`);
+    const totals = desk.getByTestId('closing-totals');
+    await totals.getByRole('button', { name: 'Desglose por moneda y concepto' }).click();
     await expect(totals).toContainText('USD');
     await expect(totals).toContainText('VES');
-    await expect(page.getByTestId('closing-support-group').first()).toBeVisible();
+    // Administración rinde los gastos, pero no cierra el vuelo.
+    await expect(desk.getByTestId('close-operation')).toHaveCount(0);
+    await desk.context().close();
+    const notHers = await admin.call(
+      'PATCH',
+      `/tickets/${opId}/`,
+      { status_code: 'closed' },
+      false,
+    );
+    expect(notHers.status).toBe(403);
 
-    // Faltan las firmas: no se puede cerrar y el motivo las nombra.
+    // Faltan las firmas: no se puede cerrar y el motivo las cuenta.
+    const page = await sessionAs(browser, s.general);
+    await page.goto(`/tickets/${opId}`);
     await expect(page.getByTestId('close-operation')).toBeDisabled();
     await expect(page.getByTestId('closing-reason')).toContainText('4 firma');
-
-    // Las tres primeras firmas por HTTP con el usuario de cada rol; con tres sigue sin cerrar.
-    for (const { step } of SIGNING.slice(0, 3)) {
-      await signers.get(step)!.post(`/tickets/${opId}/decisions/`, { step_code: step, decision: 'done' });
-    }
+    for (const { step } of SIGNING.slice(0, 3)) await decideAll(signers.get(step)!, opId, [step]);
     await page.reload();
     await expect(page.getByTestId('close-operation')).toBeDisabled();
     await expect(page.getByTestId('closing-reason')).toContainText('1 firma');
-    await page.context().close();
 
-    // La última firma, la de gerencia general, por la interfaz.
-    const generalPage = await sessionAs(browser, s.general);
-    await generalPage.goto(`/tickets/${opId}`);
-    await expect(generalPage.getByTestId('sign-sign_general')).toBeEnabled();
-    await generalPage.getByTestId('sign-sign_general').click();
-    await expect(generalPage.getByTestId('signer-sign_general')).toHaveAttribute('data-state', 'signed');
-    await generalPage.context().close();
-
-    const closer = await sessionAs(browser, s.admin);
-    await closer.goto(`/tickets/${opId}`);
-    await expect(closer.getByTestId('close-operation')).toBeEnabled();
-    await closer.getByTestId('close-operation').click();
-    await expect(closer.getByTestId('closing-stamp')).toBeVisible();
-    // El sello muestra las cuatro rúbricas.
-    await expect(closer.getByTestId('closing-signature')).toHaveCount(4);
-    await expect(closer.getByTestId('closing-signature').first().locator('img')).toHaveAttribute(
+    // La última firma y el cierre, por la interfaz.
+    await page.getByTestId('sign-sign_general').click();
+    await expect(page.getByTestId('signer-sign_general')).toHaveAttribute('data-state', 'signed');
+    await expect(page.getByTestId('close-operation')).toBeEnabled();
+    await page.getByTestId('close-operation').click();
+    await expect(page.getByTestId('closing-stamp')).toBeVisible();
+    await expect(page.getByTestId('closing-signature')).toHaveCount(4);
+    await expect(page.getByTestId('closing-signature').first().locator('img')).toHaveAttribute(
       'src',
       /^data:image\/png/,
     );
-    await closer.context().close();
+    await page.context().close();
 
     const closed = (await su.get(`/tickets/${opId}/`)).data;
     expect(closed.status_code).toBe('closed');
@@ -467,63 +504,56 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     expect(edit.status).toBe(409);
   });
 
-  // 10. Administración concilia el período: lo respaldado cuadra y la diferencia queda señalada.
-  await test.step('10. administración concilia el período', async () => {
-    // Otra operación del mismo mes con un gasto sin comprobante: la diferencia que hay que señalar.
+  await test.step('10. Administración concilia y cierra el período', async () => {
+    // Otro vuelo con un gasto sin comprobante en el mismo mes: la diferencia que hay que señalar.
+    // El día varía para no chocar con la reserva que dejó una corrida anterior.
+    const later = new Date(Date.now() + (40 + (Date.now() % 300)) * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
     const other = (
       await general.post('/tickets/', {
         type_code: 'operation',
-        title: 'Operación con gasto sin soporte',
+        title: 'Vuelo con gasto sin soporte',
         payload: {
-          date: day,
+          date: later,
+          departure_time: '08:00',
           aircraft: 'YV2528',
-          origin: 'CCS',
+          origin: 'SVMI',
           destination: 'PZO',
-          exchange_rate: 40,
         },
       })
     ).data;
-    await pilot.post('/tickets/', {
-      type_code: 'expense',
-      title: 'Gasto sin comprobante',
-      parent_id: other.id,
-      payload: { concept: 'ice', amount: 30, currency: 'USD', expense_date: day },
-    });
+    const loose = (
+      await pilot.post('/tickets/', {
+        type_code: 'expense',
+        title: 'Gasto sin comprobante',
+        parent_id: other.id,
+        payload: { concept: 'ice', amount: 30, currency: 'USD', expense_date: day },
+      })
+    ).data;
 
-    // Quien no tiene `reconciliation.close` (piloto) recibe 403; Administración sí lo tiene y
-    // solo lo frena la diferencia sin justificar (409/422, nunca 403).
-    const pilotDenied = await pilot.call('POST', '/reconciliation/close/', { period }, false);
-    expect(pilotDenied.status).toBe(403);
+    const denied = await pilot.call('POST', '/reconciliation/close/', { period }, false);
+    expect(denied.status).toBe(403);
     const unjustified = await admin.call('POST', '/reconciliation/close/', { period }, false);
     expect([409, 422]).toContain(unjustified.status);
-    const page = await sessionAs(browser, s.admin);
-    await page.goto('/conciliacion');
-    await page.locator('input[type="month"]').fill(period);
-    await page.getByRole('button', { name: 'Consultar' }).click();
-    await expect(page.getByText(expenseCode).first()).toBeVisible();
-    await expect(page.getByText('Gasto sin comprobante').first()).toBeVisible();
-    // Con una diferencia sin justificar el cierre no se puede ejecutar.
-    await expect(page.getByRole('button', { name: 'Cerrar período' })).toBeDisabled();
 
-    await page
-      .getByPlaceholder('Por qué se acepta esta diferencia')
-      .fill('Caja chica, comprobante en trámite');
-    await page.getByRole('button', { name: 'Justificar' }).click();
-    await expect(page.getByText('Justificación registrada')).toBeVisible();
+    const page = await sessionAs(browser, s.admin);
+    await openPeriod(page, period);
+    await expect(page.getByText(expenseCode, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(loose.code, { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cerrar período' })).toBeDisabled();
+    const notes = page.getByPlaceholder('Por qué se acepta esta diferencia');
+    await expect(notes.first()).toBeVisible();
+    for (let left = await notes.count(); left > 0; left -= 1) {
+      await notes.first().fill('Caja chica, comprobante en trámite');
+      await page.getByRole('button', { name: 'Justificar' }).first().click();
+      await expect(notes).toHaveCount(left - 1);
+    }
+    await page.getByRole('button', { name: 'Cerrar período' }).click();
+    await page.getByRole('button', { name: /Confirmar|Aceptar|Sí/ }).click();
+    await expect(page.getByTestId('closed-periods')).toContainText(period);
     await page.context().close();
 
-    // Administración cierra el período con su propio permiso `reconciliation.close`.
-    const owner = await sessionAs(browser, s.admin);
-    await owner.goto('/conciliacion');
-    await owner.locator('input[type="month"]').fill(period);
-    await owner.getByRole('button', { name: 'Consultar' }).click();
-    await owner.getByRole('button', { name: 'Cerrar período' }).click();
-    await owner.getByRole('button', { name: /Confirmar|Aceptar|Sí/ }).click();
-    await expect(owner.getByTestId('closed-periods')).toContainText(period);
-    await owner.context().close();
-
-    const periods = (await su.get('/reconciliation/periods/')).data as { period: string }[];
-    expect(periods.map((p) => p.period)).toContain(period);
     // Un período cerrado no admite gastos nuevos con fecha en él.
     const late = await pilot.call(
       'POST',
@@ -540,7 +570,6 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     expect(late.data.codigo).toBe('periodo_cerrado');
   });
 
-  // 11. Un auditor reconstruye quién hizo qué y cuándo.
   await test.step('11. el auditor reconstruye quién hizo qué y cuándo', async () => {
     type Event = {
       action: string;
@@ -552,33 +581,28 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     const trailOf = async (id: string) =>
       (await su.get(`/audit/?entity=ticket&entity_id=${id}&limit=100`)).data.data as Event[];
     const op = await trailOf(opId);
-    // Quién creó la operación y quién la cerró, con hora.
     expect(op.find((e) => e.action === 'create')!.actor_role).toBe('Gerencia General');
     const closing = op.find((e) => e.action === 'status_change' && /→ Cerrada/.test(e.summary));
-    expect(closing?.actor_role).toBe('Administración');
-    // El intento de editar la operación ya cerrada también quedó registrado.
+    expect(closing?.actor_role).toBe('Gerencia General');
+    // El intento de editar el vuelo ya cerrado también quedó registrado.
     expect(op.some((e) => e.action === 'denied' && /cerrado/.test(e.summary))).toBe(true);
-    // El piloto quedó en la bitácora del reporte; la validación, en el gasto.
     const report = await trailOf(reportId);
     expect(report.some((e) => e.actor_role === 'Piloto')).toBe(true);
+    expect(report.some((e) => e.actor_role === 'Mantenimiento')).toBe(true);
     const expense = await trailOf(expenseId);
     expect(expense.some((e) => e.actor_role === 'Administración')).toBe(true);
     expect([...op, ...report, ...expense].every((e) => e.at && e.actor_name)).toBe(true);
-
     const reconciliation = (await su.get('/audit/?entity=reconciliation&limit=50')).data.data as {
       entity_id: string;
       summary: string;
-      actor_role: string;
     }[];
     expect(reconciliation.some((e) => e.entity_id === period && /Cerró/.test(e.summary))).toBe(
       true,
     );
 
     const page = await sessionAs(browser, s.super);
-    await page.goto(`/tickets/${opId}`);
-    await expect(page.getByText('Piloto').first()).toBeVisible();
     await page.goto('/auditoria');
-    await expect(page.locator('main, body').first()).toContainText(opCode);
+    await expect(page.locator('main').first()).toContainText(opCode);
     await page.context().close();
   });
 });

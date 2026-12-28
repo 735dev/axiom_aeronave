@@ -1,12 +1,20 @@
 import { expect, test } from '@playwright/test';
 import path from 'path';
-import { createWorld, login, type World } from './support/world';
+import { Api, createWorld, login, REAL, type World } from './support/world';
 
 const FIRMA = path.join(process.cwd(), 'e2e', 'firma.png');
 
 let w: World;
 test.beforeAll(async () => {
   w = await createWorld();
+});
+
+// En real la firma del perfil persiste entre pruebas y corridas: cada una parte sin ella.
+test.beforeEach(async () => {
+  if (!REAL) return;
+  for (const email of ['admin@transvalor.com', 'piloto@transvalor.com']) {
+    await (await Api.as(email)).patch('/auth/me/signature/', { signature_url: '' });
+  }
 });
 
 test('el listado muestra tickets de trabajo y permite consultar el vuelo asociado', async ({ page }) => {

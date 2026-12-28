@@ -75,9 +75,16 @@ export class Api {
     return this.call<T>('PUT', path, body);
   }
 
-  async upload(ticketId: string, file: Buffer, name: string, fieldKey: string, key?: string) {
+  async upload(
+    ticketId: string,
+    file: Buffer,
+    name: string,
+    fieldKey: string,
+    key?: string,
+    type = 'image/png',
+  ) {
     const form = new FormData();
-    form.append('file', new Blob([file], { type: 'image/png' }), name);
+    form.append('file', new Blob([file], { type }), name);
     form.append('field_key', fieldKey);
     const res = await fetch(`${API}/tickets/${ticketId}/attachments/`, {
       method: 'POST',
@@ -186,12 +193,16 @@ export async function createWorld(): Promise<World> {
       payload: {
         date: new Date().toISOString().slice(0, 10),
         aircraft: 'YV2323',
-        origin: 'CCS',
+        origin: 'SVMI',
         destination: 'PZO',
-        exchange_rate: 40,
       },
     })
   ).data;
+
+  // Con FBO el cierre lleva las cuatro firmas; sin él, AVSEC no firma.
+  await su.patch(`/tickets/${op.id}/`, {
+    payload: { fbo_processed: true, fbo_name: 'caracas_flight_service' },
+  });
 
   const expense = async (title: string) =>
     (
@@ -204,7 +215,24 @@ export async function createWorld(): Promise<World> {
     ).data;
   const open = await expense('Gasto abierto');
   const done = await expense('Gasto cerrado');
-  await su.upload(done.id, receiptPng(1), 'cerrado.png', 'support');
+  await su.upload(
+    done.id,
+    Buffer.from('%PDF-1.4\n% Soporte de prueba\n'),
+    'cerrado.pdf',
+    'support',
+    undefined,
+    'application/pdf',
+  );
+  // Verificar exige el soporte, el medio de pago y su recibo.
+  await su.patch(`/tickets/${done.id}/`, { payload: { payment_method: 'cash' } });
+  await su.upload(
+    done.id,
+    Buffer.from('%PDF-1.4\n% Recibido de prueba\n'),
+    'recibido.pdf',
+    'payment_proof',
+    undefined,
+    'application/pdf',
+  );
   await su.patch(`/tickets/${done.id}/`, { status_code: 'verified' });
 
   const children = (await su.get(`/tickets/?parent_id=${op.id}&limit=50`)).data.data as any[];
