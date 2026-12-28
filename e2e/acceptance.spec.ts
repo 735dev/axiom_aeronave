@@ -504,6 +504,38 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     expect(edit.status).toBe(409);
   });
 
+  await test.step('los formatos de papel salen con los datos del vuelo cerrado', async () => {
+    const page = await sessionAs(browser, s.general);
+    await page.goto(`/tickets/${opId}/formatos`);
+    const air = page.getByTestId('format-air');
+    await expect(air).toContainText(/TVOA N°\d{4}-\d{2}/);
+    await expect(air.locator('img[src^="data:image"]')).toHaveCount(4);
+    await page.pdf({
+      path: test.info().outputPath('air.pdf'),
+      preferCSSPageSize: true,
+      printBackground: true,
+    });
+    await page.getByRole('button', { name: 'Operaciones en tierra' }).click();
+    await expect(page.getByTestId('format-ground')).toBeVisible();
+    await page.pdf({
+      path: test.info().outputPath('ground.pdf'),
+      preferCSSPageSize: true,
+      printBackground: true,
+    });
+    await page.getByRole('button', { name: 'Egresos por viaje' }).click();
+    const trip = page.getByTestId('format-expenses');
+    await expect(trip).toContainText('PAX: María José Pérez');
+    // Bolívares y dólares van en totales separados.
+    await expect(trip).toContainText('4.000,00');
+    await expect(trip).toContainText('Total en USD:');
+    await page.pdf({
+      path: test.info().outputPath('expenses.pdf'),
+      preferCSSPageSize: true,
+      printBackground: true,
+    });
+    await page.context().close();
+  });
+
   await test.step('10. Administración concilia y cierra el período', async () => {
     // Otro vuelo con un gasto sin comprobante en el mismo mes: la diferencia que hay que señalar.
     // El día varía para no chocar con la reserva que dejó una corrida anterior.

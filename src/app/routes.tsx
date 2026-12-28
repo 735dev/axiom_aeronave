@@ -61,6 +61,11 @@ const PassengersSearchPage = lazy(() =>
     default: m.PassengersSearchPage,
   })),
 );
+const FlightFormatsPage = lazy(() =>
+  import('@/features/tickets/pages/FlightFormatsPage').then((m) => ({
+    default: m.FlightFormatsPage,
+  })),
+);
 const RulesPage = lazy(() =>
   import('@/features/tickets/pages/RulesPage').then((m) => ({ default: m.RulesPage })),
 );
@@ -73,6 +78,17 @@ export function AppRoutes() {
     <Suspense fallback={null}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+
+        <Route
+          path="/tickets/:id/formatos"
+          element={
+            <RequireAuth>
+              <RequirePermission permission={PERMISSIONS.ticketsView}>
+                <FlightFormatsPage />
+              </RequirePermission>
+            </RequireAuth>
+          }
+        />
 
         <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
           <Route path="/" element={<Navigate to="/tickets" replace />} />

@@ -437,6 +437,14 @@
     "scopesShort": "types"
   },
   "tickets": {
+    "formats": {
+      "title": "Forms",
+      "air": "Air operations",
+      "ground": "Ground operations",
+      "expenses": "Trip expenses",
+      "print": "Print or save PDF",
+      "partial": "Only includes the expenses your user can see."
+    },
     "admin": {
       "noPendingDifferences": "No differences remain to be acknowledged.",
       "fewerDifferences": "See fewer differences",

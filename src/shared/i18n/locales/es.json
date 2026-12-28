@@ -437,6 +437,14 @@
     "scopesShort": "tipos"
   },
   "tickets": {
+    "formats": {
+      "title": "Formatos",
+      "air": "Operaciones aéreas",
+      "ground": "Operaciones en tierra",
+      "expenses": "Egresos por viaje",
+      "print": "Imprimir o guardar PDF",
+      "partial": "Solo incluye los gastos que tu usuario puede ver."
+    },
     "admin": {
       "noPendingDifferences": "No quedan diferencias por justificar.",
       "fewerDifferences": "Ver menos diferencias",

@@ -1,7 +1,7 @@
 import { useReloadOnSync } from '@/shared/offline/syncEvents';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, CircleAlert, Clock, FileCheck2, PenLine, Printer } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Clock, FileCheck2, FileText, PenLine, Printer } from 'lucide-react';
 import { ClosingBlocker, ClosingExpenseRow, ClosingSummary, Ticket, TicketType } from '../types/ticket.types';
 import {
   blockersWithoutSignatures,
@@ -236,6 +236,14 @@ export function ClosingPanel({ ticket, type, canEdit, canSeal = false, onChanged
         </CardTitle>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           {condensed && onAddExpense && <Button size="sm" onClick={onAddExpense}>{t('tickets.expenseReceipt.registerExpense')}</Button>}
+          {!related && ticket.type_code === 'operation' && (
+            <Button asChild size="sm" variant="ghost">
+              <Link to={`/tickets/${ticket.id}/formatos`} data-testid="flight-formats">
+                <FileText className="h-4 w-4" />
+                {t('tickets.formats.title')}
+              </Link>
+            </Button>
+          )}
           {!related && (
             <Button type="button" size="sm" variant="ghost" onClick={() => window.print()}>
               <Printer className="h-4 w-4" />
