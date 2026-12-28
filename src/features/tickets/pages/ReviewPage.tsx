@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Check, FileWarning } from 'lucide-react';
 import { getPendingReviews, PendingReview, validateAttachment } from '../api/ticketsApi';
 import { ReviewValue } from '../components/ReviewValue';
+import { SupplierAdd } from '../components/SupplierAdd';
 import { useTicketTypes } from '../hooks/useTickets';
 import { ExtractedField } from '../types/ticket.types';
 import { Card } from '@/shared/components/ui/card';
@@ -260,10 +261,17 @@ export function ReviewPage() {
                     value={values[field.key] ?? ''}
                     onChange={(value) => setValues((prev) => ({ ...prev, [field.key]: value }))}
                   />
-                  {field.confidence === 'unlisted' && (
-                    <p className="mt-1 text-xs text-warning">
-                      {t('tickets.readUnlisted', { name: String(field.value) })}
-                    </p>
+                  {field.confidence === 'unlisted' && !values[field.key] && (
+                    <>
+                      <p className="mt-1 text-xs text-warning">
+                        {t('tickets.readUnlisted', { name: String(field.value) })}
+                      </p>
+                      <SupplierAdd
+                        key={`${review.file.id}-${field.key}`}
+                        proposed={String(field.value)}
+                        onAdded={(code) => setValues((prev) => ({ ...prev, [field.key]: code }))}
+                      />
+                    </>
                   )}
                   {field.confidence === 'low' && (
                     <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs text-warning">

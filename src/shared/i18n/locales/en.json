@@ -621,6 +621,7 @@
       "clash": "That date and time are the same as another leg."
     },
     "service": {
+      "cargoDropped": "Cargo was removed: with dangerous goods, or under RAV 135, it cannot share the flight with people.",
       "needPeople": "This service carries people. Enter each person's name and document."
     },
     "busy": {
@@ -821,6 +822,12 @@
     "confirmReadFields": "Confirm the marked values before saving: the system is not sure of them.",
     "readLow": "Read from the receipt · low confidence, check it",
     "readHigh": "Read from the receipt · confirm it is correct",
+    "supplier": {
+      "add": "Add supplier",
+      "name": "Supplier name",
+      "save": "Add",
+      "added": "“{name}” is now on the supplier list."
+    },
     "readUnlisted": "It reads “{name}”, which is not on the list. Choose one or ask for it to be added to the catalog.",
     "readConfirm": "It is fine",
     "readUnreadable": "The receipt could not be read. Enter the data by hand.",

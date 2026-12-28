@@ -29,6 +29,7 @@ import {
   reportArrivalIssue,
   perDiemNeedsInvoice,
   towNeedsInvoice,
+  allowsMixedLoad,
   exclusiveServiceSelection,
   reconcileServiceCondition,
   reconcileServiceType,
@@ -547,6 +548,16 @@ describe('tipo de servicio', () => {
       'cargo_mail',
       'on_demand',
     ]);
+  });
+
+  it('RAV 91 deja personas y carga juntas, salvo mercancía peligrosa', () => {
+    expect(allowsMixedLoad('rav_91', false)).toBe(true);
+    expect(allowsMixedLoad('rav_91', true)).toBe(false);
+    expect(allowsMixedLoad('rav_135', false)).toBe(false);
+    expect(allowsMixedLoad(undefined, false)).toBe(false);
+    expect(reconcileServiceType(['passengers'], 'cargo', true, true)).toEqual(['passengers', 'cargo']);
+    expect(exclusiveServiceSelection(['passengers', 'cargo'], true)).toEqual(['passengers', 'cargo']);
+    expect(visibleServiceOptions(options, ['passengers'], true)).toEqual(options);
   });
 
   it('un valor que ya trae las dos se queda con las personas', () => {

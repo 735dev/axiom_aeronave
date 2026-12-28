@@ -4,7 +4,7 @@ import { useDebounce } from '@/shared/hooks/useDebounce';
 import { boolFilter, useListFilters } from '@/shared/hooks/useListFilters';
 import { notify } from '@/shared/utils/notify';
 import { getCatalogItems, getCatalogs, CatalogItemsQuery } from '../api/catalogsApi';
-import { fetchCatalogOptions } from '../api/optionsCache';
+import { fetchCatalogOptions, onCatalogChange } from '../api/optionsCache';
 import { CatalogDefinition, CatalogItem, CatalogKey } from '../types/catalog.types';
 
 export function useCatalogDefinitions() {
@@ -96,13 +96,17 @@ export function useCatalogOptions(catalog: CatalogKey | undefined) {
     if (!catalog) return;
     let alive = true;
     setItems(readCachedItems(catalog));
-    void fetchCatalogOptions(catalog).then((data) => {
-      if (!alive || !data) return;
-      setItems(data);
-      writeCachedItems(catalog, data);
-    });
+    const load = () =>
+      void fetchCatalogOptions(catalog).then((data) => {
+        if (!alive || !data) return;
+        setItems(data);
+        writeCachedItems(catalog, data);
+      });
+    load();
+    const stop = onCatalogChange(load);
     return () => {
       alive = false;
+      stop();
     };
   }, [catalog]);
 

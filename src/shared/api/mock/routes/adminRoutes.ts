@@ -556,7 +556,7 @@ export function routeAdmin(
   }
   if (method === 'post' && path === '/catalog-items/') {
     const held = effectivePermissionsFor(currentAuditActor().id);
-    if (!held.includes('catalogs.manage') && !(held.includes('catalogs.airports.manage') && body.catalog === 'airports')) return { status: 403, data: { title: 'errors.forbiddenTitle' } };
+    if (!held.includes('catalogs.manage') && !(held.includes('catalogs.airports.manage') && body.catalog === 'airports') && !(held.includes('catalogs.suppliers.manage') && body.catalog === 'suppliers')) return { status: 403, data: { title: 'errors.forbiddenTitle' } };
     return createCatalogItem(body);
   }
 

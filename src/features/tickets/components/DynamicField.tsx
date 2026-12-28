@@ -10,6 +10,7 @@ import {
   filterAircraftByRegime,
   orderAirportsByReach,
   isEmptyValue,
+  allowsMixedLoad,
   exclusiveServiceSelection,
   reconcileServiceCondition,
   reconcileServiceType,
@@ -30,6 +31,7 @@ import { FormSelect } from '@/shared/components/form/FormSelect';
 import { FormFileInput } from '@/shared/components/form/FormFileInput';
 import { Label } from '@/shared/components/ui/label';
 import { useT } from '@/shared/hooks/useT';
+import { notify } from '@/shared/utils/notify';
 import { useCan } from '@/shared/hooks/useCan';
 import { cn } from '@/shared/utils/cn';
 
@@ -100,6 +102,10 @@ export function DynamicField({
 
   const allCatalogOptions = useCatalogOptions(field.catalog);
   const ownValue = useWatch({ control, name: field.key });
+  const isServiceType = field.key === 'service_type';
+  const loadRegime = useWatch({ control, name: 'regime', disabled: !isServiceType });
+  const dangerousGoods = useWatch({ control, name: 'dangerous_goods', disabled: !isServiceType });
+  const mixedLoad = isServiceType && allowsMixedLoad(loadRegime, dangerousGoods);
   const gateKey = whenGateKey(field.depends_on);
   const filtersByParent = Boolean(field.depends_on) && !gateKey;
   const parentValue = useWatch({
@@ -190,11 +196,12 @@ export function DynamicField({
   useEffect(() => {
     if (field.key !== 'service_type' || !Array.isArray(ownValue)) return;
     const current = ownValue.filter((item): item is string => typeof item === 'string');
-    const next = exclusiveServiceSelection(current);
+    const next = exclusiveServiceSelection(current, mixedLoad);
     if (next.length === current.length && next.every((item, index) => item === current[index])) return;
     setValue(field.key, next, { shouldDirty: true, shouldValidate: true });
+    notify.toast.warning(t('tickets.service.cargoDropped'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [field.key, ownValue]);
+  }, [field.key, ownValue, mixedLoad]);
 
   useEffect(() => {
     if (!gateKey || visibleByWhen) return;
@@ -308,12 +315,12 @@ export function DynamicField({
               : typeof rhf.value === 'string' && rhf.value
                 ? [rhf.value]
                 : [];
-            const selected = field.key === 'service_type' ? exclusiveServiceSelection(raw) : raw;
+            const selected = field.key === 'service_type' ? exclusiveServiceSelection(raw, mixedLoad) : raw;
             const options =
               field.key === 'service_condition'
                 ? visibleConditionOptions(field.options ?? [], selected)
                 : field.key === 'service_type'
-                  ? visibleServiceOptions(field.options ?? [], selected)
+                  ? visibleServiceOptions(field.options ?? [], selected, mixedLoad)
                   : field.key === 'fbo_services'
                     ? servicesOfFbo(field.options ?? [], fboServiceLoad.options, fboNameValue, selected)
                     : (field.options ?? []);
@@ -337,7 +344,7 @@ export function DynamicField({
                         field.key === 'service_condition'
                           ? reconcileServiceCondition(selected, option.value, value)
                           : field.key === 'service_type'
-                            ? reconcileServiceType(selected, option.value, value)
+                            ? reconcileServiceType(selected, option.value, value, mixedLoad)
                             : value
                               ? [...selected, option.value]
                               : selected.filter((item) => item !== option.value),

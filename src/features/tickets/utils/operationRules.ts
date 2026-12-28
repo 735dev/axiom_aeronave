@@ -494,8 +494,13 @@ export function hasRoundTrip(value: unknown): boolean {
 }
 
 const PEOPLE_SERVICES = new Set(['passengers', 'ambulance', 'combined']);
-/** Personas (y pacientes) no comparten el vuelo con carga. */
+/** Personas (y pacientes) no comparten el vuelo con carga, salvo lo que permite `allowsMixedLoad`. */
 const CARGO_SERVICES = new Set(['cargo', 'cargo_mail']);
+
+/** RAV 91 admite personas y carga juntas mientras no haya mercancía peligrosa. */
+export function allowsMixedLoad(regime: unknown, dangerousGoods: unknown): boolean {
+  return regime === 'rav_91' && !isTruthyGate(dangerousGoods);
+}
 
 function isPeopleService(code: string): boolean {
   return PEOPLE_SERVICES.has(code);
@@ -532,7 +537,8 @@ export function visibleConditionOptions<T extends { value: string }>(
  * Un valor que ya trae personas y carga se queda con las personas.
  * Carga y correo sale; correo, INAC, valores y animales se quedan.
  */
-export function exclusiveServiceSelection(selected: string[]): string[] {
+export function exclusiveServiceSelection(selected: string[], mixed = false): string[] {
+  if (mixed) return selected;
   const people = selected.some((code) => isPeopleService(code) && !isCargoService(code));
   const cargo = selected.some((code) => isCargoService(code) && !isPeopleService(code));
   if (!people || !cargo) return selected;
@@ -629,7 +635,9 @@ export function towNeedsInvoice(): boolean {
 export function visibleServiceOptions<T extends { value: string }>(
   options: T[],
   selected: string[],
+  mixed = false,
 ): T[] {
+  if (mixed) return options;
   const people = selected.some(isPeopleService);
   const cargo = selected.some(isCargoService);
   if (!people && !cargo) return options;
@@ -641,8 +649,14 @@ export function visibleServiceOptions<T extends { value: string }>(
 }
 
 /** Marcar personas quita la carga, y marcar carga quita las personas. */
-export function reconcileServiceType(selected: string[], value: string, on: boolean): string[] {
+export function reconcileServiceType(
+  selected: string[],
+  value: string,
+  on: boolean,
+  mixed = false,
+): string[] {
   if (!on) return selected.filter((item) => item !== value);
+  if (mixed) return [...selected.filter((item) => item !== value), value];
   const dropPeople = isCargoService(value);
   const dropCargo = isPeopleService(value);
   const rest = selected.filter((item) => {

@@ -21,6 +21,7 @@ export const PERMISSIONS = {
   catalogsManage: 'catalogs.manage',
   airportsManage: 'catalogs.airports.manage',
   aircraftManage: 'catalogs.aircrafts.manage',
+  suppliersManage: 'catalogs.suppliers.manage',
   auditView: 'audit.view',
   auditExport: 'audit.export',
   analyticsView: 'analytics.view',

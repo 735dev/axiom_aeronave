@@ -3,6 +3,7 @@ import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { buildDynamicSchema, DynamicValues } from '../schemas/dynamicSchema';
 import { Attachment, Extraction, FieldDef, Passenger } from '../types/ticket.types';
+import { SupplierAdd } from './SupplierAdd';
 import { DynamicField } from './DynamicField';
 import { AttachRow } from '@/features/clients/components/PersonFields';
 import { uploadAttachment } from '../api/ticketsApi';
@@ -886,7 +887,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                       </button>
                     </p>
                   )}
-                  {read && (
+                  {read && !(read.confidence === 'unlisted' && (watched ?? {})[field.key]) && (
                     <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                       <span data-testid={`read-${field.key}`}>
                         {read.confidence === 'unlisted'
@@ -905,6 +906,18 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                         </button>
                       )}
                     </p>
+                  )}
+                  {field.catalog === 'suppliers' && !readOnly && !field.read_only && (
+                    <SupplierAdd
+                      key={read ? String(read.value) : 'manual'}
+                      proposed={read?.confidence === 'unlisted' ? String(read.value) : undefined}
+                      onAdded={(code) =>
+                        methods.setValue(field.key, code, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        })
+                      }
+                    />
                   )}
                 </div>
               );

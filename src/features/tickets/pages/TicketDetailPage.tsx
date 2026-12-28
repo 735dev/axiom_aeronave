@@ -156,7 +156,9 @@ export function TicketDetailPage() {
   );
   const canInstruct = can('operations.instruction');
   const canRequest = can(PERMISSIONS.operationsRequest);
-  const canManageTicket = ['superuser', 'executive', 'admin'].includes(user?.role_code ?? '');
+  const canManageTicket =
+    ['superuser', 'executive', 'admin'].includes(user?.role_code ?? '') ||
+    (ticket.type_code === 'hangar_incident' && user?.role_code === 'maintenance');
   const canCorrect = canManageTicket &&
     (can(PERMISSIONS.ticketsCorrect) || can(`${PERMISSIONS.ticketsCorrect}.${ticket.type_code}`));
   const seesPeople = can(PERMISSIONS.passengersView);
@@ -164,7 +166,9 @@ export function TicketDetailPage() {
   const groundViewer = !canActForOthers && user?.role_code === 'ground';
   const maintenanceViewer = !canActForOthers && user?.role_code === 'maintenance';
   const avsecViewer = !canActForOthers && user?.role_code === 'avsec';
-  const limitedFlightView = groundViewer || maintenanceViewer || avsecViewer;
+  // La novedad en hangar no es de un vuelo: quien la atiende ve y corrige todos sus datos.
+  const limitedFlightView =
+    ticket.type_code !== 'hangar_incident' && (groundViewer || maintenanceViewer || avsecViewer);
   const adminViewer = user?.role_code === 'admin';
   const adminExpense = adminViewer && ticket.type_code === 'expense';
   const adminFlight = adminViewer && ticket.type_code === 'operation';

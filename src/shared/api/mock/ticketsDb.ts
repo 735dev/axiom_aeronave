@@ -337,7 +337,7 @@ export const ticketTypes: TicketType[] = [
       field('scope', 'Alcance', 'select', 7, { catalog: 'operation_scopes', width: 'half' }),
       field('service_type', 'Tipo de servicio', 'checkbox_group', 8, {
         width: 'full',
-        help: 'Con RAV 91: personas, cosas, carga y animales vivos. El resto solo con RAV 135. Personas no va con carga.',
+        help: 'Con RAV 91: personas, cosas, carga y animales vivos. El resto solo con RAV 135. En RAV 91 pueden ir personas y carga juntas, salvo mercancía peligrosa.',
         options: [
           { value: 'passengers', label: 'Personas' },
           { value: 'baggage', label: 'Cosas' },

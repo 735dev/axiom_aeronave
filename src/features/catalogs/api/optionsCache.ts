@@ -53,4 +53,15 @@ export function fetchCatalogOptions(catalog: CatalogKey): Promise<CatalogItem[] 
 /** Se llama al crear, editar o borrar un item: la lista cacheada ya no vale. */
 export function invalidateCatalogOptions() {
   entries.clear();
+  listeners.forEach((listener) => listener());
+}
+
+const listeners = new Set<() => void>();
+
+/** Un formulario abierto vuelve a pedir su lista cuando alguien agrega o cambia un registro. */
+export function onCatalogChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }

@@ -164,6 +164,7 @@ const PERMISSION_SEED: Array<[string, string, string]> = [
   ['catalogs', 'catalogs.manage', 'Administrar catálogos'],
   ['catalogs', 'catalogs.airports.manage', 'Crear y completar aeropuertos'],
   ['catalogs', 'catalogs.aircrafts.manage', 'Gestionar disponibilidad de aeronaves'],
+  ['catalogs', 'catalogs.suppliers.manage', 'Agregar y corregir proveedores'],
   ['analytics', 'analytics.view', 'Ver totales de gasto y actividad'],
   ['review', 'review.validate', 'Validar comprobantes leídos automáticamente'],
   ['rules', 'rules.manage', 'Definir reglas de negocio'],
@@ -273,6 +274,7 @@ export const roles: Role[] = [
       'tickets.view.operation',
       'tickets.view.technical_report',
       'tickets.view.hangar_incident',
+      'tickets.create.hangar_incident',
       'tickets.edit.operation',
       'tickets.edit.technical_report',
       'tickets.edit.hangar_incident',
@@ -309,6 +311,7 @@ export const roles: Role[] = [
     is_system: false,
     is_active: true,
     permissions: [
+      'catalogs.suppliers.manage',
       'tickets.view.operation',
       'tickets.view.expense',
       'tickets.view.technical_report',
