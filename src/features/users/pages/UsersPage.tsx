@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MapPin, Plane, Plus } from 'lucide-react';
 import { useUsers } from '../hooks/useUsers';
 import { UserForm } from '../components/UserForm';
+import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog';
 import { UserPermissionsForm } from '../components/UserPermissionsForm';
 import { getUsers, importUsers, updateUser } from '../api/usersApi';
 import { AppUser } from '../types/user.types';
@@ -20,6 +21,7 @@ import { CsvColumn } from '@/shared/utils/csv';
 import { fetchAllPages } from '@/shared/utils/fetchAllPages';
 import { formatDate } from '@/shared/utils/formatters';
 import { Can } from '@/shared/components/auth/Can';
+import { useAuth } from '@/shared/hooks/useAuth';
 import { useCan } from '@/shared/hooks/useCan';
 import { Column, DataTable } from '@/shared/components/list/DataTable';
 import { PERMISSIONS } from '@/shared/auth/permissions';
@@ -33,6 +35,7 @@ export function UsersPage() {
   const t = useT();
   const users = useUsers();
   const { can } = useCan();
+  const { user: me } = useAuth();
   const aircraftOptions = useCatalogOptions('aircrafts');
   const locationOptions = useCatalogOptions('locations');
   const [roleOptions, setRoleOptions] = useState<Array<{ value: string; label: string }>>([]);
@@ -81,6 +84,7 @@ export function UsersPage() {
   const [editing, setEditing] = useState<AppUser | null>(null);
   const [creating, setCreating] = useState(false);
   const [permissionsFor, setPermissionsFor] = useState<AppUser | null>(null);
+  const [passwordFor, setPasswordFor] = useState<AppUser | null>(null);
 
   const onToggleActive = async (user: AppUser) => {
     const res = await updateUser(user.id, { is_active: !user.is_active });
@@ -162,6 +166,11 @@ export function UsersPage() {
       <Button size="sm" variant="ghost" type="button" onClick={() => setPermissionsFor(user)}>
         {t('users.permissions')}
       </Button>
+      {user.id !== me?.id && user.is_active && (
+        <Button size="sm" variant="ghost" type="button" onClick={() => setPasswordFor(user)}>
+          {t('users.temporary.action')}
+        </Button>
+      )}
       <Button size="sm" variant="ghost" type="button" onClick={() => void onToggleActive(user)}>
         {user.is_active ? t('users.deactivate') : t('users.activate')}
       </Button>
@@ -228,6 +237,8 @@ export function UsersPage() {
         onPageChange={users.setPage}
         onLimitChange={users.setLimit}
       />
+
+      <TemporaryPasswordDialog user={passwordFor} onClose={() => setPasswordFor(null)} />
 
       <Dialog open={Boolean(permissionsFor)} onOpenChange={(v) => !v && setPermissionsFor(null)}>
         <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">

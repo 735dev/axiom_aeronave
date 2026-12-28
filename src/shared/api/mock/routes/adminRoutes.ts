@@ -492,6 +492,13 @@ export function routeAdmin(
   }
   if (method === 'post' && path === '/users/') return createUser(body);
 
+  const passwordReset = /^\/users\/([^/]+)\/reset-password\/$/.exec(path);
+  if (method === 'post' && passwordReset) {
+    return adminState.users.some((u) => u.id === passwordReset[1])
+      ? { status: 200, data: { temporary_password: 'demostracion-sin-clave' } }
+      : { status: 404, data: { title: 'errors.notFoundTitle' } };
+  }
+
   const userDetail = /^\/users\/([^/]+)\/$/.exec(path);
   if (userDetail) {
     const id = userDetail[1] ?? '';

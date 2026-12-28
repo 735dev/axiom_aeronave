@@ -61,6 +61,20 @@ export async function updateUser(
   }
 }
 
+/** La clave viaja una sola vez, en esta respuesta. */
+export async function issueTemporaryPassword(
+  id: string,
+): Promise<ApiResult<{ temporary_password: string }>> {
+  try {
+    const res = await apiAxios.post({ url: `/users/${id}/reset-password/` });
+    const body = res.data;
+    if (isSuccessfully(res.status, body, 'temporary_password')) return { ok: true, data: body };
+    return handleMessageAxios(body);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
 export interface UserImportRow {
   full_name: string;
   email: string;

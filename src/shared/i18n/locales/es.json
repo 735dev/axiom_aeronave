@@ -258,11 +258,22 @@
     "menuLabel": "Nombre en el menú"
   },
   "users": {
+    "temporary": {
+      "action": "Clave temporal",
+      "title": "Emitir clave temporal",
+      "warning": "La clave actual deja de servir y se cierran sus sesiones. Al entrar con la temporal, tendrá que crear la suya.",
+      "issue": "Emitir clave",
+      "copy": "Copiar",
+      "copied": "Clave copiada",
+      "copyFailed": "No se pudo copiar. Selecciónala y cópiala a mano.",
+      "once": "Entrégala por un medio privado. No se vuelve a mostrar; si se pierde, emite otra.",
+      "close": "Ya la guardé"
+    },
     "title": "Usuarios",
     "import": "Importar usuarios",
     "new": "Nuevo usuario",
     "search": "Buscar por nombre o correo",
-    "createdOk": "Usuario creado correctamente",
+    "createdOk": "Usuario creado. Emite su clave temporal para que pueda entrar.",
     "updatedOk": "Usuario actualizado",
     "duplicated": "Ese correo ya está registrado",
     "inactive": "Inactivo",

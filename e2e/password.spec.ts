@@ -1,18 +1,16 @@
 import { expect, test } from '@playwright/test';
-import { Api } from './support/world';
+import { Api, login } from './support/world';
 
 test('quien entra con una clave temporal la cambia antes de ver nada', async ({ page }) => {
   test.skip(process.env.E2E_REAL !== '1', 'La clave temporal la emite el servidor');
   const su = await Api.as('super@transvalor.com');
   const roles = (await su.get('/roles/?limit=50')).data.data as { id: string; code: string }[];
   const email = `clave-${Date.now()}@transvalor.com`;
-  const created = await su.post('/users/', {
+  await su.post('/users/', {
     email,
     full_name: 'Copiloto de prueba',
     role_id: roles.find((role) => role.code === 'copilot')!.id,
   });
-  const issued = await su.post(`/users/${created.data.id}/reset-password/`);
-  const temporary = issued.data.temporary_password as string;
 
   const enter = async (password: string) => {
     await page.goto('/login');
@@ -21,6 +19,17 @@ test('quien entra con una clave temporal la cambia antes de ver nada', async ({ 
     await page.locator('input[name="password"]').fill(password);
     await page.getByRole('button', { name: 'Entrar' }).click();
   };
+
+  // El superusuario la emite desde la web.
+  await login(page, 'super@transvalor.com');
+  await page.goto(`/usuarios?q=${encodeURIComponent(email)}`);
+  await page.getByPlaceholder('Buscar por nombre o correo').fill(email);
+  const row = page.getByRole('row').filter({ hasText: email });
+  await row.getByRole('button', { name: 'Clave temporal' }).click();
+  await page.getByRole('button', { name: 'Emitir clave' }).click();
+  const temporary = (await page.getByTestId('temporary-password').textContent())!.trim();
+  await page.screenshot({ path: test.info().outputPath('emitir.png') });
+  await page.evaluate(() => localStorage.clear());
 
   await enter(temporary);
   await page.waitForURL('**/clave');

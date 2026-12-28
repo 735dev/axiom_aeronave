@@ -258,11 +258,22 @@
     "menuLabel": "Menu label"
   },
   "users": {
+    "temporary": {
+      "action": "Temporary password",
+      "title": "Issue a temporary password",
+      "warning": "The current password stops working and open sessions are closed. After signing in with the temporary one, the user must create their own.",
+      "issue": "Issue password",
+      "copy": "Copy",
+      "copied": "Password copied",
+      "copyFailed": "It could not be copied. Select it and copy it by hand.",
+      "once": "Share it privately. It is not shown again; if it is lost, issue another.",
+      "close": "I saved it"
+    },
     "title": "Users",
     "import": "Import users",
     "new": "New user",
     "search": "Search by name or email",
-    "createdOk": "User created",
+    "createdOk": "User created. Issue a temporary password so they can sign in.",
     "updatedOk": "User updated",
     "duplicated": "That email is already registered",
     "inactive": "Inactive",
