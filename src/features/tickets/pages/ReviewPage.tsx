@@ -3,9 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Check, FileWarning } from 'lucide-react';
 import { getPendingReviews, PendingReview, validateAttachment } from '../api/ticketsApi';
+import { ReviewValue } from '../components/ReviewValue';
+import { useTicketTypes } from '../hooks/useTickets';
 import { ExtractedField } from '../types/ticket.types';
 import { Card } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
 import { useT } from '@/shared/hooks/useT';
@@ -16,7 +17,6 @@ import { ExportButton } from '@/shared/components/list/ExportButton';
 import { useClientList } from '@/shared/hooks/useClientList';
 import { CsvColumn } from '@/shared/utils/csv';
 import { loadRows } from '@/shared/utils/fetchAllPages';
-import { cn } from '@/shared/utils/cn';
 
 /**
  * Consola de validación: la imagen y lo que el sistema leyó, lado a lado.
@@ -33,6 +33,7 @@ export function ReviewPage() {
   const [isLoading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const request = useRef(0);
+  const { types } = useTicketTypes();
   const [current, setCurrent] = useState(0);
   const [values, setValues] = useState<Record<string, string>>({});
   const [isSaving, setSaving] = useState(false);
@@ -96,7 +97,12 @@ export function ReviewPage() {
     if (!review) return;
     setSeen(new Set());
     setValues(
-      Object.fromEntries(review.file.extraction?.fields.map((f) => [f.key, String(f.value)]) ?? []),
+      Object.fromEntries(
+        review.file.extraction?.fields.map((f) => [
+          f.key,
+          f.confidence === 'unlisted' ? '' : String(f.value),
+        ]) ?? [],
+      ),
     );
   }, [review]);
 
@@ -106,13 +112,21 @@ export function ReviewPage() {
       (f) => f.confidence === 'low' && !seen.has(f.key) && values[f.key] === String(f.value),
     ) ?? [];
 
+  const unlisted = new Set(
+    review?.file.extraction?.fields.filter((f) => f.confidence === 'unlisted').map((f) => f.key),
+  );
+  const definitions = types.find((type) => type.name === review?.type_name)?.fields ?? [];
+
   const approve = async () => {
     if (!review || unreviewed.length > 0) return;
     setSaving(true);
     const res = await validateAttachment(
       review.ticket_id,
       review.file.id,
-      Object.entries(values).map(([key, value]) => ({ key, value })),
+      // Vacío solo puede quedar el proveedor que no está en el catálogo: ese no se envía.
+      Object.entries(values)
+        .filter(([key, value]) => value !== '' || !unlisted.has(key))
+        .map(([key, value]) => ({ key, value })),
       [...seen],
     );
     setSaving(false);
@@ -236,21 +250,21 @@ export function ReviewPage() {
                 <div key={field.key}>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label className="text-[13px] font-medium">{field.label}</label>
-                    <Badge variant={field.confidence === 'low' ? 'warning' : 'success'}>
+                    <Badge variant={field.confidence === 'high' ? 'success' : 'warning'}>
                       {t(`review.confidence.${field.confidence}`)}
                     </Badge>
                   </div>
-                  <Input
-                    className={cn(
-                      'data',
-                      field.confidence === 'low' && 'border-warning bg-warning/5',
-                    )}
+                  <ReviewValue
+                    field={field}
+                    definition={definitions.find((d) => d.key === field.key)}
                     value={values[field.key] ?? ''}
-                    data-testid={`review-${field.key}`}
-                    onChange={(e) =>
-                      setValues((prev) => ({ ...prev, [field.key]: e.target.value }))
-                    }
+                    onChange={(value) => setValues((prev) => ({ ...prev, [field.key]: value }))}
                   />
+                  {field.confidence === 'unlisted' && (
+                    <p className="mt-1 text-xs text-warning">
+                      {t('tickets.readUnlisted', { name: String(field.value) })}
+                    </p>
+                  )}
                   {field.confidence === 'low' && (
                     <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs text-warning">
                       <input

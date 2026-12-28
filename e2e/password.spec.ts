@@ -13,8 +13,12 @@ test('quien entra con una clave temporal la cambia antes de ver nada', async ({ 
   });
 
   const enter = async (password: string) => {
-    await page.goto('/login');
-    await expect(page.locator('input[name="password"]')).toHaveValue('');
+    // La app puede volver a guardar la sesión justo después de borrarla: se insiste hasta salir.
+    await expect(async () => {
+      await page.evaluate(() => localStorage.clear());
+      await page.goto('/login');
+      await expect(page.locator('input[name="password"]')).toHaveValue('', { timeout: 1000 });
+    }).toPass();
     await page.locator('input[name="email"]').fill(email);
     await page.locator('input[name="password"]').fill(password);
     await page.getByRole('button', { name: 'Entrar' }).click();
@@ -29,7 +33,6 @@ test('quien entra con una clave temporal la cambia antes de ver nada', async ({ 
   await page.getByRole('button', { name: 'Emitir clave' }).click();
   const temporary = (await page.getByTestId('temporary-password').textContent())!.trim();
   await page.screenshot({ path: test.info().outputPath('emitir.png') });
-  await page.evaluate(() => localStorage.clear());
 
   await enter(temporary);
   await page.waitForURL('**/clave');
@@ -48,7 +51,6 @@ test('quien entra con una clave temporal la cambia antes de ver nada', async ({ 
   await page.waitForURL('**/tickets');
   await expect(page.getByRole('link', { name: 'Tickets' }).first()).toBeVisible();
 
-  await page.evaluate(() => localStorage.clear());
   await enter(fresh);
   await page.waitForURL('**/tickets');
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { Api, REAL, attachReceiptWith, receiptPng, signaturePng } from './support/world';
+import { Api, REAL, attachReceiptWith, receiptPng, signaturePng, pickReview } from './support/world';
 
 /**
  * Criterio de aceptación de la Fase 1 (Alcance §12): una operación recorre el ciclo completo
@@ -258,10 +258,9 @@ test('una operación real recorre el ciclo completo (Alcance §12)', async ({ br
     await expect(page.getByRole('heading', { name: 'Validación de comprobantes' })).toBeVisible();
     // Queda por encima de lo autorizado (500 USD) y dentro del mes que se va a conciliar.
     await page.getByTestId('review-amount').fill('800');
-    await page.getByTestId('review-currency').fill('USD');
+    await pickReview(page, 'currency', /Dólar/);
     await page.getByTestId('review-expense_date').fill(day);
-    const concept = page.getByTestId('review-concept');
-    if (await concept.count()) await concept.fill('fuel');
+    await pickReview(page, 'concept', /^Combustible$/);
     for (const seen of await page.locator('[data-testid^="seen-"]:not(:checked)').all()) {
       await seen.check();
     }

@@ -21,7 +21,8 @@ test('al volver la red la cola sincroniza y la lista se refresca sola', async ({
   page,
   context,
 }) => {
-  await login(page, 'piloto@transvalor.com');
+  // La novedad en hangar no es del piloto: la registra quien ve ese tipo de ticket.
+  await login(page, 'super@transvalor.com');
   await page.goto('/tickets?vista=work');
   const rows = page.locator('a[href^="/tickets/"]').filter({ hasText: 'Novedad en hangar' });
   await expect(rows.first()).toBeVisible();

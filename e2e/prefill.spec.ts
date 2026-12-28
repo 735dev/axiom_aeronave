@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { attachReceiptWith, createWorld, type World } from './support/world';
+import { attachReceiptWith, createWorld, REAL, type World } from './support/world';
 
 const RECIBO = fs.readFileSync(path.join(process.cwd(), 'e2e', 'recibo.png'));
 
@@ -17,7 +17,7 @@ test('al fotografiar el comprobante el sistema propone el renglón y marca lo le
   await expect(page.getByTestId('read-amount')).toBeVisible();
   await expect(page.getByTestId('read-supplier')).toBeVisible();
   await expect(page.locator('input[name="amount"]')).not.toHaveValue('');
-  await expect(page.locator('[name="supplier"]')).not.toHaveValue('');
+  if (REAL) await expect(page.getByTestId('read-supplier')).toContainText('no está en la lista');
 });
 
 test('lo leído con confianza alta se puede guardar sin confirmar uno por uno', async ({ page }) => {

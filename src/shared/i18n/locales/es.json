@@ -821,6 +821,7 @@
     "confirmReadFields": "Confirma los datos marcados antes de guardar: el sistema no está seguro de ellos.",
     "readLow": "Leído del comprobante · confianza baja, revísalo",
     "readHigh": "Leído del comprobante · confirma que es correcto",
+    "readUnlisted": "Se leyó «{name}», pero no está en la lista. Elige uno o pide que lo agreguen al catálogo.",
     "readConfirm": "Está bien",
     "readUnreadable": "No se pudo leer el comprobante. Carga los datos a mano.",
     "authorizedBy": "Autorizado por {name} ({role}) el {date}.",
@@ -1097,6 +1098,7 @@
     "approved": "Comprobante validado",
     "lowHint": "Hay campos que el sistema leyó con poca certeza. Revísalos contra la imagen antes de aprobar.",
     "confidence": {
+      "unlisted": "No está en la lista",
       "high": "Alta certeza",
       "low": "Revisar"
     },

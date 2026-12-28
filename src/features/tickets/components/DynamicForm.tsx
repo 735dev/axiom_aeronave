@@ -450,6 +450,7 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
   useEffect(() => {
     setConfirmed(new Set());
     proposed.forEach((f) => {
+      if (f.confidence === 'unlisted') return;
       const current = methods.getValues(f.key);
       // Solo se llena lo que la persona no escribió: lo suyo manda.
       if (current === '' || current === undefined) {
@@ -888,7 +889,11 @@ export const DynamicForm = forwardRef<DynamicFormHandle, Props>(function Dynamic
                   {read && (
                     <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                       <span data-testid={`read-${field.key}`}>
-                        {low ? t('tickets.readLow') : t('tickets.readHigh')}
+                        {read.confidence === 'unlisted'
+                          ? t('tickets.readUnlisted', { name: String(read.value) })
+                          : low
+                            ? t('tickets.readLow')
+                            : t('tickets.readHigh')}
                       </span>
                       {low && (
                         <button

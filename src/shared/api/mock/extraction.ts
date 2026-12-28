@@ -85,11 +85,15 @@ export function extractFrom(type: TicketType, name: string, size: number): Extra
 
   push(dateField?.key, dateField?.label ?? 'Fecha', recentDate(seed), seed % 6 === 0 ? 'low' : 'high');
 
+  const supplier = SUPPLIERS[seed % SUPPLIERS.length] ?? SUPPLIERS[0]!;
+  const listed = adminState.catalog.find(
+    (i) => i.catalog === 'suppliers' && i.is_active && i.name === supplier,
+  );
   push(
     supplierField?.key,
     supplierField?.label ?? 'Proveedor',
-    SUPPLIERS[seed % SUPPLIERS.length] ?? SUPPLIERS[0]!,
-    seed % 8 === 0 ? 'low' : 'high',
+    listed?.code ?? supplier,
+    supplierField?.catalog && !listed ? 'unlisted' : seed % 8 === 0 ? 'low' : 'high',
   );
 
   return { status: 'extracted', fields, corrections: [] };

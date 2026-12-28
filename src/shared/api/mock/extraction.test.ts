@@ -13,7 +13,7 @@ describe('lectura previa del comprobante', () => {
     const ok = names.map((n) => read(s, 'expense', n)).find((r) => r.data.status === 'extracted')!;
     const keys = ok.data.fields.map((f: any) => f.key).sort();
     expect(keys).toEqual(['amount', 'concept', 'currency', 'expense_date', 'supplier'].sort());
-    ok.data.fields.forEach((f: any) => expect(['high', 'low']).toContain(f.confidence));
+    ok.data.fields.forEach((f: any) => expect(['high', 'low', 'unlisted']).toContain(f.confidence));
   });
 
   it('es repetible: el mismo comprobante da la misma lectura', () => {

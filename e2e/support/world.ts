@@ -273,7 +273,8 @@ function classify(extraction: {
 }): Reading[] {
   if (extraction.status === 'unreadable') return ['unreadable'];
   const out: Reading[] = ['legible'];
-  if (extraction.fields.every((f) => f.confidence === 'high')) out.push('allHigh');
+  // Un proveedor fuera de la lista no pide confirmación: solo se avisa.
+  if (extraction.fields.every((f) => f.confidence !== 'low')) out.push('allHigh');
   if (extraction.fields.find((f) => f.key === 'amount')?.confidence === 'low')
     out.push('lowAmount');
   return out;
@@ -338,6 +339,12 @@ export async function attachReceiptWith(
     await page.getByRole('dialog').getByRole('button', { name: 'Cancelar', exact: true }).click();
   }
   throw new Error(`el lector real no devolvió una lectura "${want}" en 60 fotos distintas`);
+}
+
+/** Elige en una lista de la consola de validación por el nombre que ve la persona. */
+export async function pickReview(page: Page, key: string, label: RegExp) {
+  await page.locator(`input[name="review-${key}"] + button`).click();
+  await page.getByRole('option', { name: label }).click();
 }
 
 export { expect };

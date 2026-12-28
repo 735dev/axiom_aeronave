@@ -133,7 +133,8 @@ export interface Decision {
 }
 
 /** Nivel de certeza de un dato leído automáticamente del comprobante. */
-export type Confidence = 'high' | 'low';
+/** `unlisted`: se leyó bien, pero ese nombre no está en el catálogo. Se muestra y no se guarda. */
+export type Confidence = 'high' | 'low' | 'unlisted';
 
 /** Un campo extraído del comprobante, con lo que el sistema cree que dice. */
 export interface ExtractedField {

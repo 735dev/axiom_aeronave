@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { Api, REAL, login, receiptPng } from './support/world';
+import { Api, REAL, login, receiptPng, pickReview } from './support/world';
 
 test.skip(!REAL, 'requiere el backend real');
 
@@ -95,10 +95,9 @@ test('la tripulación registra un gasto desde su ticket y Administración lo ver
   const approve = page.getByRole('button', { name: 'Aprobar y cargar' });
   await expect(approve).toBeDisabled();
   await page.getByTestId('review-amount').fill('75');
-  await page.getByTestId('review-currency').fill('USD');
+  await pickReview(page, 'currency', /Dólar/);
   await page.getByTestId('review-expense_date').fill(verified.accounting_date);
-  const concept = page.getByTestId('review-concept');
-  if (await concept.count()) await concept.fill('fuel');
+  await pickReview(page, 'concept', /^Combustible$/);
   for (const checkbox of await page.locator('[data-testid^="seen-"]:not(:checked)').all()) await checkbox.check();
   await approve.click();
   await expect(page).toHaveURL(new RegExp(`/tickets/${scanned.id}$`));
