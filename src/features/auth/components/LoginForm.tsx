@@ -32,7 +32,9 @@ export function LoginForm() {
       return;
     }
     if (res.status === 422) applyServerErrors(methods.setError, res);
-    notify.fromApiError(res);
+    // Aquí un 401 es una clave equivocada, no una sesión vencida.
+    if (res.status === 401) notify.warning(res.detail);
+    else notify.fromApiError(res);
   };
 
   return (
