@@ -65,6 +65,8 @@
     }
   },
   "offline": {
+    "noSignal": "No connection.",
+    "stale": "No connection. What you see was saved on this phone: {date}",
     "title": "Pending uploads",
     "hint": "Saved on this phone because there was no signal. They are sent automatically when the connection returns.",
     "queued": "No signal. Saved on the phone and will be sent automatically.",

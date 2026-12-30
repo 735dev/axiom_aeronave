@@ -12,6 +12,10 @@ function getDeep(obj: unknown, path: string): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/** Texto de una clave fuera de un componente, donde no hay hook. */
+export const translate = (key: string, lang: 'es' | 'en'): string =>
+  getDeep(dictionaries[lang], key) ?? key;
+
 export function useT() {
   const lang = useAppSelector((s) => s.lang.current);
   return useCallback(

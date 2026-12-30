@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useReloadOnSync } from '@/shared/offline/syncEvents';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
@@ -91,6 +92,7 @@ export function CalendarPage() {
       cancelled = true;
     };
   }, [view, anchor, weekStartsOn, revision]);
+  useReloadOnSync(() => setRevision((n) => n + 1));
 
   useEffect(() => {
     if (!manage) return;

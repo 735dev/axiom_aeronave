@@ -65,6 +65,8 @@
     }
   },
   "offline": {
+    "noSignal": "Sin conexión.",
+    "stale": "Sin conexión. Lo que ves se guardó en este teléfono: {date}",
     "title": "Pendientes de envío",
     "hint": "Se guardaron en este teléfono porque no hubo señal. Se envían solos al volver la conexión.",
     "queued": "Sin señal. Quedó guardado en el teléfono y se enviará solo.",
@@ -123,7 +125,7 @@
     "occupied": "Ocupado"
   },
   "errors": {
-    "network": "Error de conexión",
+    "network": "Sin conexión. Inténtalo cuando vuelva la señal.",
     "minLength": "Debe tener al menos {n} caracteres",
     "maxLength": "Debe tener como máximo {n} caracteres",
     "email": "Correo inválido",

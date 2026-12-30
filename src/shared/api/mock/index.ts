@@ -20,6 +20,11 @@ export const mockAdapter: AxiosAdapter = async (config) => {
 
   await new Promise((resolve) => setTimeout(resolve, LATENCY_MS));
 
+  // Con el navegador sin red, el simulador tampoco contesta: así falla como el servidor real.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new AxiosError('Network Error', AxiosError.ERR_NETWORK, config);
+  }
+
   const auth = String(config.headers?.Authorization ?? '');
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : undefined;
   const result = routeMockRequest({

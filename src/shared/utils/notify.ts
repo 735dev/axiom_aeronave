@@ -2,6 +2,7 @@ import { toast } from 'sonner';
 import { getStoreRef } from '@/shared/store';
 import { showInfoModal } from '@/shared/store/slices/uiSlice';
 import { ApiError } from '@/shared/api/types';
+import { translate } from '@/shared/hooks/useT';
 
 class ConfirmRegistry {
   private map = new Map<string, () => void>();
@@ -38,6 +39,13 @@ export const notify = {
   fromApiError: (err: ApiError) => {
     if (err.status === 422) {
       toast.error(err.detail);
+      return;
+    }
+    // Sin señal fallan varias lecturas a la vez: un solo aviso, que no tape lo guardado.
+    if (err.status === 0) {
+      toast.error(translate(err.detail, getStoreRef()?.getState().lang.current ?? 'es'), {
+        id: 'network',
+      });
       return;
     }
     getStoreRef()?.dispatch(
