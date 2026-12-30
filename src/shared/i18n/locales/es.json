@@ -222,7 +222,8 @@
       "receipt_validation": "Comprobante por validar",
       "operation_closed": "Operación cerrada y firmada",
       "aircraft_available": "Aeronave disponible",
-      "calendar_reminder": "Recordatorio del calendario"
+      "calendar_reminder": "Recordatorio del calendario",
+      "expense_forecast": "Gastos previstos"
     },
     "title": "Avisos",
     "empty": "Sin avisos",
@@ -764,6 +765,26 @@
       "openExpense": "Ver gasto",
       "registerExpense": "Registrar gasto",
       "optional": "No requerido"
+    },
+    "forecast": {
+      "title": "Gastos previstos",
+      "total": "Total previsto",
+      "partial": "Previsto hasta ahora",
+      "legs": "{count} tramos",
+      "liters": "{count} L",
+      "reference": "Último pago: {amount} USD ({date}).",
+      "lastTow": "Último precio registrado: {amount} USD.",
+      "concept": {
+        "towing": "Remolques",
+        "catering": "Catering",
+        "dosa": "DOSA",
+        "fuel": "Combustible"
+      },
+      "state": {
+        "missing_price": "Falta el monto",
+        "prepaid": "Prepagado",
+        "by_invoice": "En la factura del FBO"
+      }
     },
     "pendingExpenses": {
       "title": "Gastos por contabilizar",

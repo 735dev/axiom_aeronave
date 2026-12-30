@@ -28,6 +28,7 @@ const BORDER_BY_KIND: Record<string, string> = {
   operation_closed: 'border-l-emerald-500',
   aircraft_available: 'border-l-emerald-500',
   calendar_reminder: 'border-l-amber-500',
+  expense_forecast: 'border-l-amber-500',
 };
 
 const KINDS: NotificationKind[] = [
@@ -40,6 +41,7 @@ const KINDS: NotificationKind[] = [
   'operation_closed',
   'aircraft_available',
   'calendar_reminder',
+  'expense_forecast',
 ];
 
 export function NotificationsPage() {

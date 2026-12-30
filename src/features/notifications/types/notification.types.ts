@@ -7,7 +7,8 @@ export type NotificationKind =
   | 'receipt_validation'
   | 'operation_closed'
   | 'aircraft_available'
-  | 'calendar_reminder';
+  | 'calendar_reminder'
+  | 'expense_forecast';
 
 /** Aviso ya filtrado para quien lo pide: `read` es SU estado, no el de otros. */
 export interface AppNotification {

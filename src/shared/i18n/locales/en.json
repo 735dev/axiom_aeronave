@@ -222,7 +222,8 @@
       "receipt_validation": "Receipt awaiting validation",
       "operation_closed": "Operation closed and signed",
       "aircraft_available": "Aircraft available",
-      "calendar_reminder": "Calendar reminder"
+      "calendar_reminder": "Calendar reminder",
+      "expense_forecast": "Expected expenses"
     },
     "title": "Alerts",
     "empty": "No alerts",
@@ -764,6 +765,26 @@
       "openExpense": "View expense",
       "registerExpense": "Register expense",
       "optional": "Not required"
+    },
+    "forecast": {
+      "title": "Expected expenses",
+      "total": "Expected total",
+      "partial": "Expected so far",
+      "legs": "{count} legs",
+      "liters": "{count} L",
+      "reference": "Last payment: {amount} USD ({date}).",
+      "lastTow": "Last recorded price: {amount} USD.",
+      "concept": {
+        "towing": "Tows",
+        "catering": "Catering",
+        "dosa": "DOSA",
+        "fuel": "Fuel"
+      },
+      "state": {
+        "missing_price": "Amount missing",
+        "prepaid": "Prepaid",
+        "by_invoice": "In the FBO invoice"
+      }
     },
     "pendingExpenses": {
       "title": "Expenses still to book",

@@ -23,8 +23,10 @@ import { shownStatus } from '../utils/shownStatus';
 import { acttFromMinutes, operatedMinutes } from '../utils/actt';
 import { OperationGlance } from '../components/OperationGlance';
 import { OperationReceiptPanel } from '../components/OperationReceiptPanel';
+import { ForecastPanel } from '../components/ForecastPanel';
 import { ClosingPanel } from '../components/ClosingPanel';
 import { AuditTimeline } from '@/features/audit/components/AuditTimeline';
+import { useExpenseForecast } from '../hooks/useExpenseForecast';
 import { useTicketHistory } from '../hooks/useTicketHistory';
 import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef, Passenger } from '../types/ticket.types';
@@ -46,6 +48,7 @@ import {
   omitSystemFields,
 } from '../utils/operationRules';
 import { ageReference, landingChoices, normalizePassengerRoute } from '../utils/passengerMode';
+import { withLegOptions } from '../utils/routeLegs';
 import { expenseGaps } from '../utils/pendingExpenses';
 import { Disclosure } from '@/shared/components/ui/disclosure';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -85,6 +88,7 @@ export function TicketDetailPage() {
   const sheets = useCatalogOptions('aircraft_sheets');
   const fboOptions = useCatalogOptions('fbos');
   const fboServices = useCatalogOptions('fbo_services');
+  const { canForType } = useTypeAccess();
   const seesAll = user?.sees_full_ticket !== false;
   const canActForOthers = can(PERMISSIONS.ticketsDecideAny);
   const { ticket, children, loadFailed, reload: reloadTicket } = useTicketDetail(id);
@@ -94,6 +98,10 @@ export function TicketDetailPage() {
   const { events: auditEvents, reload: reloadAudit } = useTicketHistory(id);
   const [revision, setRevision] = useState(0);
 
+  const seesForecast =
+    ticket?.type_code === 'operation' && (user?.role_code === 'ground' || canForType('view', 'expense'));
+  const forecast = useExpenseForecast(seesForecast ? ticket?.id : undefined, revision);
+
   /** Toda escritura refresca el ticket, el resumen y la bitácora. */
   const reload = useCallback(() => {
     void reloadTicket();
@@ -101,7 +109,6 @@ export function TicketDetailPage() {
     setRevision((value) => value + 1);
   }, [reloadTicket, reloadAudit]);
   const { types } = useTicketTypes();
-  const { canForType } = useTypeAccess();
   const [comment, setComment] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | undefined>();
@@ -147,7 +154,16 @@ export function TicketDetailPage() {
   const ticketFlow = type
     ? flowStepsForViewer(type.steps, flowViewer, ticket.payload, ticket.decisions)
     : { steps: [], quiet: new Map<string, readonly string[]>() };
-  const formFields = fboServicesBesideName(type?.fields ?? []);
+  const towReference = forecast?.lines.find((line) => line.concept === 'towing')?.reference;
+  const formFields = withLegOptions(
+    fboServicesBesideName(type?.fields ?? []),
+    parentOperation?.payload,
+    ticket.payload.leg,
+  ).map((field) =>
+    field.key === 'tow_unit_price' && towReference
+      ? { ...field, help: t('tickets.forecast.lastTow', { amount: towReference.amount_base }) }
+      : field,
+  );
   const owned = type ? stepOwnedKeys(formFields, type.steps, type.code) : new Set<string>();
   // Un estado con condiciones llega solo. Si ninguno las tiene, se elige a mano.
   const statusFollowsSteps = Boolean(type?.statuses.some((status) => status.advance_rules?.length));
@@ -980,6 +996,7 @@ export function TicketDetailPage() {
               </CardContent>
             </Card>
           )}
+          {forecast && <ForecastPanel forecast={forecast} />}
           {gaps.length > 0 && (
               <Card className="border-warning/40">
                 <CardHeader>

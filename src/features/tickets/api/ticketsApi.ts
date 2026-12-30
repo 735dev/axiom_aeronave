@@ -1,3 +1,4 @@
+import { ExpenseForecast } from '../types/forecast.types';
 import { uploadPersonFile } from '@/features/clients/api';
 import { isMinor, isUnderTen, mergeDocuments, todayIso } from '@/features/clients/personRules';
 import { AuditEvent } from '@/features/audit/types/audit.types';
@@ -85,6 +86,17 @@ export async function getTicket(id: string): Promise<ApiResult<Ticket>> {
     const body = res.data;
     if (isSuccessfully(res.status, body, 'id')) return { ok: true, data: body };
     return handleMessageAxios(body);
+  } catch (e) {
+    return handleErrorAxios(e as never);
+  }
+}
+
+/** Lo que se espera gastar en un vuelo, antes de pagarlo. */
+export async function getExpenseForecast(id: string): Promise<ApiResult<ExpenseForecast>> {
+  try {
+    const res = await apiAxios.get({ url: `/tickets/${id}/expense-forecast/` });
+    if (isSuccessfully(res.status, res.data, 'lines')) return { ok: true, data: res.data };
+    return handleMessageAxios(res.data);
   } catch (e) {
     return handleErrorAxios(e as never);
   }

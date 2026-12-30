@@ -21,6 +21,7 @@ import { firstPassportTripIssue, passportTripCopy, passportTripIssue } from '../
 import { carriesPeople, fboServicesBesideName, omitSystemFields, serviceCodes } from '../utils/operationRules';
 import { ageReference, normalizePassengerRoute } from '../utils/passengerMode';
 import { PassengerAge, PassengerCountLine } from './PassengerAge';
+import { withLegOptions } from '../utils/routeLegs';
 import { alreadyKnown, heldByParent } from '../utils/stepFields';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
@@ -391,7 +392,7 @@ export function NewTicketDialog({
               />
             )}
             <DynamicForm
-              fields={fboServicesBesideName(selected.fields).filter(
+              fields={withLegOptions(fboServicesBesideName(selected.fields), parentPayload).filter(
                 (field) =>
                   field.type !== 'file' &&
                   field.read_only !== true &&

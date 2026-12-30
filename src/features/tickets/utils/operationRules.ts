@@ -589,7 +589,7 @@ export function isUncontrolledAirport(control: unknown): boolean {
 }
 
 /** Sin FBO, apoyo en tierra ve suministros y la factura de costos. Con FBO, no. */
-const GROUND_FBO_HIDDEN = new Set(['ground_supplies', 'cost_invoice', 'ice_catering_checked', 'hydration_snacks']);
+const GROUND_FBO_HIDDEN = new Set(['ground_supplies', 'cost_invoice', 'ice_catering_checked', 'hydration_snacks', 'catering_amount']);
 
 export function withoutFboOnlyFields<T extends { key: string }>(fields: T[], fboProcessed: unknown): T[] {
   if (!isTruthyGate(fboProcessed)) return fields;
