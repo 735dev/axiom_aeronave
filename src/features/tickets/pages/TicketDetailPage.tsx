@@ -48,7 +48,7 @@ import {
   omitSystemFields,
 } from '../utils/operationRules';
 import { ageReference, landingChoices, normalizePassengerRoute } from '../utils/passengerMode';
-import { withLegOptions } from '../utils/routeLegs';
+import { legLabel, withLegOptions } from '../utils/routeLegs';
 import { expenseGaps } from '../utils/pendingExpenses';
 import { Disclosure } from '@/shared/components/ui/disclosure';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -99,7 +99,10 @@ export function TicketDetailPage() {
   const [revision, setRevision] = useState(0);
 
   const seesForecast =
-    ticket?.type_code === 'operation' && (user?.role_code === 'ground' || canForType('view', 'expense'));
+    ticket?.type_code === 'operation' &&
+    (user?.role_code === 'ground' ||
+      // Piloto y copiloto solo ven los gastos que ellos registran, no los de la empresa.
+      (canForType('view', 'expense') && (seesAll || !['pilot', 'copilot'].includes(user?.role_code ?? ''))));
   const forecast = useExpenseForecast(seesForecast ? ticket?.id : undefined, revision);
 
   /** Toda escritura refresca el ticket, el resumen y la bitácora. */
@@ -745,6 +748,9 @@ export function TicketDetailPage() {
               </div>
               <div className="space-y-1 text-xs text-muted-foreground sm:text-right">
                 {expenseDate && <p>{t('ticketTypes.fields.roles.accounting_date')} · {formatDate(`${expenseDate.slice(0, 10)}T12:00:00`)}</p>}
+                {ticket.type_code === 'expense' && typeof ticket.payload.leg === 'string' && ticket.payload.leg && (
+                  <p>{t('tickets.forecast.leg')} · {legLabel(ticket.payload.leg)}</p>
+                )}
                 {supplierName && <p>{t('ticketTypes.fields.roles.supplier')} · {supplierName}</p>}
                 <p>{t('tickets.admin.registeredBy')} <span className="font-medium text-foreground">{ticket.created_by}</span> · {formatDateTime(ticket.created_at)}</p>
               </div>

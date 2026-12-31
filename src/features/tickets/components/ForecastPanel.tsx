@@ -15,7 +15,15 @@ export function ForecastPanel({ forecast }: { forecast: ExpenseForecast }) {
   if (forecast.lines.length === 0) return null;
 
   const detail = (line: ForecastLine) => {
-    if (line.concept === 'dosa') return t('tickets.forecast.legs', { count: line.quantity ?? 0 });
+    if (line.concept === 'dosa') {
+      const legs = t('tickets.forecast.legs', { count: line.quantity ?? 0 });
+      if (line.state !== 'missing_price' || line.registered === 0) return legs;
+      const done = t('tickets.forecast.partialLegs', {
+        done: line.registered,
+        count: line.quantity ?? 0,
+      });
+      return `${legs} · ${done}`;
+    }
     if (line.concept === 'fuel')
       return t('tickets.forecast.liters', { count: count(line.quantity ?? 0) });
     if (line.quantity == null) return '';
@@ -56,7 +64,7 @@ export function ForecastPanel({ forecast }: { forecast: ExpenseForecast }) {
                 <p className="text-xs text-muted-foreground">
                   {t('tickets.forecast.reference', {
                     amount: amount(line.reference.amount_base),
-                    date: line.reference.day ? formatDate(line.reference.day) : '—',
+                    date: line.reference.day ? formatDate(`${line.reference.day}T12:00:00`) : '—',
                   })}
                 </p>
               )}

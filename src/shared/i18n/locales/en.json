@@ -771,6 +771,8 @@
       "total": "Expected total",
       "partial": "Expected so far",
       "legs": "{count} legs",
+      "leg": "Leg",
+      "partialLegs": "{done} of {count} recorded",
       "liters": "{count} L",
       "reference": "Last payment: {amount} USD ({date}).",
       "lastTow": "Last recorded price: {amount} USD.",
@@ -783,7 +785,8 @@
       "state": {
         "missing_price": "Amount missing",
         "prepaid": "Prepaid",
-        "by_invoice": "In the FBO invoice"
+        "by_invoice": "In the FBO invoice",
+        "registered": "Already recorded"
       }
     },
     "pendingExpenses": {

@@ -771,6 +771,8 @@
       "total": "Total previsto",
       "partial": "Previsto hasta ahora",
       "legs": "{count} tramos",
+      "leg": "Tramo",
+      "partialLegs": "Van {done} de {count}",
       "liters": "{count} L",
       "reference": "Último pago: {amount} USD ({date}).",
       "lastTow": "Último precio registrado: {amount} USD.",
@@ -783,7 +785,8 @@
       "state": {
         "missing_price": "Falta el monto",
         "prepaid": "Prepagado",
-        "by_invoice": "En la factura del FBO"
+        "by_invoice": "En la factura del FBO",
+        "registered": "Ya registrado"
       }
     },
     "pendingExpenses": {
