@@ -15,7 +15,6 @@ import { DynamicValues } from '../schemas/dynamicSchema';
 import { FieldDef, Passenger, PassengerFiles, Ticket } from '../types/ticket.types';
 import { carriesPeople } from '../utils/operationRules';
 import { ageReference } from '../utils/passengerMode';
-import { scansReceipts } from '../utils/prepareFile';
 import { AttachmentsPanel } from './AttachmentsPanel';
 import { DynamicForm, DynamicFormHandle } from './DynamicForm';
 import { DraftPeople } from './NewTicketDialog';
@@ -180,7 +179,6 @@ export function TicketEditDialog({
               ticketId={flight.id}
               files={flight.files}
               readOnly={false}
-              scan={scansReceipts(flightFields)}
               onUploaded={onUploaded}
             />
             <DynamicForm

@@ -1265,7 +1265,6 @@
     "another": "Another photo",
     "done": "Done",
     "chainCount": "{count} photos taken",
-    "scanFull": "Receipt edges not detected: the full photo was sent.",
     "cameraDenied": "Camera permission denied: enable it in the phone settings.",
     "title": "Receipts",
     "capture": "Take photo",

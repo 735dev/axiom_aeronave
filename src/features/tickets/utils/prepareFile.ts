@@ -1,89 +1,40 @@
 import { AttachmentInput } from '../api/ticketsApi';
-import { scanDocument, type ScanPath, type ScanResult } from './scan/pipeline';
 
-/** Lado máximo del comprobante enviado. Suficiente para leerlo, liviano para subir. */
-const MAX_SIDE = 1600;
+/** Lado de la copia que se manda a leer. Lo que se guarda es siempre la foto original. */
+const READING_SIDE = 1600;
+/** Hasta este peso se manda a leer la misma foto: copiarla no ahorra señal. */
+const READING_BYTES = 1024 * 1024;
 
-/** Qué hizo la preparación: base del aviso al usuario. */
-export interface PrepareReport {
-  /** `cropped`: se detectó y enderezó el comprobante. `full`: se conservó la foto entera. */
-  path: ScanPath;
-  confidence: number;
-}
-
-export interface PreparedImage extends PrepareReport {
-  dataUrl: string;
-}
-
-function loadImage(file: File): Promise<HTMLImageElement> {
+function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('read'));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error('decode'));
-      image.onload = () => resolve(image);
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
+    const image = new Image();
+    image.onerror = () => reject(new Error('decode'));
+    image.onload = () => resolve(image);
+    image.src = dataUrl;
   });
 }
 
-/**
- * Prepara la foto del comprobante antes de enviarla: detecta sus bordes, lo
- * recorta, corrige la perspectiva, quita la sombra y comprime a JPEG.
- *
- * Un ticket térmico fotografiado con sombra es ilegible tal cual sale de la
- * cámara; este paso es lo que permite que la lectura automática tenga algo
- * con qué trabajar, y de paso evita subir varios megas con señal pobre. Si no
- * se reconoce el borde con confianza, se envía la foto completa (solo
- * nivelada): jamás se recorta a ciegas.
- */
-export async function prepareImageDetailed(file: File): Promise<PreparedImage> {
-  const image = await loadImage(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
+async function toJpeg(dataUrl: string, maxSide: number, quality: number): Promise<string> {
+  const image = await loadImage(dataUrl);
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(image.width * scale);
-  canvas.height = Math.round(image.height * scale);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas');
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-  let result: ScanResult | null = null;
-  try {
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    result = scanDocument(pixels, { maxSide: MAX_SIDE });
-  } catch {
-    // Sin lectura de píxeles (canvas contaminado, poca memoria) el respaldo es
-    // el filtro global de siempre: la foto sale igual.
-    result = null;
-  }
-
-  if (!result) {
-    ctx.filter = 'grayscale(1) contrast(1.35) brightness(1.08)';
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return { dataUrl: canvas.toDataURL('image/jpeg', 0.85), path: 'full', confidence: 0 };
-  }
-
-  const out = document.createElement('canvas');
-  out.width = result.image.width;
-  out.height = result.image.height;
-  const outCtx = out.getContext('2d');
-  if (!outCtx) throw new Error('canvas');
-  outCtx.putImageData(
-    new ImageData(new Uint8ClampedArray(result.image.data), out.width, out.height),
-    0,
-    0,
-  );
-  return {
-    dataUrl: out.toDataURL('image/jpeg', 0.85),
-    path: result.path,
-    confidence: result.confidence,
-  };
+  return canvas.toDataURL('image/jpeg', quality);
 }
 
-export async function prepareImage(file: File): Promise<string> {
-  return (await prepareImageDetailed(file)).dataUrl;
+/** Copia liviana para la lectura automática. No se guarda en ninguna parte. */
+export async function readingCopy(file: AttachmentInput): Promise<AttachmentInput> {
+  if (dataUrlBytes(file.data_url) <= READING_BYTES) return file;
+  try {
+    const dataUrl = await toJpeg(file.data_url, READING_SIDE, 0.85);
+    return { ...file, name: withExtension(file.name, 'jpg'), mime: 'image/jpeg', data_url: dataUrl };
+  } catch {
+    return file;
+  }
 }
 
 export function readAsDataUrl(file: File): Promise<string> {
@@ -123,61 +74,42 @@ export function dataUrlBytes(dataUrl: string): number {
   return Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
 }
 
-/**
- * Las fotos salen de la cámara como HEIC, WEBP o con nombres sin extensión
- * útil, pero se reenvían como JPEG: el nombre debe decir lo que el archivo es.
- */
-function jpegName(name: string): string {
+/** El nombre dice lo que el archivo es: hay teléfonos que llaman `.heic` a un JPEG. */
+function withExtension(name: string, extension: 'jpg' | 'png'): string {
+  const current = extensionOf(name);
+  if (current === extension || (extension === 'jpg' && current === 'jpeg')) return name;
   const dot = name.lastIndexOf('.');
-  const base = dot > 0 ? name.slice(0, dot) : name || 'foto';
-  return `${base}.jpg`;
+  return `${dot > 0 ? name.slice(0, dot) : name || 'foto'}.${extension}`;
 }
 
-/** Solo un gasto (tiene monto) es un comprobante: ahí sí se endereza el documento. */
-export function scansReceipts(fields: { role?: string }[] | undefined): boolean {
-  return Boolean(fields?.some((field) => field.role === 'amount'));
+/** Qué imagen es según sus primeros bytes, no según su nombre. */
+async function imageKind(file: File): Promise<'jpg' | 'png' | null> {
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'jpg';
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return 'png';
+  return null;
 }
 
 /**
- * Foto a tamaño de envío, en color. No detecta bordes ni la pasa a escala de grises:
- * eso es el filtro del comprobante y deja irreconocible una evidencia.
+ * Deja un archivo listo para enviar. Una foto JPG o PNG viaja con sus mismos bytes: sin recorte,
+ * sin filtro, sin reducir y con su color. Solo se convierte, a tamaño completo, un formato que
+ * el archivo documental no recibe (WEBP, HEIC).
  */
-async function photoAsJpeg(file: File): Promise<string> {
-  const image = await loadImage(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas');
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.85);
-}
-
-/** Deja un archivo listo para enviar. `scan` solo para el comprobante de un gasto. */
-export async function toAttachmentInput(
-  file: File,
-  /** Opcional: recibe qué camino siguió la foto (recortada o completa). */
-  onPrepared?: (report: PrepareReport) => void,
-  options?: { scan?: boolean },
-): Promise<AttachmentInput> {
+export async function toAttachmentInput(file: File): Promise<AttachmentInput> {
+  if (file.size === 0) throw new AttachmentRejected('attachments.emptyFile');
   const isImage = file.type.startsWith('image/');
-  const name = isImage ? jpegName(file.name) : file.name;
+  const kind = isImage ? await imageKind(file) : null;
+  const name = isImage ? withExtension(file.name, kind ?? 'jpg') : file.name;
   if (!(ALLOWED_EXTENSIONS as readonly string[]).includes(extensionOf(name))) {
     throw new AttachmentRejected('attachments.badType');
   }
-  let dataUrl: string;
-  if (isImage && options?.scan) {
-    const prepared = await prepareImageDetailed(file);
-    dataUrl = prepared.dataUrl;
-    onPrepared?.({ path: prepared.path, confidence: prepared.confidence });
-  } else if (isImage) {
-    dataUrl = await photoAsJpeg(file);
-  } else {
-    dataUrl = await readAsDataUrl(file);
-  }
+  if (file.size > MAX_FILE_BYTES) throw new AttachmentRejected('attachments.tooBig', { mb: 20 });
+  const mime = !isImage ? file.type : kind === 'png' ? 'image/png' : 'image/jpeg';
+  // El tipo se fija aquí: `readAsDataURL` copia el que trae el archivo, que puede no ser el real.
+  let dataUrl = await readAsDataUrl(isImage && kind ? new File([file], name, { type: mime }) : file);
+  if (isImage && !kind) dataUrl = await toJpeg(dataUrl, Number.POSITIVE_INFINITY, 0.95);
   const bytes = dataUrlBytes(dataUrl);
   if (bytes === 0) throw new AttachmentRejected('attachments.emptyFile');
   if (bytes > MAX_FILE_BYTES) throw new AttachmentRejected('attachments.tooBig', { mb: 20 });
-  return { name, mime: isImage ? 'image/jpeg' : file.type, size: file.size, data_url: dataUrl };
+  return { name, mime, size: file.size, data_url: dataUrl };
 }

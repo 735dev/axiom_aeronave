@@ -11,7 +11,6 @@ import { NewTicketDialog } from '../components/NewTicketDialog';
 import { TicketEditDialog } from '../components/TicketEditDialog';
 import { AttachmentsPanel } from '../components/AttachmentsPanel';
 import { OpenAttachment } from '../components/OpenAttachment';
-import { scansReceipts } from '../utils/prepareFile';
 import { PassengersPanel } from '../components/PassengersPanel';
 import { ClientSelect } from '../components/ClientSelect';
 import { ReassignDialog } from '../components/ReassignDialog';
@@ -1256,7 +1255,6 @@ export function TicketDetailPage() {
                 files={adminExpense && !isLocked ? ticket.files.filter((file) => file.document_type !== 'pago_gasto') : groundViewer && ticket.type_code === 'operation' ? ticket.files.filter((file) => ['soporte_combustible', 'factura_suministros', 'adjunto'].includes(file.document_type)) : ticket.files}
                 totalFiles={ticket.files.length}
                 readOnly={!canShare || (user?.role_code === 'ground' && (ticket.type_code === 'operation' || ticket.type_code === 'technical_report') && !(flight?.payload.fbo_processed && flight?.payload.fbo_name))}
-                scan={scansReceipts(type?.fields)}
                 fieldKey={
                   adminExpense ? 'support' : type?.fields.some((field) => field.key === 'attachments' && field.type === 'file')
                     ? 'attachments'

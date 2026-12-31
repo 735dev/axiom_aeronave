@@ -13,7 +13,7 @@ import { Select } from '@/shared/components/ui/select';
 import { useCan } from '@/shared/hooks/useCan';
 import { PERMISSIONS } from '@/shared/auth/permissions';
 import { PendingFiles } from './PendingFiles';
-import { scansReceipts, toAttachmentInput } from '../utils/prepareFile';
+import { readingCopy, toAttachmentInput } from '../utils/prepareFile';
 import { DynamicForm } from './DynamicForm';
 import { Extraction, Ticket, TicketType } from '../types/ticket.types';
 import { DynamicValues } from '../schemas/dynamicSchema';
@@ -88,7 +88,7 @@ export function NewTicketDialog({
       return;
     }
     let cancelled = false;
-    void readReceipt(selected.code, firstImage).then((res) => {
+    void readingCopy(firstImage).then((copy) => readReceipt(selected.code, copy)).then((res) => {
       if (cancelled) return;
       setProposal(res.ok && res.data.status === 'extracted' ? res.data : undefined);
       if (res.ok && res.data.status === 'unreadable')
@@ -375,7 +375,6 @@ export function NewTicketDialog({
               files={files}
               onChange={setFiles}
               disabled={isSubmitting}
-              scan={!selected.is_root && scansReceipts(selected.fields)}
               titleKey={selected.is_root ? 'attachments.operationTitle' : undefined}
             />
             {selected.is_root && !selected.fields.some((field) => field.key === 'origin') && (

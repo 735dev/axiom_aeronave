@@ -1265,7 +1265,6 @@
     "another": "Otra foto",
     "done": "Listo",
     "chainCount": "{count} fotos tomadas",
-    "scanFull": "No se detectó el borde del comprobante: se envió la foto completa.",
     "cameraDenied": "Sin permiso de cámara: actívalo en los ajustes del teléfono.",
     "title": "Comprobantes",
     "capture": "Tomar foto",

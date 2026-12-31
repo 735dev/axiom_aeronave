@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { Api, REAL, createWorld, login, type World } from './support/world';
+import { REAL, createWorld, login, type World } from './support/world';
 import { deflateSync } from 'zlib';
-import { makeScene } from '../src/features/tickets/utils/scan/testScenes';
-import type { Quad } from '../src/features/tickets/utils/scan/types';
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -51,57 +49,40 @@ function encodePng(width: number, height: number, rgba: Uint8ClampedArray): Buff
   ]);
 }
 
-/** Ticket térmico torcido, con sombra y ruido, sobre un fondo oscuro. */
-const QUAD: Quad = [
-  { x: 210, y: 90 },
-  { x: 640, y: 130 },
-  { x: 690, y: 1020 },
-  { x: 170, y: 970 },
-];
-const scene = makeScene({ width: 900, height: 1200, quad: QUAD, shadow: 0.4, noise: 8 });
-const PHOTO = encodePng(scene.width, scene.height, scene.data);
+/** Foto en color con un papel claro en medio: lo que antes se recortaba y pasaba a gris. */
+const WIDTH = 900;
+const HEIGHT = 1200;
+const pixels = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
+for (let y = 0; y < HEIGHT; y++) {
+  for (let x = 0; x < WIDTH; x++) {
+    const paper = x > 200 && x < 700 && y > 150 && y < 1000;
+    pixels.set(paper ? [245, 240, 225, 255] : [180, 40, (x + y) % 256, 255], (y * WIDTH + x) * 4);
+  }
+}
+const PHOTO = encodePng(WIDTH, HEIGHT, pixels);
 
 let w: World;
 test.beforeAll(async () => {
   w = await createWorld();
 });
 
-test('un ticket torcido se recorta y aparece su miniatura', async ({ page }) => {
+test('la foto de un gasto se guarda original: mismos bytes, sin recorte ni gris', async ({ page }) => {
   await login(page, 'super@transvalor.com');
   await page.goto(`/tickets/${w.openExpenseId}`);
   await expect(page.getByText(w.openExpenseCode).first()).toBeVisible();
   await page
-    .getByRole('complementary').getByTestId('attach-file-input')
-    .setInputFiles({ name: 'ticket-torcido.png', mimeType: 'image/png', buffer: PHOTO });
-  const thumb = page.locator('img[alt="ticket-torcido.jpg"]').first();
+    .getByRole('complementary')
+    .getByTestId('attach-file-input')
+    .setInputFiles({ name: 'recibo-color.png', mimeType: 'image/png', buffer: PHOTO });
+  const thumb = page.locator('img[alt="recibo-color.png"]').first();
   await expect(thumb).toBeVisible();
+  const src = (await thumb.getAttribute('src')) ?? '';
   if (REAL) {
-    // El original se sirve por enlace firmado: lo que se comprueba es lo que quedó guardado.
-    const su = await Api.as('super@transvalor.com');
-    const files = (await su.get(`/tickets/${w.openExpenseId}/`)).data.files as {
-      name: string;
-      mime: string;
-    }[];
-    expect(files.find((f) => f.name === 'ticket-torcido.jpg')?.mime).toBe('image/jpeg');
+    const saved = await page.request.get(src);
+    expect(Buffer.compare(await saved.body(), PHOTO)).toBe(0);
   } else {
-    await expect(thumb).toHaveAttribute('src', /^data:image\/jpeg/);
+    expect(src).toBe(`data:image/png;base64,${PHOTO.toString('base64')}`);
   }
-  // Detectó el borde: no hay aviso de "foto completa".
-  await expect(page.getByText('No se detectó el borde del comprobante')).toHaveCount(0);
-});
-
-test('una foto sin comprobante reconocible se envía completa y avisa', async ({ page }) => {
-  await login(page, 'super@transvalor.com');
-  await page.goto(`/tickets/${w.openExpenseId}`);
-  await expect(page.getByText(w.openExpenseCode).first()).toBeVisible();
-  const blank = makeScene({ width: 400, height: 300 });
-  await page.getByRole('complementary').getByTestId('attach-file-input').setInputFiles({
-    name: 'sin-borde.png',
-    mimeType: 'image/png',
-    buffer: encodePng(blank.width, blank.height, blank.data),
-  });
-  await expect(page.getByText('No se detectó el borde del comprobante').first()).toBeVisible();
-  await expect(page.locator('img[alt="sin-borde.jpg"]').first()).toBeVisible();
 });
 
 test('varias capturas seguidas sin volver al menú', async ({ page }) => {

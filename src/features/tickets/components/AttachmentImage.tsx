@@ -27,7 +27,7 @@ export function AttachmentImage({ ticketId, fileId, name, className, zoom }: Pro
   }
   if (!url) return <span className={cn('animate-pulse bg-muted', className)} aria-hidden />;
 
-  const image = <img src={url} alt={name} className={cn('object-cover', className)} />;
+  const image = <img src={url} alt={name} loading="lazy" decoding="async" className={cn('object-cover', className)} />;
   if (!zoom) return image;
   return (
     <>

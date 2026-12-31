@@ -362,7 +362,6 @@ export function StepsTimeline({
                       files={matching}
                       totalFiles={files.length}
                       fieldKey={field.key}
-                      scan
                       readOnly={!allowed}
                       onUploaded={onDecided}
                     />

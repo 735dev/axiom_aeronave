@@ -17,7 +17,7 @@ test('adjunto de un gasto abierto va a Blackbox y se ve con su enlace', async ({
     ? page.waitForResponse((r) => /\/attachments\/[^/]+\/download\/$/.test(r.url()))
     : null;
   await page.getByRole('complementary').getByTestId('attach-file-input').setInputFiles(RECIBO);
-  const thumb = page.locator('img[alt="recibo.jpg"]').first();
+  const thumb = page.locator('img[alt="recibo.png"]').first();
   await expect(thumb).toBeVisible();
   // El original no viaja con el ticket: se muestra desde el enlace firmado.
   if (link) {

@@ -7,6 +7,8 @@ import { isCacheable, responseCache } from '@/shared/offline/responseCache';
 import { markStale } from '@/shared/offline/staleRead';
 import { mockAdapter } from './mock';
 
+const UPLOAD_TIMEOUT_MS = 180_000;
+
 export const httpClient: AxiosInstance = axios.create({
   baseURL: `${env.apiUrl}${env.apiVersion}`,
   timeout: env.timeoutMs,
@@ -19,6 +21,8 @@ httpClient.interceptors.request.use((config) => {
   const token = state?.auth.token;
   const lang = state?.lang.current === 'en' ? 'en-US' : 'es-ES';
 
+  // Una foto original pesa varios megas: con mala señal no cabe en el plazo de una consulta.
+  if (config.data instanceof FormData) config.timeout = Math.max(config.timeout ?? 0, UPLOAD_TIMEOUT_MS);
   if (token) config.headers.Authorization = `Bearer ${token}`;
   config.headers['Accept-Language'] = lang;
   // Se fija al pedir: si la cuenta cambia en vuelo, la respuesta sigue siendo de quien la pidió.

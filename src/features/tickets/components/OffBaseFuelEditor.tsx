@@ -37,7 +37,6 @@ function FuelRecords({ ticketId, files, payload, onUploaded, readOnly, raw, onCh
         files={receipts}
         totalFiles={files.length}
         fieldKey="off_base_fuel_file"
-        scan
         readOnly={readOnly}
         onUploaded={onUploaded}
         renderFileExtra={(file) => {

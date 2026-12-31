@@ -1,8 +1,8 @@
 import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 
-/** Calidad JPEG de la captura nativa: la fotografía igual pasa por `prepareFile`. */
-const NATIVE_QUALITY = 85;
+/** La foto se guarda tal como sale de aquí: tamaño completo y sin pérdida visible. */
+const NATIVE_QUALITY = 95;
 
 /** No hubo foto porque la persona negó el permiso de cámara. */
 export class CameraDenied extends Error {

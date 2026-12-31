@@ -24,8 +24,6 @@ interface Props {
   files: Attachment[];
   totalFiles?: number;
   readOnly?: boolean;
-  /** Endereza la foto como comprobante. Una evidencia se guarda tal cual. */
-  scan?: boolean;
   /** Campo de archivo del tipo. En una operación evita el de mercancías peligrosas. */
   fieldKey?: string;
   onUploaded: () => void;
@@ -45,7 +43,7 @@ interface Chain {
  */
 const chains = new Map<string, Chain>();
 
-export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, readOnly, scan, fieldKey, onUploaded, renderFileExtra }: Props) {
+export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, readOnly, fieldKey, onUploaded, renderFileExtra }: Props) {
   const t = useT();
   const { can } = useCan();
   const userId = useAppSelector((st) => st.auth.user?.id);
@@ -66,15 +64,7 @@ export function AttachmentsPanel({ ticketId, files, totalFiles = files.length, r
     if (!file) return false;
     setUploading(true);
     try {
-      const prepared = await toAttachmentInput(
-        file,
-        (report) => {
-          if (report.path === 'full' && file.type.startsWith('image/')) {
-            notify.toast.info(t('attachments.scanFull'));
-          }
-        },
-        { scan },
-      );
+      const prepared = await toAttachmentInput(file);
       const input = fieldKey ? { ...prepared, field_key: fieldKey } : prepared;
       const outcome = await submitOrQueue(
         offlineQueue,

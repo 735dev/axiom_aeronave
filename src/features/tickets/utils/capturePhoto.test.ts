@@ -35,7 +35,7 @@ describe('capturePhoto', () => {
     expect(hasNativeCamera()).toBe(false);
   });
 
-  it('en nativo pide la cámara con calidad 85 y orientación corregida', async () => {
+  it('en nativo pide la cámara con calidad 95 y orientación corregida', async () => {
     cap.native = true;
     cap.getPhoto.mockResolvedValue({
       webPath: 'http://localhost/_capacitor_file_/x.jpeg',
@@ -46,7 +46,7 @@ describe('capturePhoto', () => {
     await capturePhoto(onFile, open);
     expect(open).not.toHaveBeenCalled();
     expect(cap.getPhoto).toHaveBeenCalledWith(
-      expect.objectContaining({ source: 'CAMERA', quality: 85, correctOrientation: true }),
+      expect.objectContaining({ source: 'CAMERA', quality: 95, correctOrientation: true }),
     );
     const file = onFile.mock.calls[0]?.[0] as File;
     expect(file).toBeInstanceOf(File);

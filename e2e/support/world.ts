@@ -289,7 +289,7 @@ export async function openNewExpenseDialog(page: Page, operationId: string) {
  * Abre "Agregar gasto" en la operación y adjunta una foto cuya lectura sea la pedida.
  *
  * Simulador: el nombre elige la lectura (semilla del nombre). Real: el lector `fake` decide por el
- * hash de los bytes, que ni el cliente ni la prueba controlan (la foto se recomprime), así que se
+ * hash de los bytes, que ni el cliente ni la prueba controlan, así que se
  * prueban fotos distintas hasta que la respuesta REAL de `/attachments/extract/` sea la buscada.
  * Una lectura que nunca coincide hace fallar la prueba: no se sustituye por otra.
  */
@@ -313,8 +313,7 @@ export async function attachReceiptWith(
     let name = '';
     for (let i = 0; i < 500 && !name; i += 1) {
       const candidate = `recibo-${i}.png`;
-      // La foto se reenvía como JPEG: la lectura ve el nombre ya con .jpg.
-      if (RECIBO_MOCK_SEED[want](mockSeed(`recibo-${i}.jpg`, recibo.length))) name = candidate;
+      if (RECIBO_MOCK_SEED[want](mockSeed(candidate, recibo.length))) name = candidate;
     }
     if (!name) throw new Error('no hay nombre con esa lectura');
     await openNewExpenseDialog(page, operationId);
