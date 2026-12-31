@@ -62,10 +62,15 @@ export function ForecastPanel({ forecast }: { forecast: ExpenseForecast }) {
               </div>
               {line.state === 'missing_price' && line.reference && (
                 <p className="text-xs text-muted-foreground">
-                  {t('tickets.forecast.reference', {
-                    amount: amount(line.reference.amount_base),
-                    date: line.reference.day ? formatDate(`${line.reference.day}T12:00:00`) : '—',
-                  })}
+                  {line.concept === 'towing'
+                    ? // Es el precio anotado en otro vuelo, no un pago: su fecha confundiría.
+                      t('tickets.forecast.lastTow', { amount: amount(line.reference.amount_base) })
+                    : t('tickets.forecast.reference', {
+                        amount: amount(line.reference.amount_base),
+                        date: line.reference.day
+                          ? formatDate(`${line.reference.day}T12:00:00`)
+                          : '—',
+                      })}
                 </p>
               )}
             </li>

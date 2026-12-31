@@ -16,6 +16,8 @@ export interface ForecastLine {
 export interface ExpenseForecast {
   lines: ForecastLine[];
   legs: string[];
+  /** Último precio de remolque, aunque este vuelo aún no diga cuántos lleva. */
+  tow_reference?: { amount_base: number; day: string | null } | null;
   total_base: number;
   missing: string[];
 }

@@ -157,14 +157,14 @@ export function TicketDetailPage() {
   const ticketFlow = type
     ? flowStepsForViewer(type.steps, flowViewer, ticket.payload, ticket.decisions)
     : { steps: [], quiet: new Map<string, readonly string[]>() };
-  const towReference = forecast?.lines.find((line) => line.concept === 'towing')?.reference;
+  const towReference = forecast?.tow_reference;
   const formFields = withLegOptions(
     fboServicesBesideName(type?.fields ?? []),
     parentOperation?.payload,
     ticket.payload.leg,
   ).map((field) =>
     field.key === 'tow_unit_price' && towReference
-      ? { ...field, help: t('tickets.forecast.lastTow', { amount: towReference.amount_base }) }
+      ? { ...field, help: t('tickets.forecast.lastTow', { amount: towReference.amount_base.toLocaleString('es-VE', { minimumFractionDigits: 2 }) }) }
       : field,
   );
   const owned = type ? stepOwnedKeys(formFields, type.steps, type.code) : new Set<string>();

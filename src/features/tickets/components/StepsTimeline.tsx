@@ -18,7 +18,7 @@ import {
   groupStepFields,
   sharesOperationalStep,
 } from '../utils/stepFields';
-import { inacAttachmentIssue, isTruthyGate, reportArrivalIssue, withoutFboOnlyFields } from '../utils/operationRules';
+import { inacAttachmentIssue, isTruthyGate, reportArrivalIssue, withCateringFromFlight, withoutFboOnlyFields } from '../utils/operationRules';
 import { DynamicForm } from './DynamicForm';
 import { StepFields } from './StepFields';
 import { PassengersPanel, type ManifestRegistration, type PassengersPanelProps } from './PassengersPanel';
@@ -305,7 +305,10 @@ export function StepsTimeline({
           const Icon = taken ? ICONS[taken.decision] : null;
           const quietKeys = quiet?.get(step.code);
           const allowed = canAct(step) && !quietKeys;
-          const ownFields = withoutFboOnlyFields(fieldsByStep.get(step.code) ?? [], selectedFbo).filter(
+          const ownFields = withCateringFromFlight(
+            withoutFboOnlyFields(fieldsByStep.get(step.code) ?? [], selectedFbo),
+            payload.catering,
+          ).filter(
             (field) => !quietKeys || quietKeys.length === 0 || quietKeys.includes(field.key),
           );
           const planning = step.code === 'planning';

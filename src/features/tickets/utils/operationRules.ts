@@ -588,6 +588,17 @@ export function isUncontrolledAirport(control: unknown): boolean {
   return control === 'uncontrolled';
 }
 
+/** El catering se marca al abrir el vuelo: su casilla no está en el paso de apoyo en tierra. */
+export function withCateringFromFlight<T extends { key: string; depends_on?: string }>(
+  fields: T[],
+  catering: unknown,
+): T[] {
+  return fields.flatMap((field) => {
+    if (field.key !== 'catering_amount' || fields.some((other) => other.key === 'catering')) return [field];
+    return isTruthyGate(catering) ? [{ ...field, depends_on: undefined }] : [];
+  });
+}
+
 /** Sin FBO, apoyo en tierra ve suministros y la factura de costos. Con FBO, no. */
 const GROUND_FBO_HIDDEN = new Set(['ground_supplies', 'cost_invoice', 'ice_catering_checked', 'hydration_snacks', 'catering_amount']);
 

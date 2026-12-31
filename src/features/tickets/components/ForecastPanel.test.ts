@@ -38,4 +38,10 @@ describe('gastos previstos', () => {
     expect(done).not.toContain('missing_price');
     expect(done).not.toContain('partialLegs');
   });
+
+  it('el precio de otro remolque no se presenta como un pago', () => {
+    const tow = html({ ...DOSA, concept: 'towing', registered: 0 });
+    expect(tow).toContain('lastTow 140,00');
+    expect(tow).not.toContain('30/12/2026');
+  });
 });
