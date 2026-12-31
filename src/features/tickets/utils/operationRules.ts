@@ -588,14 +588,19 @@ export function isUncontrolledAirport(control: unknown): boolean {
   return control === 'uncontrolled';
 }
 
-/** El catering se marca al abrir el vuelo: su casilla no está en el paso de apoyo en tierra. */
-export function withCateringFromFlight<T extends { key: string; depends_on?: string }>(
+/**
+ * Un campo del paso puede depender de una casilla del vuelo (catering, FBO) que no está en el
+ * formulario del paso. Esa casilla se lee del vuelo: el campo sale siempre o no sale.
+ */
+export function withGatesFromFlight<T extends { key: string; depends_on?: string }>(
   fields: T[],
-  catering: unknown,
+  flight: Record<string, unknown>,
 ): T[] {
+  const own = new Set(fields.map((field) => field.key));
   return fields.flatMap((field) => {
-    if (field.key !== 'catering_amount' || fields.some((other) => other.key === 'catering')) return [field];
-    return isTruthyGate(catering) ? [{ ...field, depends_on: undefined }] : [];
+    const gate = whenGateKey(field.depends_on);
+    if (!gate || own.has(gate)) return [field];
+    return isTruthyGate(flight[gate]) ? [{ ...field, depends_on: undefined }] : [];
   });
 }
 
